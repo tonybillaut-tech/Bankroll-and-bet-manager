@@ -1,12 +1,29 @@
 import streamlit as st
+import hashlib, hmac
 from database import save_db, redeem_vip_code
 
 STRIPE_URL = st.secrets.get("STRIPE_LINK", "https://stripe.com")
 CODE_PROMO_VIP = st.secrets.get("VIP_CODE", "SMARTSTAKE2026")
 
+def _vip_sig(username: str) -> str:
+    secret = st.secrets.get("SUPABASE_KEY", "smartstake_secret_2026").encode("utf-8")
+    return hmac.new(secret, f"vip:{username.lower()}".encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
 def render_vip(db, user, is_pro, is_android=False):
     st.subheader("💎 Espace VIP Pro — SmartStake")
     u_data = db.get(user, {}) if isinstance(db, dict) else {}
+
+    if not is_pro and st.query_params.get("vip_ok") == "1":
+        sig = st.query_params.get("sig", "")
+        if sig and hmac.compare_digest(sig, _vip_sig(user)):
+            u_data["is_pro"] = True
+            db[user] = u_data
+            save_db(db)
+            is_pro = True
+            del st.query_params["vip_ok"]
+            if "sig" in st.query_params:
+                del st.query_params["sig"]
+            st.balloons()
 
     if is_pro:
         st.success(f"👑 **Statut VIP PRO actif** pour **{user}** — Accès illimité aux 4 moteurs d'IA (`V2`, `V3`, `V4`, `🦖 V5 Darwin`) et au suivi de bankroll.")
@@ -28,7 +45,10 @@ def render_vip(db, user, is_pro, is_android=False):
         if is_android:
             st.info("📱 **Abonnement via Google Play Store :** bientôt disponible directement depuis l'application Android.")
         else:
-            st.link_button("🚀 Passer VIP Pro maintenant", STRIPE_URL, type="primary", use_container_width=True)
+            sep = "&" if "?" in STRIPE_URL else "?"
+            pay_url = f"{STRIPE_URL}{sep}client_reference_id={user}" if "://stripe.com" in STRIPE_URL else STRIPE_URL
+            st.link_button("🚀 Passer VIP Pro maintenant", pay_url, type="primary", use_container_width=True)
+            st.caption("🔒 Paiement sécurisé par carte bancaire via Stripe • Activation immédiate.")
 
     st.divider()
     with st.expander("🎟️ Activer un Code Promo / Accès Testeur"):
