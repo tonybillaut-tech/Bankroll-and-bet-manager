@@ -70,5 +70,44 @@ def render_bankroll(user_data, db, capital_actuel):
                 fresh_db[uid] = u_fresh
                 save_db(fresh_db)
             st.rerun()
+
+        en_cours = [(i, p) for i, p in enumerate(paris) if "⏳" in str(p.get("Statut", "")) or "cours" in str(p.get("Statut", ""))]
+        if en_cours:
+            with st.expander(f"✍️ Valider un pari manuellement ({len(en_cours)} en cours)", expanded=True):
+                for idx_p, p in en_cours:
+                    m_lbl = p.get("Match", "Match")
+                    pr_lbl = p.get("Pronostic") or p.get("Choix") or ""
+                    ct_val = float(p.get("Cote", 1.0) or 1.0)
+                    ms_val = float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0)
+                    st.markdown(f"**{m_lbl}** • `{pr_lbl}` *(Cote {ct_val:.2f} • {ms_val:.2f} €)*")
+                    b1, b2, b3, b4 = st.columns(4)
+                    if b1.button("✅ Gagné", key=f"win_{idx_p}", use_container_width=True):
+                        paris[idx_p]["Statut"] = "✅ Gagné"
+                        u_fresh["paris"] = paris
+                        if uid:
+                            fresh_db[uid] = u_fresh
+                            save_db(fresh_db)
+                        st.rerun()
+                    if b2.button("❌ Perdu", key=f"los_{idx_p}", use_container_width=True):
+                        paris[idx_p]["Statut"] = "❌ Perdu"
+                        u_fresh["paris"] = paris
+                        if uid:
+                            fresh_db[uid] = u_fresh
+                            save_db(fresh_db)
+                        st.rerun()
+                    if b3.button("🔄 Remb.", key=f"rem_{idx_p}", use_container_width=True):
+                        paris[idx_p]["Statut"] = "🔄 Remboursé"
+                        u_fresh["paris"] = paris
+                        if uid:
+                            fresh_db[uid] = u_fresh
+                            save_db(fresh_db)
+                        st.rerun()
+                    if b4.button("🗑️ Suppr.", key=f"del_{idx_p}", use_container_width=True):
+                        paris.pop(idx_p)
+                        u_fresh["paris"] = paris
+                        if uid:
+                            fresh_db[uid] = u_fresh
+                            save_db(fresh_db)
+                        st.rerun()
     else:
         st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
