@@ -35,8 +35,15 @@ def render_backtest():
     mode = st.radio("Mode", ["⚔️ Duel IA", "🧠 Entraîner", "🏆 Top 10"], horizontal=True, label_visibility="collapsed")
 
     if mode == "🏆 Top 10":
-        rows = [{"Ligue": n, "🤖 V4 (%)": round(float(get_v4_params(db, c).get("roi_bt", 0)), 1), "🦖 V5 (%)": get_v4_params(db, c).get("darwin_roi"), "Leader": "🦖 V5" if (get_v4_params(db, c).get("darwin_roi") or -999) > float(get_v4_params(db, c).get("roi_bt", 0)) else "🤖 V4"} for n, c in CHAMPIONNATS.items()]
-        st.dataframe(pd.DataFrame(rows).sort_values("🦖 V5 (%)", ascending=False), use_container_width=True, hide_index=True)
+        rows = []
+        for n, c in CHAMPIONNATS.items():
+            cfg = get_v4_params(db, c)
+            r4 = round(float(cfg.get("roi_bt", 0)), 1)
+            r5 = cfg.get("darwin_roi")
+            r6 = cfg.get("quant_roi")
+            best_val = max([(-999, "🤖 V4"), (r4, "🤖 V4"), (r5 if r5 is not None else -999, "🦖 V5"), (r6 if r6 is not None else -999, "⚛️ V6")])
+            rows.append({"Ligue": n, "🤖 V4 (%)": r4, "🦖 V5 (%)": r5, "⚛️ V6 (%)": r6, "Leader": best_val[1]})
+        st.dataframe(pd.DataFrame(rows).sort_values("⚛️ V6 (%)", ascending=False), use_container_width=True, hide_index=True)
         return
 
     custom_df = st.session_state.get("custom_df")
@@ -84,9 +91,10 @@ def render_backtest():
             st.markdown('<div id="res-bt"></div>', unsafe_allow_html=True)
             st.info(f"🛡️ **Élitisme actif :** candidat (`{lt['try_v5']:+.1f}%`) < champion (`{lt['roi_v5']:+.1f}%`), ancien ADN conservé.") if lt.get("kept_old") else st.success(f"✅ **{ligue}** : record enregistré !")
             if not lt.get("multi"):
-                t1, t2 = st.columns(2)
-                t1.metric("🤖 V4", f"{lt['roi_v4']:+.1f}%", delta=f"{lt['p_v4']} paris")
-                t2.metric("🦖 V5 Champion", f"{lt['roi_v5']:+.1f}%", delta=f"{lt['p_v5']} paris")
+                t1, t2, t3 = st.columns(3)
+                t1.metric("🤖 V4", f"{lt['roi_v4']:+.1f}%", delta=f"{lt['p_v4']}p")
+                t2.metric("🦖 V5", f"{lt['roi_v5']:+.1f}%", delta=f"{lt['p_v5']}p")
+                t3.metric("⚛️ V6", f"{lt.get('roi_v6', 0):+.1f}%", delta=f"{lt.get('p_v6', 0)}p")
                 if lt.get("hist_v5"):
                     st.line_chart(pd.DataFrame({"🦖 Candidat (€)": lt["hist_v5"]}))
             scroll_to("res-bt")
@@ -95,38 +103,42 @@ def render_backtest():
     if st.button(f"⚔️ Lancer le Duel ({ligue})", type="primary", use_container_width=True):
         bar = zone_prog.progress(10, text="Simulation en cours...")
         if is_all:
-            tot_p, tot_g, cap_l, hists = {"V2": 0, "V3": 0, "V4": 0, "V5": 0}, {"V2": 0.0, "V3": 0.0, "V4": 0.0, "V5": 0.0}, cap_init / len(LIGUES_EU), {"V2": [], "V3": [], "V4": [], "V5": []}
+            tot_p, tot_g, cap_l, hists = {"V2": 0, "V3": 0, "V4": 0, "V5": 0, "V6": 0}, {"V2": 0.0, "V3": 0.0, "V4": 0.0, "V5": 0.0, "V6": 0.0}, cap_init / len(LIGUES_EU), {"V2": [], "V3": [], "V4": [], "V5": [], "V6": []}
             for idx, nom_l in enumerate(LIGUES_EU):
                 bar.progress(int((idx / len(LIGUES_EU)) * 90), text=f"⏳ {nom_l}...")
                 codes_l = CHAMPIONNATS.get(nom_l)
                 cfg_l = get_v4_params(db, codes_l)
                 df_l = fetch_odds_df(codes_l)
                 if len(df_l) >= 65:
-                    for m_n, cv, av, gv in [("V2", 0.5, 0.8, None), ("V3", 0.5, 0.8, None), ("V4", cfg_l.get("C", 0.5), cfg_l.get("alpha", 0.8), None), ("V5", 0.5, 0.8, cfg_l.get("darwin_genes"))]:
-                        pm, _, cf, _, hm = simuler_df(df_l, cap_l, marge_pct, dnb, m_n, cv, av, gv, step_v4=35)
+                    for m_n, cv, av, gv, qv in [("V2", 0.5, 0.8, None, None), ("V3", 0.5, 0.8, None, None), ("V4", cfg_l.get("C", 0.5), cfg_l.get("alpha", 0.8), None, None), ("V5", 0.5, 0.8, cfg_l.get("darwin_genes"), None), ("V6", 0.5, 0.8, None, cfg_l.get("quant_params"))]:
+                        pm, _, cf, _, hm = simuler_df(df_l, cap_l, marge_pct, dnb, m_n, cv, av, gv, step_v4=35, quant_params=qv)
                         tot_p[m_n] += pm
                         tot_g[m_n] += (cf - cap_l)
                         hists[m_n].append(hm)
-            res = {k: (t, round(cap_init + tot_g[k], 2), round((tot_g[k]/cap_init)*100, 1), tot_p[k]) for k, t in [("V2", "⚡ V2"), ("V3", "🧬 V3"), ("V4", "🤖 V4"), ("V5", "🦖 V5")]}
+            res = {k: (t, round(cap_init + tot_g[k], 2), round((tot_g[k]/cap_init)*100, 1), tot_p[k]) for k, t in [("V2", "⚡ V2"), ("V3", "🧬 V3"), ("V4", "🤖 V4"), ("V5", "🦖 V5"), ("V6", "⚛️ V6")]}
             min_l = min((len(x) for ml in hists.values() for x in ml if len(x) > 0), default=0)
-            courbes = {t: [round(sum(c), 2) for c in zip(*[x[-min_l:] for x in hists[k] if len(x) >= min_l])] for k, t in [("V2", "⚡ V2"), ("V3", "🧬 V3"), ("V4", "🤖 V4"), ("V5", "🦖 V5")] if min_l > 0}
+            courbes = {t: [round(sum(c), 2) for c in zip(*[x[-min_l:] for x in hists[k] if len(x) >= min_l])] for k, t in [("V2", "⚡ V2"), ("V3", "🧬 V3"), ("V4", "🤖 V4"), ("V5", "🦖 V5"), ("V6", "⚛️ V6")] if min_l > 0}
         else:
             df = custom_df.copy() if is_custom else fetch_odds_df(fd_code)
             p2, _, c2, r2, h2 = simuler_df(df, cap_init, marge_pct, dnb, "V2")
             p3, _, c3, r3, h3 = simuler_df(df, cap_init, marge_pct, dnb, "V3")
             p4, _, c4, r4, h4 = simuler_df(df, cap_init, marge_pct, dnb, "V4", v4_cfg.get("C", 0.5), v4_cfg.get("alpha", 0.8))
             p5, _, c5, r5, h5 = simuler_df(df, cap_init, marge_pct, dnb, "V5", darwin_genes=v4_cfg.get("darwin_genes"))
-            m = min(len(h2), len(h3), len(h4), len(h5))
-            res = {"V2": ("⚡ V2", c2, r2, p2), "V3": ("🧬 V3", c3, r3, p3), "V4": ("🤖 V4", c4, r4, p4), "V5": ("🦖 V5", c5, r5, p5)}
-            courbes = {"⚡ V2": h2[-m:], "🧬 V3": h3[-m:], "🤖 V4": h4[-m:], "🦖 V5": h5[-m:]}
+            p6, _, c6, r6, h6 = simuler_df(df, cap_init, marge_pct, dnb, "V6", quant_params=v4_cfg.get("quant_params"))
+            m = min(len(h2), len(h3), len(h4), len(h5), len(h6))
+            res = {"V2": ("⚡ V2", c2, r2, p2), "V3": ("🧬 V3", c3, r3, p3), "V4": ("🤖 V4", c4, r4, p4), "V5": ("🦖 V5", c5, r5, p5), "V6": ("⚛️ V6", c6, r6, p6)}
+            courbes = {"⚡ V2": h2[-m:], "🧬 V3": h3[-m:], "🤖 V4": h4[-m:], "🦖 V5": h5[-m:], "⚛️ V6": h6[-m:]}
         bar.progress(100, text="✅ Terminé !")
         st.markdown('<div id="res-bt"></div>', unsafe_allow_html=True)
-        c2, c3 = st.columns(2)
-        for col, keys in [(c2, ("V2", "V4")), (c3, ("V3", "V5"))]:
-            for k in keys:
-                t, cf, rf, np_ = res[k]
-                col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
+        c_top1, c_top2 = st.columns(2)
+        for col, k in [(c_top1, "V5"), (c_top2, "V6")]:
+            t, cf, rf, np_ = res[k]
+            col.metric(f"🏆 {t}", f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
+        c_bot1, c_bot2, c_bot3 = st.columns(3)
+        for col, k in [(c_bot1, "V2"), (c_bot2, "V3"), (c_bot3, "V4")]:
+            t, cf, rf, np_ = res[k]
+            col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
         if courbes:
             st.line_chart(pd.DataFrame(courbes))
         scroll_to("res-bt")
-            
+                                        
