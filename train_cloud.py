@@ -2,6 +2,7 @@ import os, io, time, requests
 import pandas as pd
 from algo_v4 import calc_v4_meta
 from algo_v5 import run_evolution, predict_with_genome, extract_features_row
+from quant import predict_v6_quant
 from database import load_db, SUPABASE_URL, _sb_headers
 
 FD_TOKEN = os.environ.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
@@ -78,12 +79,41 @@ def eval_darwin(df, genome, elo_dict):
                 break
     return paris, round(((cap - 100.0) / max(1.0, mise_tot)) * 100, 1)
 
+def simuler_quant(df, q_cfg):
+    cap, mise_tot, paris = 100.0, 0.0, 0
+    has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df.columns)
+    for i in range(60, len(df)):
+        row = df.iloc[i]
+        c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
+        q_res = predict_v6_quant(df.iloc[max(0, i - 80):i], row["HomeTeam"], row["AwayTeam"], c1=c1_o, cn=cn_o, c2=c2_o, cloud_params=q_cfg)
+        if not q_res:
+            continue
+        t3v, t3d = max(0.01, q_res["p1"]), max(0.01, q_res["p2"])
+        for side, ct, cr in [("H", 1 + t3d / t3v, c1_o * (cn_o - 1) / cn_o), ("A", 1 + t3v / t3d, c2_o * (cn_o - 1) / cn_o)]:
+            if cr > ct * 1.08 and 1.75 <= cr <= 3.60 and cap > 1.0:
+                mise = min(cap, ((cap * 0.05) * (cr / 2.0)) / (cr - 1.0))
+                paris += 1
+                mise_tot += mise
+                if row["FTR"] == side:
+                    cap += mise * (cr - 1.0)
+                elif row["FTR"] != "D":
+                    cap -= mise
+                break
+    return paris, round(((cap - 100.0) / max(1.0, mise_tot)) * 100, 1)
+
 if __name__ == "__main__":
     db = load_db()
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
         db["_v4_meta"] = {}
 
     grille = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
+    grille_q = [
+        {"decay": 0.008, "w_xg": 0.65, "w_mkt": 0.15},
+        {"decay": 0.012, "w_xg": 0.55, "w_mkt": 0.18},
+        {"decay": 0.016, "w_xg": 0.70, "w_mkt": 0.12},
+        {"decay": 0.010, "w_xg": 0.45, "w_mkt": 0.22},
+    ]
+
     for fd, csv in LIGUES.items():
         df, real = fetch_data(fd, csv)
         if len(df) >= 65:
@@ -99,6 +129,14 @@ if __name__ == "__main__":
             seed_g = old_cfg.get("darwin_genes")
             best_genome, elo_dict = run_evolution(df.tail(220).reset_index(drop=True), n_pop=60, n_gen=35, seed_genome=seed_g)
             p_v5, roi_v5 = eval_darwin(df, best_genome, elo_dict)
+
+            best_q_score, best_q_res = -9999.0, None
+            for q_try in grille_q:
+                pq, roiq = simuler_quant(df, q_try)
+                sc_q = roiq if pq >= 8 else (roiq - 50.0)
+                if sc_q > best_q_score:
+                    best_q_score = sc_q
+                    best_q_res = (q_try, pq, roiq)
 
             if best_res:
                 bc, ba, bp, broi = best_res
@@ -121,6 +159,17 @@ if __name__ == "__main__":
                     final_v5_p = int(p_v5)
                     tag = "Nouveau record"
 
+                bq_cfg, bpq, broiq = best_q_res if best_q_res else ({"decay": 0.012, "w_xg": 0.55, "w_mkt": 0.18}, 0, -999.0)
+                old_q_roi = old_cfg.get("quant_roi")
+                if old_q_roi is not None and float(old_q_roi) > float(broiq) and old_cfg.get("quant_params"):
+                    final_q_cfg = old_cfg.get("quant_params")
+                    final_q_roi = float(old_q_roi)
+                    final_q_p = old_cfg.get("quant_paris", bpq)
+                else:
+                    final_q_cfg = bq_cfg
+                    final_q_roi = round(float(broiq), 1)
+                    final_q_p = int(bpq)
+
                 db["_v4_meta"][fd] = {
                     "C": float(bc),
                     "alpha": round(float(ba), 2),
@@ -129,12 +178,15 @@ if __name__ == "__main__":
                     "paris_bt": int(bp),
                     "darwin_genes": final_genes,
                     "darwin_roi": final_v5_roi,
-                    "darwin_paris": final_v5_p
+                    "darwin_paris": final_v5_p,
+                    "quant_params": final_q_cfg,
+                    "quant_roi": final_q_roi,
+                    "quant_paris": final_q_p
                 }
-                print(f"{fd}: V4={broi}% | V5={final_v5_roi}% ({tag})")
+                print(f"{fd}: V4={broi}% | V5={final_v5_roi}% ({tag}) | V6_Quant={final_q_roi}%")
         if not real:
             time.sleep(6.1)
 
     r = requests.patch(f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta", headers=_sb_headers(), json={"v4_meta": db["_v4_meta"]}, timeout=15)
     print("Sauvegarde Supabase:", r.status_code)
-                             
+    
