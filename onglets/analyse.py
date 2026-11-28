@@ -5,6 +5,7 @@ import math
 from datetime import datetime
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin, get_v4_params
+from quant import predict_v6_quant
 
 def _pick(titre, opts, key, idx=0):
     if key not in st.session_state or st.session_state[key] not in opts:
@@ -62,7 +63,8 @@ def render_analyse(*args):
         st.warning("Choisis deux équipes différentes.")
         return
 
-    algo = st.radio("Moteur", ["🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"], horizontal=True)
+    lbl_v6 = "⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)"
+    algo = st.radio("Moteur", [lbl_v6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"], index=0 if is_pro else 1, horizontal=True)
     k1, kn, k2 = st.columns(3)
     c1_b = k1.number_input("Cote 1", 1.01, 50.0, 2.10, step=0.05)
     cn_b = kn.number_input("Cote N", 1.01, 50.0, 3.30, step=0.05)
@@ -71,6 +73,9 @@ def render_analyse(*args):
     r_pct = st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
 
     if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
+        if "V6" in algo and not is_pro:
+            st.warning("🔒 **⚛️ V6 Quant** est réservé aux abonnés **VIP Pro**. Active ton accès dans l'onglet **💎 VIP** !")
+            return
         if not is_pro and essai >= 10:
             st.error("🔒 **Tes 10 analyses gratuites sont épuisées.** Passe en **VIP Pro** !")
             return
@@ -78,17 +83,31 @@ def render_analyse(*args):
             u["essai"] = essai + 1
             db[user] = u
             save_db(db)
-        if "V5" in algo: t1, tn, t2, l1, l2 = calc_v5_darwin(df, eq1, eq2, cloud_genome=d_genes)
+
+        q_info = ""
+        if "V6" in algo:
+            q_res = predict_v6_quant(df, eq1, eq2, c1=c1_b, cn=cn_b, c2=c2_b)
+            if q_res:
+                t1, tn, t2 = q_res["p1"] * 100.0, q_res["pn"] * 100.0, q_res["p2"] * 100.0
+                l1, l2 = q_res["lam_h"], q_res["lam_a"]
+                rh, ra = q_res.get("rest_days", (None, None))
+                if rh and ra:
+                    q_info = f"⚛️ Quant • Repos : {eq1} ({rh}j) vs {eq2} ({ra}j)"
+            else:
+                t1, tn, t2, l1, l2 = calc_v5_darwin(df, eq1, eq2, cloud_genome=d_genes)
+        elif "V5" in algo: t1, tn, t2, l1, l2 = calc_v5_darwin(df, eq1, eq2, cloud_genome=d_genes)
         elif "V4" in algo: t1, tn, t2, l1, l2 = calc_v4_meta(df, eq1, eq2, C_val=v4_cfg.get("C", 0.5), alpha=v4_cfg.get("alpha", 0.8))
         elif "V3" in algo: t1, tn, t2, l1, l2 = calc_v3_dixon_coles(df, eq1, eq2)
         else: t1, tn, t2, l1, l2 = calc_v2(df, eq1, eq2)
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "r": r_pct, "sc": True}
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "r": r_pct, "q_info": q_info, "sc": True}
 
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         t1, tn, t2, l1, l2 = res["t1"], res["tn"], res["t2"], res["l1"], res["l2"]
         c1_b, cn_b, c2_b, dnb, r_pct = res["c1"], res["cn"], res["c2"], res["dnb"], res["r"]
         st.markdown('<div id="res-a"></div>', unsafe_allow_html=True)
+        if res.get("q_info"):
+            st.caption(res["q_info"])
         m1, mn, m2 = st.columns(3)
         m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste : {100/max(1.0, t1):.2f}")
         mn.metric("🤝 Nul", f"{tn:.1f}%", f"Juste : {100/max(1.0, tn):.2f}")
@@ -123,3 +142,4 @@ def render_analyse(*args):
         if res.get("sc"):
             res["sc"] = False
             components.html("<script>const e=window.parent.document.getElementById('res-a');if(e)e.scrollIntoView({behavior:'smooth'});</script>", height=0)
+    
