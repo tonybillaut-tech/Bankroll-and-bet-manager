@@ -42,18 +42,19 @@ def render_analyse(*args):
     ligue = _pick("🏟️ Compétition", (["📂 Ligue Perso (CSV)"] if has_c else []) + list(CHAMPIONNATS.keys()), "a_lig")
 
     if ligue.startswith("📂"):
-        df, v4_cfg, d_genes, code_fd = cdf.copy(), {"C": 0.5, "alpha": 0.8}, None, ""
+        df, v4_cfg, d_genes, q_cfg, code_fd = cdf.copy(), {"C": 0.5, "alpha": 0.8}, None, None, ""
     else:
         fd = CHAMPIONNATS.get(ligue)
         code_fd = next(iter(fd)) if isinstance(fd, (tuple, list)) else str(fd)
         v4_cfg = get_v4_params(db, fd)
         d_genes = v4_cfg.get("darwin_genes")
+        q_cfg = v4_cfg.get("quant_params")
         with st.spinner("Chargement des matchs..."):
             df, err = fetch_matches(fd)
         if df.empty:
             st.error(f"⚠️ Flux indisponible ({err}).")
             return
-        st.caption(f"✅ **{len(df)} matchs**{' • 🦖 Darwin actif' if d_genes else ''}")
+        st.caption(f"✅ **{len(df)} matchs**{' • 🦖 Darwin actif' if d_genes else ''}{' • ⚛️ Quant actif' if q_cfg else ''}")
 
     eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
     c1, c2 = st.columns(2)
@@ -86,7 +87,7 @@ def render_analyse(*args):
 
         q_info = ""
         if "V6" in algo:
-            q_res = predict_v6_quant(df, eq1, eq2, c1=c1_b, cn=cn_b, c2=c2_b)
+            q_res = predict_v6_quant(df, eq1, eq2, c1=c1_b, cn=cn_b, c2=c2_b, cloud_params=q_cfg)
             if q_res:
                 t1, tn, t2 = q_res["p1"] * 100.0, q_res["pn"] * 100.0, q_res["p2"] * 100.0
                 l1, l2 = q_res["lam_h"], q_res["lam_a"]
