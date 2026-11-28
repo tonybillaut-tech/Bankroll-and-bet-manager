@@ -69,10 +69,10 @@ def predict_v6_quant(df, home_team, away_team, c1=None, cn=None, c2=None):
 
     rho = -0.11
     dc = np.ones_like(mat)
-    dc.itemset(0, max(0.0, 1.0 - lam_h * lam_a * rho))
-    dc.itemset(1, max(0.0, 1.0 + lam_h * rho))
-    dc.itemset(max_g, max(0.0, 1.0 + lam_a * rho))
-    dc.itemset(max_g + 1, max(0.0, 1.0 - rho))
+    dc.put(0, max(0.0, 1.0 - lam_h * lam_a * rho))
+    dc.put(1, max(0.0, 1.0 + lam_h * rho))
+    dc.put(max_g, max(0.0, 1.0 + lam_a * rho))
+    dc.put(max_g + 1, max(0.0, 1.0 - rho))
     mat = mat * dc
     mat = mat / mat.sum()
 
@@ -93,5 +93,5 @@ def predict_v6_quant(df, home_team, away_team, c1=None, cn=None, c2=None):
         "lam_a": round(lam_a, 2),
         "rest_days": (rest_h_days, rest_a_days),
         "fatigue": (fatigue_h, fatigue_a),
-              }
-  
+            }
+    
