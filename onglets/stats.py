@@ -87,7 +87,7 @@ def render_stats(user_data, db, capital_actuel):
     if par_ligue:
         st.markdown("#### 🏟️ Bilan par Compétition")
         rows = []
-        for k, v in sorted(par_ligue.items(), key=lambda x: x["Bilan (€)"], reverse=True):
+        for k, v in sorted(par_ligue.items(), key=lambda item: next(reversed(item)).get("Bilan (€)", 0.0), reverse=True):
             taux = (v["Gagnés"] / v["Paris"] * 100.0) if v["Paris"] > 0 else 0.0
             rows.append({"Ligue": k, "Paris": v["Paris"], "Réussite": f"{taux:.0f}%", "Bilan (€)": round(v["Bilan (€)"], 2)})
         st.dataframe(pd.DataFrame(rows), use_container_width=True)
