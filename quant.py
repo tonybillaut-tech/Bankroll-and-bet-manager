@@ -3,9 +3,14 @@ import pandas as pd
 from scipy.stats import poisson
 
 
-def predict_v6_quant(df, home_team, away_team, c1=None, cn=None, c2=None):
+def predict_v6_quant(df, home_team, away_team, c1=None, cn=None, c2=None, cloud_params=None):
     if df is None or len(df) < 10:
         return None
+
+    cfg = cloud_params if isinstance(cloud_params, dict) else {}
+    decay_q = float(cfg.get("decay", 0.012))
+    w_xg = float(cfg.get("w_xg", 0.55))
+    w_mkt = float(cfg.get("w_mkt", 0.18))
 
     d = df.copy()
     if "Date" in d.columns:
@@ -22,11 +27,11 @@ def predict_v6_quant(df, home_team, away_team, c1=None, cn=None, c2=None):
         ast = pd.to_numeric(d.get("AST", d["FTAG"] * 3), errors="coerce").fillna(d["FTAG"] * 3)
         hs = pd.to_numeric(d.get("HS", hst * 2.5), errors="coerce").fillna(hst * 2.5)
         as_ = pd.to_numeric(d.get("AS", ast * 2.5), errors="coerce").fillna(ast * 2.5)
-        d["_xg_h"] = 0.45 * d["FTHG"] + 0.55 * (0.31 * hst + 0.06 * np.maximum(0, hs - hst))
-        d["_xg_a"] = 0.45 * d["FTAG"] + 0.55 * (0.31 * ast + 0.06 * np.maximum(0, as_ - ast))
+        d["_xg_h"] = (1.0 - w_xg) * d["FTHG"] + w_xg * (0.31 * hst + 0.06 * np.maximum(0, hs - hst))
+        d["_xg_a"] = (1.0 - w_xg) * d["FTAG"] + w_xg * (0.31 * ast + 0.06 * np.maximum(0, as_ - ast))
 
     n = len(d)
-    weights = np.exp(-0.012 * (n - 1 - np.arange(n)))
+    weights = np.exp(-decay_q * (n - 1 - np.arange(n)))
     d["_w"] = weights
 
     avg_h = np.average(d["_xg_h"], weights=weights)
@@ -80,10 +85,10 @@ def predict_v6_quant(df, home_team, away_team, c1=None, cn=None, c2=None):
     pn = float(np.trace(mat))
     p2 = float(np.triu(mat, 1).sum())
 
-    if c1 and cn and c2 and min(c1, cn, c2) > 1.01:
+    if c1 and cn and c2 and min(c1, cn, c2) > 1.01 and w_mkt > 0:
         inv = np.array([1.0 / c1, 1.0 / cn, 1.0 / c2])
         mkt = inv / inv.sum()
-        p1, pn, p2 = (0.82 * np.array([p1, pn, p2]) + 0.18 * mkt).tolist()
+        p1, pn, p2 = ((1.0 - w_mkt) * np.array([p1, pn, p2]) + w_mkt * mkt).tolist()
 
     return {
         "p1": round(float(p1), 4),
@@ -93,5 +98,5 @@ def predict_v6_quant(df, home_team, away_team, c1=None, cn=None, c2=None):
         "lam_a": round(lam_a, 2),
         "rest_days": (rest_h_days, rest_a_days),
         "fatigue": (fatigue_h, fatigue_a),
-            }
+    }
     
