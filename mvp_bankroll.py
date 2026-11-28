@@ -20,7 +20,7 @@ def render_footer():
         "🔞 **Application réservée aux personnes majeures (+18 ans).** "
         "SmartStake est un outil d'aide à la décision mathématique et de gestion de bankroll : "
         "aucun gain n'est garanti. Jouer comporte des risques (endettement, isolement, dépendance). "
-        "Aide et information : **09 74 75 13 13** (appel non surtaxé) ou [joueurs-info-service.fr](https://joueurs-info-service.fr) • "
+        "Aide et information : **09 74 75 13 13** (appel non surtaxé) ou [joueurs-info-service.fr](https://www.joueurs-info-service.fr) • "
         "[Règles de confidentialité](https://github.com)"
     )
 
@@ -38,7 +38,7 @@ div[data-testid="stHorizontalBlock"] button { padding: 0.45rem 0.25rem !importan
 """, unsafe_allow_html=True)
 
 st.title("⚽ SmartStake")
-st.caption("v11.1 • Moteurs V2, V3 Dixon-Coles, V4 Méta-IA & 🦖 V5 Darwin")
+st.caption("v12.0 • V2, V3, V4, 🦖 V5 Darwin & ⚛️ V6 Quant (VIP)")
 
 db = load_db()
 
@@ -177,3 +177,4 @@ if cur_idx < len(labels) - 1:
         st.rerun()
 
 render_footer()
+                    
