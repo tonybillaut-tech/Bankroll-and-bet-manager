@@ -2,7 +2,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 import pandas as pd
 import math
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin, get_v4_params
 from quant import predict_v6_quant
@@ -67,15 +67,21 @@ def render_analyse(*args):
     algo = st.radio(f"Moteur (🏆 Leader sur cette ligue : {best_m})", moteurs, key="ana_moteur", horizontal=True)
 
     if code_fd:
-        bk_keys = list(BOOKMAKERS.keys())
+        bk_keys, day_opts = list(BOOKMAKERS.keys()), ["À venir", "Aujourd'hui", "Demain", "Date"]
         if st.session_state.get("a_bk") not in bk_keys: st.session_state["a_bk"] = next(iter(bk_keys))
-        bk_c = st.session_state["a_bk"]
-        with st.expander(f"📡 Scanner Auto • 🏦 {bk_c}", expanded=True):
+        if st.session_state.get("a_day") not in day_opts: st.session_state["a_day"] = "À venir"
+        bk_c, day_c = st.session_state["a_bk"], st.session_state["a_day"]
+        with st.expander(f"📡 Scanner Auto • 🏦 {bk_c} • 📅 {day_c}", expanded=True):
             bcols = st.columns(len(bk_keys))
             for bi, bname in enumerate(bk_keys):
-                short_b = "Tous" if bname.startswith("Tous") else ("Parions" if bname.startswith("Parions") else bname)
-                if bcols[bi].button(short_b, key=f"bk_btn_{bi}", type="primary" if bk_c == bname else "secondary", use_container_width=True):
+                if bcols[bi].button("Tous" if bname.startswith("Tous") else ("Parions" if bname.startswith("Parions") else bname), key=f"bk_btn_{bi}", type="primary" if bk_c == bname else "secondary", use_container_width=True):
                     st.session_state["a_bk"] = bname; st.rerun()
+            dcols = st.columns(len(day_opts))
+            for di, dname in enumerate(day_opts):
+                if dcols[di].button(dname, key=f"day_btn_{di}", type="primary" if day_c == dname else "secondary", use_container_width=True):
+                    st.session_state["a_day"] = dname; st.rerun()
+            now_d = datetime.now(timezone.utc).date()
+            target_day = str(now_d) if day_c == "Aujourd'hui" else (str(now_d + timedelta(days=1)) if day_c == "Demain" else (str(st.date_input("📅 Choisir le jour", now_d, key="in_day_pick")) if day_c == "Date" else ""))
             sc1, sc2 = st.columns(2)
             if sc1.button("🔍 Cette ligue", key="btn_scan", use_container_width=True):
                 if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux abonnés **VIP Pro** !")
@@ -83,9 +89,9 @@ def render_analyse(*args):
                     evs, err_s = fetch_upcoming_odds(code_fd, tuple(eqs), bk_c)
                     if err_s: st.warning(err_s)
                     else:
-                        hits = []
-                        mot_s = " ".join(algo.split()[:2])
+                        hits, mot_s = [], " ".join(algo.split()[:2])
                         for ev in evs:
+                            if target_day and not ev["date"].startswith(target_day): continue
                             t1s, tns, t2s, _, _, _ = _eval(algo, df, ev["eq1"], ev["eq2"], ev["c1"], ev["cn"], ev["c2"], dg, qc, ac, v4c)
                             ts = max(1.0, t1s + tns + t2s)
                             for ls, cts, crs, bkn in [(f"Victoire {ev['eq1']} (1)", ts/max(1.0, t1s), ev["c1"], ev.get("b1", "")), ("Match Nul (N)", ts/max(1.0, tns), ev["cn"], ev.get("bn", "")), (f"Victoire {ev['eq2']} (2)", ts/max(1.0, t2s), ev["c2"], ev.get("b2", ""))]:
@@ -95,10 +101,11 @@ def render_analyse(*args):
                         st.session_state["scan_hits"] = {"scope": code_fd, "hits": hits}
             if sc2.button("🌍 Top 5 Europe", key="btn_scan_eu", type="primary", use_container_width=True):
                 with st.spinner("Scan des 8 ligues EU..."):
-                    st.session_state["scan_hits"] = {"scope": "EU", "hits": scan_europe(db, cap, is_pro, bk_c)}
+                    eu_h = scan_europe(db, cap, is_pro, bk_c)
+                    st.session_state["scan_hits"] = {"scope": "EU", "hits": [x for x in eu_h if not target_day or x["date"].startswith(target_day)]}
             scd = st.session_state.get("scan_hits")
             if isinstance(scd, dict) and scd.get("scope") in (code_fd, "EU"):
-                if not scd["hits"]: st.info("🛡️ Aucune pépite >= +8% sur les prochains matchs.")
+                if not scd["hits"]: st.info("🛡️ Aucune pépite >= +8% sur ce créneau.")
                 else: st.caption(f"✅ Cotes en direct ({bk_c})" if all(h.get("live") for h in scd["hits"]) else "⚠️ Cotes indicatives par défaut — clique sur 🎯 Ajuster les cotes pour saisir celles de ton bookmaker")
                 for hi, h in enumerate(scd["hits"]):
                     bk_s = f" chez **{h['bk']}**" if h.get("bk") else ""
@@ -111,15 +118,4 @@ def render_analyse(*args):
                         st.session_state["in_c1"], st.session_state["in_cn"], st.session_state["in_c2"] = float(h["c1"]), float(h["cn"]), float(h["c2"])
                         st.session_state["_scroll_cotes"] = True; st.rerun()
                     if sb2.button(f"📥 Enregistrer ({h['mise']:.2f} €)", key=f"sc_sv_{hi}", use_container_width=True):
-                        u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": h.get("code", code_fd), "Moteur": h["mot"], "Match": f"{h['eq1']} vs {h['eq2']}", "Pronostic": h["lbl"], "Cote": h["cr"], "Mise (€)": h["mise"], "Statut": "⏳ En cours"})
-                        db[user] = u; save_db(db); st.toast("✅ Pépite ajoutée !"); st.rerun()
-
-    st.markdown('<div id="form-cotes"></div>', unsafe_allow_html=True)
-    if st.session_state.pop("_scroll_cotes", False): components.html("<script>const f=window.parent.document.getElementById('form-cotes');if(f)f.scrollIntoView({behavior:'smooth'});</script>", height=0)
-    c1, c2 = st.columns(2)
-    with c1: eq1 = _pick("🏠 Domicile", eqs, "a_eq1", 0)
-    with c2: eq2 = _pick("✈️ Extérieur", eqs, "a_eq2", 1)
-    if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
-    k1, kn, k2 = st.columns(3)
-    c1_b = k1.number_input("Cote 1", 1.01, 50.0, st.session_state.get("in_c1", 2.10), step=0.05, key="in_c1")
     
