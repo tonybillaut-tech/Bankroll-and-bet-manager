@@ -3,6 +3,12 @@ import pandas as pd
 from scipy.stats import poisson
 
 
+def _num_col(df, col, fallback_arr):
+    if col in df.columns:
+        return pd.to_numeric(df[col], errors="coerce").fillna(pd.Series(fallback_arr, index=df.index)).to_numpy(dtype=float)
+    return np.asarray(fallback_arr, dtype=float)
+
+
 def prepare_quant_df(df):
     if df is None or len(df) < 10:
         return None
@@ -19,18 +25,18 @@ def prepare_quant_df(df):
     ftag = pd.to_numeric(d["FTAG"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
 
     if "xG" in d.columns and "xGA" in d.columns:
-        xg_h = pd.to_numeric(d["xG"], errors="coerce").fillna(pd.Series(fthg)).to_numpy(dtype=float)
-        xg_a = pd.to_numeric(d["xGA"], errors="coerce").fillna(pd.Series(ftag)).to_numpy(dtype=float)
+        xg_h = _num_col(d, "xG", fthg)
+        xg_a = _num_col(d, "xGA", ftag)
     else:
-        hst = pd.to_numeric(d.get("HST", fthg * 3.0), errors="coerce").fillna(pd.Series(fthg * 3.0)).to_numpy(dtype=float)
-        ast = pd.to_numeric(d.get("AST", ftag * 3.0), errors="coerce").fillna(pd.Series(ftag * 3.0)).to_numpy(dtype=float)
-        hs = pd.to_numeric(d.get("HS", hst * 2.5), errors="coerce").fillna(pd.Series(hst * 2.5)).to_numpy(dtype=float)
-        as_ = pd.to_numeric(d.get("AS", ast * 2.5), errors="coerce").fillna(pd.Series(ast * 2.5)).to_numpy(dtype=float)
+        hst = _num_col(d, "HST", fthg * 3.0)
+        ast = _num_col(d, "AST", ftag * 3.0)
+        hs = _num_col(d, "HS", hst * 2.5)
+        as_ = _num_col(d, "AS", ast * 2.5)
         xg_h = 0.32 * hst + 0.06 * np.maximum(0.0, hs - hst)
         xg_a = 0.32 * ast + 0.06 * np.maximum(0.0, as_ - ast)
 
-    hc = pd.to_numeric(d.get("HC", 5.0), errors="coerce").fillna(5.0).to_numpy(dtype=float)
-    ac = pd.to_numeric(d.get("AC", 4.5), errors="coerce").fillna(4.5).to_numpy(dtype=float)
+    hc = _num_col(d, "HC", np.full(len(d), 5.0))
+    ac = _num_col(d, "AC", np.full(len(d), 4.5))
 
     d["_fthg"] = fthg
     d["_ftag"] = ftag
@@ -100,7 +106,6 @@ def predict_v6_quant(df, home_team, away_team, c1=None, cn=None, c2=None, cloud_
     else:
         att_a, def_a = 1.0, 1.0
 
-    # Capteur Fatigue & Enchaînement de déplacements
     fatigue_h, fatigue_a = 1.0, 1.0
     rest_h_days, rest_a_days = None, None
     if d["_dt"].notna().any():
@@ -216,4 +221,4 @@ def evolve_quant(df, seed_params=None, n_iter=90):
             best_sc, best_cfg, best_roi, best_p = sc_c, cand, roi_c, p_c
 
     return best_cfg, best_roi, best_p
-    
+                        
