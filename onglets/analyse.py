@@ -68,7 +68,7 @@ def render_analyse(*args):
 
     if code_fd:
         with st.expander("📡 Scanner Auto des Value Bets (Prochains matchs)", expanded=False):
-            bk_c = _pick("🏦 Bookmaker", list(BOOKMAKERS.keys()), "a_bk", 0)
+            bk_c = st.radio("🏦 Bookmaker", list(BOOKMAKERS.keys()), key="a_bk", horizontal=True)
             if st.button(f"🔍 Scanner la journée ({algo})", key="btn_scan", use_container_width=True):
                 if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux abonnés **VIP Pro** !")
                 else:
