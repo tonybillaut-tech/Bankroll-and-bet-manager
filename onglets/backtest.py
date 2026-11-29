@@ -47,11 +47,11 @@ def render_backtest():
         m4 = round(float(df_top["🤖 V4 (%)"].dropna().mean()), 1)
         m5 = round(float(df_top["🦖 V5 (%)"].dropna().mean()), 1)
         m6 = round(float(df_top["⚛️ V6 (%)"].dropna().mean()), 1)
-        st.caption("📊 Moyenne globale sur les 10 championnats")
-        cm1, cm2, cm3 = st.columns(3)
-        cm1.metric("🤖 V4 Moy.", f"{m4:+.1f}%")
-        cm2.metric("🦖 V5 Moy.", f"{m5:+.1f}%")
-        cm3.metric("⚛️ V6 Moy.", f"{m6:+.1f}%")
+        podium = sorted([(m4, "🤖 V4"), (m5, "🦖 V5"), (m6, "⚛️ V6")], reverse=True)
+        st.caption("🏆 Podium Moyenne Globale (10 championnats)")
+        cp1, cp2, cp3 = st.columns(3)
+        for col, med, (val, nom) in zip((cp1, cp2, cp3), ("🥇", "🥈", "🥉"), podium):
+            col.metric(f"{med} {nom}", f"{val:+.1f}%")
         st.dataframe(df_top, use_container_width=True, hide_index=True)
         return
 
