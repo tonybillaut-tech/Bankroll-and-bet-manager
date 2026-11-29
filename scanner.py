@@ -1,5 +1,6 @@
 import os, json, requests
 import streamlit as st
+from datetime import datetime, timezone
 from moteur import CHAMPIONNATS, fetch_matches, get_v4_params, calc_v5_darwin
 from quant import predict_v6_quant
 from apex import predict_v7_apex
@@ -24,8 +25,9 @@ def _match_team(api_name: str, eqs: list) -> str:
     return ""
 
 @st.cache_data(ttl=900, show_spinner=False)
-def _fetch_odds_v8(fd_code: str, sport: str, api_key: str, fd_token: str, bk_key: str, eqs_tuple: tuple):
+def _fetch_odds_v9(fd_code: str, sport: str, api_key: str, fd_token: str, bk_key: str, eqs_tuple: tuple):
     s = chr(47)
+    now_s = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     eqs, out = list(eqs_tuple), []
     if sport and api_key:
         try:
@@ -37,6 +39,8 @@ def _fetch_odds_v8(fd_code: str, sport: str, api_key: str, fd_token: str, bk_key
             raw = r.content.decode("utf-8-sig", errors="replace").strip()
             if r.status_code == 200 and raw.startswith("["):
                 for ev in json.loads(raw)[:12]:
+                    dt_s = ev.get("commence_time", "")[:16].replace("T", " ")
+                    if dt_s < now_s: continue
                     h_m, a_m = _match_team(ev.get("home_team", ""), eqs), _match_team(ev.get("away_team", ""), eqs)
                     if not h_m or not a_m or h_m == a_m: continue
                     c1 = cn = c2 = 0.0
@@ -51,7 +55,7 @@ def _fetch_odds_v8(fd_code: str, sport: str, api_key: str, fd_token: str, bk_key
                                 if mp.get("Draw", 0.0) > cn: cn, bn = mp["Draw"], bt
                                 if mp.get(ev["away_team"], 0.0) > c2: c2, b2 = mp[ev["away_team"]], bt
                     if c1 > 1.01 and cn > 1.01 and c2 > 1.01:
-                        out.append({"eq1": h_m, "eq2": a_m, "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2), "b1": b1, "bn": bn, "b2": b2, "date": ev.get("commence_time", "")[:16].replace("T", " "), "live_odds": True})
+                        out.append({"eq1": h_m, "eq2": a_m, "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2), "b1": b1, "bn": bn, "b2": b2, "date": dt_s, "live_odds": True})
                 return out, ""
         except Exception: pass
     if fd_code and fd_token:
@@ -59,10 +63,13 @@ def _fetch_odds_v8(fd_code: str, sport: str, api_key: str, fd_token: str, bk_key
             fd_url = ("https://" + s.join(["api.football-data.org", "v4", "competitions", fd_code, "matches"])).replace("://://", "://")
             r2 = requests.get(fd_url, params={"status": "SCHEDULED"}, headers={"X-Auth-Token": fd_token}, timeout=10)
             if r2.status_code == 200:
-                for m in r2.json().get("matches", [])[:8]:
-                    h_m, a_m = _match_team(m["homeTeam"].get("shortName") or m["homeTeam"]["name"], eqs), _match_team(m["awayTeam"].get("shortName") or m["awayTeam"]["name"], eqs)
+                for m in r2.json().get("matches", [])[:12]:
+                    dt_s = m.get("utcDate", "")[:16].replace("T", " ")
+                    if dt_s < now_s: continue
+                    h_m = _match_team(m["homeTeam"].get("shortName") or m["homeTeam"]["name"], eqs)
+                    a_m = _match_team(m["awayTeam"].get("shortName") or m["awayTeam"]["name"], eqs)
                     if h_m and a_m and h_m != a_m:
-                        out.append({"eq1": h_m, "eq2": a_m, "c1": 2.10, "cn": 3.30, "c2": 3.40, "b1": "", "bn": "", "b2": "", "date": m.get("utcDate", "")[:16].replace("T", " "), "live_odds": False})
+                        out.append({"eq1": h_m, "eq2": a_m, "c1": 2.10, "cn": 3.30, "c2": 3.40, "b1": "", "bn": "", "b2": "", "date": dt_s, "live_odds": False})
                 return out, ""
         except Exception as e: return [], str(e)
     return [], "Aucun flux disponible."
@@ -71,7 +78,7 @@ def fetch_upcoming_odds(fd_code: str, eqs_tuple: tuple, bookmaker_label: str = "
     sport = _ODDS_SPORTS.get(fd_code)
     api_key = st.secrets.get("ODDS_API_KEY", os.getenv("ODDS_API_KEY", "")).strip()
     fd_token = st.secrets.get("FD_TOKEN", os.getenv("FD_TOKEN", "")).strip()
-    return _fetch_odds_v8(fd_code, sport or "", api_key, fd_token, BOOKMAKERS.get(bookmaker_label, ""), eqs_tuple)
+    return _fetch_odds_v9(fd_code, sport or "", api_key, fd_token, BOOKMAKERS.get(bookmaker_label, ""), eqs_tuple)
 
 def scan_europe(db: dict, cap: float, is_pro: bool, bookmaker_label: str):
     hits = []
@@ -83,8 +90,7 @@ def scan_europe(db: dict, cap: float, is_pro: bool, bookmaker_label: str):
         cfg = get_v4_params(db, fd)
         dg, qc, ac = cfg.get("darwin_genes"), cfg.get("quant_params"), cfg.get("apex_params")
         cands_m = [(float(cfg.get("darwin_roi") or -998), "🦖 V5")]
-        if is_pro:
-            cands_m.extend([(float(cfg.get("quant_roi") or -999), "⚛️ V6"), (float(cfg.get("apex_roi") or -999), "👑 V7")])
+        if is_pro: cands_m.extend([(float(cfg.get("quant_roi") or -999), "⚛️ V6"), (float(cfg.get("apex_roi") or -999), "👑 V7")])
         _, mot = max(cands_m)
         eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
         evs, _ = fetch_upcoming_odds(code_fd, tuple(eqs), bookmaker_label)
@@ -99,4 +105,4 @@ def scan_europe(db: dict, cap: float, is_pro: bool, bookmaker_label: str):
                 if eds >= 8.0 and crs >= 1.50:
                     hits.append({"lig": lig, "flag": flag, "code": code_fd, "mot": mot, "eq1": ev["eq1"], "eq2": ev["eq2"], "date": ev["date"], "lbl": ls, "cr": crs, "ct": round(cts, 2), "ed": round(eds, 1), "mise": round(min(cap, ((cap*0.05)*(crs/2.0))/max(0.1, crs-1.0)), 2), "bk": bkn, "c1": ev["c1"], "cn": ev["cn"], "c2": ev["c2"], "live": ev["live_odds"]})
     return sorted(hits, key=lambda x: x["ed"], reverse=True)[:5]
-                                                    
+    
