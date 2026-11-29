@@ -51,14 +51,14 @@ def render_backtest():
     job = tasks.get(tk)
     if job and job.get("run"):
         pct, el = max(10, int(job.get("pct", 10))), max(1.0, time.time() - job.get("t0", time.time()))
-        eta = f" (~{max(1, int(el * (100 - pct) / pct))}s restantes)" if pct > 12 else " (calcul vitesse...)"
-        st.progress(pct, text=f"⏳ Tâche de fond : {job.get('msg', '')}{eta}")
+        eta = f" • ~{max(1, int(el * (100 - pct) / pct))}s restantes" if (pct > 10 and el >= 2.0) else ""
+        st.progress(pct, text=f"⏳ Tâche de fond • {pct}% • {job.get('msg', '')}{eta}")
         if st.button("⏹️ Arrêter le calcul", use_container_width=True):
             job["stop"] = True; job["run"] = False; st.rerun()
         time.sleep(1.5); st.rerun()
 
     if st.button(f"{'🧠 Lancer entraînement' if kind == 'tr' else '⚔️ Lancer le Duel'} ({lig})", type="primary", use_container_width=True):
-        j = {"run": True, "stop": False, "notified": False, "t0": time.time(), "pct": 10, "msg": "Démarrage...", "res": None, "c": None}
+        j = {"run": True, "stop": False, "notified": False, "t0": time.time(), "pct": 11, "msg": "Démarrage...", "res": None, "c": None}
         tasks[tk], sdb, scdf = j, dict(db), (cdf.copy() if is_c else None)
         def _w():
             try:
@@ -82,7 +82,7 @@ def render_backtest():
                         if len(dfw) >= 65:
                             for mi, (mn, cv, av, gv, qv, axv) in enumerate([("V2", 0.5, 0.8, None, None, None), ("V3", 0.5, 0.8, None, None, None), ("V4", cf_l.get("C", 0.5), cf_l.get("alpha", 0.8), None, None, None), ("V5", 0.5, 0.8, cf_l.get("darwin_genes"), None, None), ("V6", 0.5, 0.8, None, cf_l.get("quant_params"), None), ("V7", 0.5, 0.8, cf_l.get("darwin_genes"), cf_l.get("quant_params"), cf_l.get("apex_params"))]):
                                 if j.get("stop"): return
-                                j.update(pct=int(((i * 6 + mi) / (len(cibles) * 6)) * 85) + 10, msg=f"{nl} • {lb[mn]}")
+                                j.update(pct=int(((i * 6 + mi) / (len(cibles) * 6)) * 85) + 11, msg=f"{nl} • {lb[mn]}")
                                 pm, _, cf, _, hm = simuler_df(dfw, cl_cap, marge, dnb, mn, cv, av, gv, 45, qv, axv)
                                 tp[mn], tg[mn] = tp[mn] + pm, tg[mn] + (cf - cl_cap); hs[mn].append(hm)
                     if not j.get("stop"):
@@ -100,4 +100,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-        
+                
