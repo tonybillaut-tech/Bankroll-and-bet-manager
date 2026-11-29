@@ -118,4 +118,4 @@ def render_analyse(*args):
                         st.session_state["in_c1"], st.session_state["in_cn"], st.session_state["in_c2"] = float(h["c1"]), float(h["cn"]), float(h["c2"])
                         st.session_state["_scroll_cotes"] = True; st.rerun()
                     if sb2.button(f"📥 Enregistrer ({h['mise']:.2f} €)", key=f"sc_sv_{hi}", use_container_width=True):
-    
+        
