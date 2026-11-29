@@ -3,6 +3,7 @@ import pandas as pd
 from algo_v4 import calc_v4_meta
 from algo_v5 import run_evolution, predict_with_genome, extract_features_row
 from quant import evolve_quant
+from apex import evolve_apex
 from database import load_db, SUPABASE_URL, _sb_headers
 
 FD_TOKEN = os.environ.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
@@ -103,7 +104,7 @@ if __name__ == "__main__":
             p_v5, roi_v5 = eval_darwin(df, best_genome, elo_dict)
 
             seed_q = old_cfg.get("quant_params")
-            bq_cfg, broiq, bpq = evolve_quant(df, seed_params=seed_q, n_iter=120)
+            bq_cfg, broiq, bpq = evolve_quant(df, seed_params=seed_q, n_iter=75)
 
             if best_res:
                 bc, ba, bp, broi = best_res
@@ -136,6 +137,18 @@ if __name__ == "__main__":
                     final_q_roi = round(float(broiq), 1)
                     final_q_p = int(bpq)
 
+                seed_ax = old_cfg.get("apex_params")
+                bax_cfg, broiax, bpax = evolve_apex(df, darwin_genes=final_genes, quant_params=final_q_cfg, seed_apex=seed_ax, n_iter=65)
+                old_ax_roi = old_cfg.get("apex_roi")
+                if old_ax_roi is not None and float(old_ax_roi) > float(broiax) and old_cfg.get("apex_params"):
+                    final_ax_cfg = old_cfg.get("apex_params")
+                    final_ax_roi = float(old_ax_roi)
+                    final_ax_p = old_cfg.get("apex_paris", bpax)
+                else:
+                    final_ax_cfg = bax_cfg
+                    final_ax_roi = round(float(broiax), 1)
+                    final_ax_p = int(bpax)
+
                 db["_v4_meta"][fd] = {
                     "C": float(bc),
                     "alpha": round(float(ba), 2),
@@ -147,12 +160,15 @@ if __name__ == "__main__":
                     "darwin_paris": final_v5_p,
                     "quant_params": final_q_cfg,
                     "quant_roi": final_q_roi,
-                    "quant_paris": final_q_p
+                    "quant_paris": final_q_p,
+                    "apex_params": final_ax_cfg,
+                    "apex_roi": final_ax_roi,
+                    "apex_paris": final_ax_p
                 }
-                print(f"{fd}: V4={broi}% | V5={final_v5_roi}% ({tag}) | V6_Quant={final_q_roi}%")
+                print(f"{fd}: V4={broi}% | V5={final_v5_roi}% ({tag}) | V6={final_q_roi}% | V7_Apex={final_ax_roi}%")
         if not real:
             time.sleep(6.1)
 
     r = requests.patch(f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta", headers=_sb_headers(), json={"v4_meta": db["_v4_meta"]}, timeout=15)
     print("Sauvegarde Supabase:", r.status_code)
-        
+    
