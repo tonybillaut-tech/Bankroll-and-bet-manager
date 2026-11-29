@@ -6,10 +6,12 @@ from apex import predict_v7_apex
 def pick_opt(titre, opts, key, idx=0):
     if key not in st.session_state or st.session_state[key] not in opts:
         st.session_state[key] = opts[min(idx, len(opts) - 1)]
-    st.caption(titre)
-    with st.popover(f"{st.session_state[key]} ▾", use_container_width=True):
+    cur = st.session_state[key]
+    with st.expander(f"{titre} : {cur}", expanded=False):
+        cols = st.columns(2) if len(opts) > 12 else [st.container()]
         for i, op in enumerate(opts):
-            if st.button(op, key=f"b_{key}_{i}", type="primary" if st.session_state[key] == op else "secondary", use_container_width=True):
+            c = cols[i % len(cols)]
+            if c.button(op, key=f"b_{key}_{i}", type="primary" if cur == op else "secondary", use_container_width=True):
                 st.session_state[key] = op
                 st.rerun()
     return st.session_state[key]
@@ -37,4 +39,4 @@ def add_combo(match_s, lbl_s, cote_s, prob_s, code_s):
     if len(legs) < 4:
         legs.append({"match": match_s, "lbl": lbl_s, "cote": round(float(cote_s), 2), "prob": float(prob_s), "code": code_s})
         st.toast(f"🎫 Ajouté au Combiné ({len(legs)}/4)")
-      
+        
