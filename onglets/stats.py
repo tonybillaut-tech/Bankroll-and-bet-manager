@@ -1,6 +1,9 @@
 import streamlit as st
 import pandas as pd
 from database import load_db
+from moteur import CHAMPIONNATS
+
+_CODE_TO_LIGUE = {next(iter(v)): k for k, v in CHAMPIONNATS.items()}
 
 def _get_uid(db):
     if isinstance(db, dict):
@@ -22,49 +25,39 @@ def render_stats(user_data, db, capital_actuel):
         st.info("Aucun pari enregistré pour le moment. Tes statistiques apparaîtront dès ton premier pari dans ⚽ Analyse.")
         return
 
-    gagnes, perdus, remb, encours = 0, 0, 0, 0
-    mise_totale, profit_net = 0.0, 0.0
+    gagnes = perdus = remb = encours = 0
+    mise_totale = profit_net = meilleur_gain = 0.0
     cotes_gagnantes = []
-    serie_cur, serie_max, meilleur_gain = 0, 0, 0.0
-    courbe = [cap_dep]
-    cap_run = cap_dep
-    par_ligue = {}
+    serie_cur = serie_max = 0
+    courbe, cap_run = [cap_dep], cap_dep
+    par_ligue, par_moteur = {}, {}
 
     for p in paris:
         st_p = str(p.get("Statut", ""))
         mise = float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0)
         cote = float(p.get("Cote", 1.0) or 1.0)
-        lig = str(p.get("Code") or "Autre")
+        code = str(p.get("Code") or "Autre")
+        lig = _CODE_TO_LIGUE.get(code, code)
+        mot = str(p.get("Moteur") or p.get("Algo") or "—")
 
         if "✅" in st_p or "Gagné" in st_p:
             gagnes += 1
             gain_p = mise * (cote - 1.0)
-            mise_totale += mise
-            profit_net += gain_p
-            cap_run += gain_p
-            courbe.append(round(cap_run, 2))
-            cotes_gagnantes.append(cote)
-            serie_cur += 1
-            serie_max = max(serie_max, serie_cur)
-            meilleur_gain = max(meilleur_gain, gain_p)
-            par_ligue.setdefault(lig, {"Paris": 0, "Gagnés": 0, "Bilan (€)": 0.0})
-            par_ligue[lig]["Paris"] += 1
-            par_ligue[lig]["Gagnés"] += 1
-            par_ligue[lig]["Bilan (€)"] += gain_p
+            mise_totale += mise; profit_net += gain_p; cap_run += gain_p
+            courbe.append(round(cap_run, 2)); cotes_gagnantes.append(cote)
+            serie_cur += 1; serie_max = max(serie_max, serie_cur); meilleur_gain = max(meilleur_gain, gain_p)
+            for d_grp, key_g in ((par_ligue, lig), (par_moteur, mot)):
+                d_grp.setdefault(key_g, {"Paris": 0, "Gagnés": 0, "Bilan (€)": 0.0})
+                d_grp[key_g]["Paris"] += 1; d_grp[key_g]["Gagnés"] += 1; d_grp[key_g]["Bilan (€)"] += gain_p
         elif "❌" in st_p or "Perdu" in st_p:
             perdus += 1
-            mise_totale += mise
-            profit_net -= mise
-            cap_run -= mise
-            courbe.append(round(cap_run, 2))
-            serie_cur = 0
-            par_ligue.setdefault(lig, {"Paris": 0, "Gagnés": 0, "Bilan (€)": 0.0})
-            par_ligue[lig]["Paris"] += 1
-            par_ligue[lig]["Bilan (€)"] -= mise
-        elif "🔄" in st_p or "Remboursé" in st_p:
-            remb += 1
-        else:
-            encours += 1
+            mise_totale += mise; profit_net -= mise; cap_run -= mise
+            courbe.append(round(cap_run, 2)); serie_cur = 0
+            for d_grp, key_g in ((par_ligue, lig), (par_moteur, mot)):
+                d_grp.setdefault(key_g, {"Paris": 0, "Gagnés": 0, "Bilan (€)": 0.0})
+                d_grp[key_g]["Paris"] += 1; d_grp[key_g]["Bilan (€)"] -= mise
+        elif "🔄" in st_p or "Remboursé" in st_p: remb += 1
+        else: encours += 1
 
     termines = gagnes + perdus
     winrate = (gagnes / termines * 100.0) if termines > 0 else 0.0
@@ -81,13 +74,16 @@ def render_stats(user_data, db, capital_actuel):
 
     if len(courbe) > 1:
         st.markdown("#### 📈 Évolution de la Bankroll (€)")
-        df_courbe = pd.DataFrame({"Bankroll (€)": courbe})
-        st.line_chart(df_courbe, use_container_width=True)
+        st.line_chart(pd.DataFrame({"Bankroll (€)": courbe}), use_container_width=True)
 
     if par_ligue:
         st.markdown("#### 🏟️ Bilan par Compétition")
-        rows = []
-        for k, v in sorted(par_ligue.items(), key=lambda item: next(reversed(item)).get("Bilan (€)", 0.0), reverse=True):
-            taux = (v["Gagnés"] / v["Paris"] * 100.0) if v["Paris"] > 0 else 0.0
-            rows.append({"Ligue": k, "Paris": v["Paris"], "Réussite": f"{taux:.0f}%", "Bilan (€)": round(v["Bilan (€)"], 2)})
-        st.dataframe(pd.DataFrame(rows), use_container_width=True)
+        rows = [{"Ligue": k, "Paris": v["Paris"], "Réussite": f"{(v['Gagnés']/v['Paris']*100):.0f}%", "Bilan (€)": round(v["Bilan (€)"], 2)} for k, v in sorted(par_ligue.items(), key=lambda x: x[1]["Bilan (€)"], reverse=True)]
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+    mots_connus = {k: v for k, v in par_moteur.items() if k != "—"}
+    if mots_connus:
+        st.markdown("#### 🧠 Bilan par Moteur IA")
+        rows_m = [{"Moteur": k, "Paris": v["Paris"], "Réussite": f"{(v['Gagnés']/v['Paris']*100):.0f}%", "Bilan (€)": round(v["Bilan (€)"], 2)} for k, v in sorted(mots_connus.items(), key=lambda x: x[1]["Bilan (€)"], reverse=True)]
+        st.dataframe(pd.DataFrame(rows_m), use_container_width=True, hide_index=True)
+    
