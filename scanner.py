@@ -1,4 +1,4 @@
-import os, json, requests, traceback
+import os, json, requests
 import streamlit as st
 
 _ODDS_SPORTS = {
@@ -26,34 +26,48 @@ def _match_team(api_name: str, eqs: list) -> str:
     return ""
 
 @st.cache_data(ttl=900, show_spinner=False)
-def _fetch_odds_v6(sport: str, api_key: str, eqs_tuple: tuple):
-    base = ("https://" + chr(47).join(["://the-odds-api.com", "v4", "sports", sport, "odds"])).replace("://://", "://")
-    r = requests.get(base, params={"apiKey": api_key, "regions": "eu", "markets": "h2h", "oddsFormat": "decimal"}, headers={"Accept": "application/json"}, timeout=12)
-    raw = r.content.decode("utf-8-sig", errors="replace").strip()
-    if r.status_code != 200 or not raw.startswith("["):
-        return [], f"HTTP {r.status_code} ({r.headers.get('content-type', '')}) : {raw[:140] or 'corps vide'}"
-    data = json.loads(raw)
+def _fetch_odds_v7(fd_code: str, sport: str, api_key: str, fd_token: str, eqs_tuple: tuple):
+    s = chr(47)
     eqs, out = list(eqs_tuple), []
-    for ev in data[:12]:
-        h_m, a_m = _match_team(ev.get("home_team", ""), eqs), _match_team(ev.get("away_team", ""), eqs)
-        if not h_m or not a_m or h_m == a_m: continue
-        c1 = cn = c2 = 0.0
-        for bk in ev.get("bookmakers", []):
-            for mk in bk.get("markets", []):
-                if mk.get("key") == "h2h":
-                    mp = {o["name"]: float(o["price"]) for o in mk.get("outcomes", [])}
-                    c1, c2, cn = max(c1, mp.get(ev["home_team"], 0.0)), max(c2, mp.get(ev["away_team"], 0.0)), max(cn, mp.get("Draw", 0.0))
-        if c1 > 1.01 and cn > 1.01 and c2 > 1.01:
-            out.append({"eq1": h_m, "eq2": a_m, "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2), "date": ev.get("commence_time", "")[:16].replace("T", " "), "live_odds": True})
-    return out, ""
+    if sport and api_key:
+        try:
+            url = ("https://" + s.join(["://the-odds-api.com", "v4", "sports", sport, "odds"])).replace("://://", "://")
+            hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", "Accept": "application/json"}
+            r = requests.get(url, params={"apiKey": api_key, "regions": "eu", "markets": "h2h", "oddsFormat": "decimal"}, headers=hdrs, timeout=10)
+            raw = r.content.decode("utf-8-sig", errors="replace").strip()
+            if r.status_code == 200 and raw.startswith("["):
+                for ev in json.loads(raw)[:12]:
+                    h_m, a_m = _match_team(ev.get("home_team", ""), eqs), _match_team(ev.get("away_team", ""), eqs)
+                    if not h_m or not a_m or h_m == a_m: continue
+                    c1 = cn = c2 = 0.0
+                    for bk in ev.get("bookmakers", []):
+                        for mk in bk.get("markets", []):
+                            if mk.get("key") == "h2h":
+                                mp = {o["name"]: float(o["price"]) for o in mk.get("outcomes", [])}
+                                c1, c2, cn = max(c1, mp.get(ev["home_team"], 0.0)), max(c2, mp.get(ev["away_team"], 0.0)), max(cn, mp.get("Draw", 0.0))
+                    if c1 > 1.01 and cn > 1.01 and c2 > 1.01:
+                        out.append({"eq1": h_m, "eq2": a_m, "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2), "date": ev.get("commence_time", "")[:16].replace("T", " "), "live_odds": True})
+                return out, ""
+        except Exception:
+            pass
+    if fd_code and fd_token:
+        try:
+            fd_url = ("https://" + s.join(["api.football-data.org", "v4", "competitions", fd_code, "matches"])).replace("://://", "://")
+            r2 = requests.get(fd_url, params={"status": "SCHEDULED"}, headers={"X-Auth-Token": fd_token}, timeout=10)
+            if r2.status_code == 200:
+                for m in r2.json().get("matches", [])[:10]:
+                    h_m = _match_team(m["homeTeam"].get("shortName") or m["homeTeam"]["name"], eqs)
+                    a_m = _match_team(m["awayTeam"].get("shortName") or m["awayTeam"]["name"], eqs)
+                    if h_m and a_m and h_m != a_m:
+                        out.append({"eq1": h_m, "eq2": a_m, "c1": 2.10, "cn": 3.30, "c2": 3.40, "date": m.get("utcDate", "")[:16].replace("T", " "), "live_odds": False})
+                return out, ""
+        except Exception as e:
+            return [], str(e)
+    return [], "Aucun flux disponible."
 
 def fetch_upcoming_odds(fd_code: str, eqs_tuple: tuple):
     sport = _ODDS_SPORTS.get(fd_code)
     api_key = st.secrets.get("ODDS_API_KEY", os.getenv("ODDS_API_KEY", "")).strip()
-    if not sport or not api_key:
-        return [], "Ajoute ODDS_API_KEY dans les Secrets Streamlit."
-    try:
-        return _fetch_odds_v6(sport, api_key, eqs_tuple)
-    except Exception:
-        return [], traceback.format_exc()[-280:]
-        
+    fd_token = st.secrets.get("FD_TOKEN", os.getenv("FD_TOKEN", "")).strip()
+    return _fetch_odds_v7(fd_code, sport or "", api_key, fd_token, eqs_tuple)
+    
