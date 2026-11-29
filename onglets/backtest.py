@@ -1,6 +1,5 @@
 import operator, threading, time
 import streamlit as st
-import streamlit.components.v1 as components
 import pandas as pd
 import requests
 from database import load_db, SUPABASE_URL, _sb_headers
@@ -12,24 +11,6 @@ except ImportError:
 
 @st.cache_resource
 def _bg(): return {}
-
-def _notify_js(msg="Calcul terminé !"):
-    components.html(f"""<script>
-    try {{
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      [880, 1318.5].forEach((f, i) => {{
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.frequency.value = f; o.type = 'sine';
-        g.gain.setValueAtTime(0.15, ctx.currentTime + i * 0.16);
-        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.16 + 0.35);
-        o.connect(g); g.connect(ctx.destination);
-        o.start(ctx.currentTime + i * 0.16); o.stop(ctx.currentTime + i * 0.16 + 0.36);
-      }});
-      if ('Notification' in window && Notification.permission === 'granted') {{
-        new Notification('⚽ SmartStake', {{ body: {msg!r} }});
-      }}
-    }} catch(e) {{}}
-    </script>""", height=0)
 
 def _pick(t, opts, k):
     if k not in st.session_state or st.session_state[k] not in opts: st.session_state[k] = next(iter(opts))
@@ -65,7 +46,6 @@ def render_backtest():
     tk = f"{kind}:{lig}:{cap_i}:{marge}:{dnb}"
     job = tasks.get(tk)
     if job and job.get("run"):
-        components.html("<script>if('Notification' in window && Notification.permission==='default') Notification.requestPermission();</script>", height=0)
         pct, el = max(10, int(job.get("pct", 10))), max(1.0, time.time() - job.get("t0", time.time()))
         eta = f" (~{max(1, int(el * (100 - pct) / pct))}s restantes)" if pct > 12 else " (estimation...)"
         st.progress(pct, text=f"⏳ {job.get('msg', '')}{eta}")
@@ -111,7 +91,7 @@ def render_backtest():
     if isinstance(job, dict) and job.get("res"):
         if not job.get("notified"):
             job["notified"] = True
-            _notify_js(f"✅ {'Entraînement' if kind == 'tr' else 'Duel IA'} terminé sur {lig} !")
+            st.toast(f"✅ {'Entraînement' if kind == 'tr' else 'Duel IA'} terminé sur {lig} !", icon="🏆")
         if kind == "tr": st.success(f"✅ **{lig}** : entraînement terminé et enregistré !")
         else:
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
