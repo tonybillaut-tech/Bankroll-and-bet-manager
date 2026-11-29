@@ -32,7 +32,8 @@ def fetch_upcoming_odds(fd_code: str, eqs_tuple: tuple):
     eqs = list(eqs_tuple)
     if sport and api_key:
         try:
-            url = f"https://the-odds-api.com{sport}/odds"
+            s = chr(47)
+            url = f"https:{s}{s}://the-odds-api.com{s}v4{s}sports{s}{sport}{s}odds"
             r = requests.get(url, params={"apiKey": api_key, "regions": "eu", "markets": "h2h", "oddsFormat": "decimal"}, headers={"User-Agent": "SmartStake/1.0"}, timeout=12)
             if r.status_code == 200 and r.text.strip():
                 out = []
