@@ -3,7 +3,7 @@ import pandas as pd
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, check_results
 
-_CODE_TO_LIGUE = {v: k for k, v in CHAMPIONNATS.items()}
+_CODE_TO_FLAG = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.items()}
 
 def _get_uid(db):
     if isinstance(db, dict):
@@ -46,7 +46,7 @@ def render_bankroll(user_data, db, capital_actuel):
     if paris:
         df_p = pd.DataFrame(paris)
         if "Code" in df_p.columns:
-            df_p["Ligue"] = df_p["Code"].map(_CODE_TO_LIGUE).fillna(df_p["Code"])
+            df_p["Ligue"] = df_p["Code"].map(_CODE_TO_FLAG).fillna(df_p["Code"])
             df_p = df_p.drop(columns=["Code"])
         if "Moteur" not in df_p.columns:
             df_p["Moteur"] = df_p.get("Algo", "—")
@@ -81,4 +81,4 @@ def render_bankroll(user_data, db, capital_actuel):
                         st.rerun()
     else:
         st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
-                
+                             
