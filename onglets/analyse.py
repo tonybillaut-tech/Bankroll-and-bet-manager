@@ -1,4 +1,4 @@
-_SRC = """
+_SRC = r"""
 import streamlit as st
 import streamlit.components.v1 as components
 import pandas as pd
@@ -171,3 +171,6 @@ def render_analyse(*args):
 >>>>>u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
 >>>>>db[user] = u
 >>>>>save_db(db)
+>>>>>st.toast("✅ Pari ajouté !")
+>>>>>st.rerun()
+>>if not found:
