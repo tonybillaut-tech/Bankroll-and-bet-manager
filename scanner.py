@@ -26,9 +26,8 @@ def _match_team(api_name: str, eqs: list) -> str:
     return ""
 
 @st.cache_data(ttl=900, show_spinner=False)
-def _fetch_odds_v2(sport: str, api_key: str, eqs_tuple: tuple):
-    s = chr(47)
-    url = f"https:{s}{s}://the-odds-api.com{s}v4{s}sports{s}{sport}{s}odds"
+def _fetch_odds_v3(sport: str, api_key: str, eqs_tuple: tuple):
+    url = "https://" + chr(47).join(["://the-odds-api.com", "v4", "sports", sport, "odds"])
     r = requests.get(url, params={"apiKey": api_key, "regions": "eu", "markets": "h2h", "oddsFormat": "decimal"}, timeout=12)
     if r.status_code != 200 or not r.text.strip():
         return [], f"Code {r.status_code} : {r.text[:120] or 'vide'}"
@@ -52,7 +51,7 @@ def fetch_upcoming_odds(fd_code: str, eqs_tuple: tuple):
     if not sport or not api_key:
         return [], "Ajoute ODDS_API_KEY dans les Secrets Streamlit."
     try:
-        return _fetch_odds_v2(sport, api_key, eqs_tuple)
+        return _fetch_odds_v3(sport, api_key, eqs_tuple)
     except Exception as e:
         return [], str(e)
         
