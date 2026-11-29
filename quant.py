@@ -161,12 +161,12 @@ def predict_v6_quant(df, home_team, away_team, c1=None, cn=None, c2=None, cloud_
     }
 
 
-def evolve_quant(df, seed_params=None, n_iter=90):
+def evolve_quant(df, seed_params=None, n_iter=100):
     d = prepare_quant_df(df)
     if d is None or len(d) < 65:
         return {"decay_long": 0.012, "decay_short": 0.095, "w_short": 0.35, "w_xg": 0.62, "w_corn": 0.12, "fat_pen": 0.08, "rho": -0.12}, -999.0, 0
 
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng()
     bounds = {
         "decay_long": (0.004, 0.025),
         "decay_short": (0.040, 0.180),
@@ -205,20 +205,29 @@ def evolve_quant(df, seed_params=None, n_iter=90):
     best_roi, best_p = _eval(best_cfg)
     best_sc = best_roi if best_p >= 8 else (best_roi - 50.0)
 
+    stagnation = 0
     for step in range(n_iter):
-        scale = 0.35 * (1.0 - step / max(1, n_iter)) + 0.05
+        mutagen_shock = (step % 5 == 0) or (stagnation >= 12)
+        scale = 0.65 if mutagen_shock else (0.30 * (1.0 - step / max(1, n_iter)) + 0.04)
+        prob_gene = 0.90 if mutagen_shock else 0.55
+
         cand = {}
         for k in keys:
             lo, hi = bounds[k]
-            if rng.random() < 0.65:
-                val = best_cfg[k] + rng.normal(0.0, (hi - lo) * scale)
+            if rng.random() < prob_gene:
+                base_v = rng.uniform(lo, hi) if (mutagen_shock and rng.random() < 0.35) else best_cfg[k]
+                val = base_v + rng.normal(0.0, (hi - lo) * scale)
                 cand[k] = round(float(np.clip(val, lo, hi)), 4)
             else:
                 cand[k] = best_cfg[k]
+
         roi_c, p_c = _eval(cand)
         sc_c = roi_c if p_c >= 8 else (roi_c - 50.0)
         if sc_c > best_sc:
             best_sc, best_cfg, best_roi, best_p = sc_c, cand, roi_c, p_c
+            stagnation = 0
+        else:
+            stagnation += 1
 
     return best_cfg, best_roi, best_p
-                        
+    
