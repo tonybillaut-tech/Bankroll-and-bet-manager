@@ -111,7 +111,10 @@ def render_analyse(*args):
                 st.session_state["combo_legs"] = []
                 st.rerun()
             if len(legs) >= 2 and cb2.button(f"📥 Enregistrer ({m_cb:.2f} €)", key="cb_save", type="primary", use_container_width=True):
-                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": next(iter(legs)).get("code", code_fd), "Moteur": "🎫 Combiné", "Match": " + ".join(x["match"] for x in legs), "Pronostic": " | ".join(x["lbl"] for x in legs), "Cote": c_tot, "Mise (€)": m_cb, "Statut": "⏳ En cours"})
+                m_str = " + ".join(x["match"] for x in legs)
+                p_str = " | ".join(x["lbl"] for x in legs)
+                c_f = next(iter(legs)).get("code", code_fd)
+                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": c_f, "Moteur": "🎫 Combiné", "Match": m_str, "Pronostic": p_str, "Cote": c_tot, "Mise (€)": m_cb, "Statut": "⏳ En cours"})
                 db[user] = u
                 save_db(db)
                 st.session_state["combo_legs"] = []
@@ -164,5 +167,4 @@ def render_analyse(*args):
                 mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)), 2)
                 st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
                 ab1, ab2 = st.columns(2)
-                if ab1.button("➕ Ajouter au Combiné", key=f"cb_m_{eq1}_{eq2}_{lbl}", use_container_width=True):
-                
+                     
