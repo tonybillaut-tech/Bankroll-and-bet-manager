@@ -91,6 +91,9 @@ def render_analyse(*args):
             sc_data = st.session_state.get("scan_hits")
             if isinstance(sc_data, dict) and sc_data.get("code") == code_fd:
                 if not sc_data["hits"]: st.info("🛡️ Aucune pépite >= +8% sur les prochains matchs.")
+                else:
+                    is_live = all(h.get("live") for h in sc_data["hits"])
+                    st.caption("✅ Cotes bookmakers en direct" if is_live else "⚠️ Cotes indicatives par défaut — vérifie la cote réelle chez ton bookmaker avant de valider")
                 for hi, h in enumerate(sc_data["hits"]):
                     st.success(f"💎 **{h['eq1']} vs {h['eq2']}** ({h['date']}) • **{h['lbl']}** @ **{h['cr']:.2f}** *(juste {h['ct']:.2f}, +{h['ed']}%)* • Mise : **{h['mise']:.2f} €**")
                     if st.button(f"📥 Enregistrer ({h['mise']:.2f} €)", key=f"sc_sv_{hi}"):
@@ -119,8 +122,4 @@ def render_analyse(*args):
         if res.get("q_info"): st.caption(res["q_info"])
         m1, mn, m2 = st.columns(3)
         m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste : {100/max(1.0, t1):.2f}")
-        mn.metric("🤝 Nul", f"{tn:.1f}%", f"Juste : {100/max(1.0, tn):.2f}")
-        m2.metric(f"✈️ {eq2}", f"{t2:.1f}%", f"Juste : {100/max(1.0, t2):.2f}")
-        tot = max(1.0, t1 + tn + t2)
-        cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1_b*(cn_b-1)/cn_b), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2_b*(cn_b-1)/cn_b)] if dnb else [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1_b), (f"Match Nul (N)", tot/max(1.0, tn), cn_b), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2_b)]
-    
+        
