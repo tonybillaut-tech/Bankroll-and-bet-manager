@@ -101,9 +101,9 @@ def scan_europe(db: dict, cap: float, is_pro: bool, bookmaker_label: str):
             elif "V6" in mot and (qr := predict_v6_quant(df, ev["eq1"], ev["eq2"], ev["c1"], ev["cn"], ev["c2"], qc)): t1, tn, t2 = qr["p1"]*100, qr["pn"]*100, qr["p2"]*100
             else: t1, tn, t2, _, _ = calc_v5_darwin(df, ev["eq1"], ev["eq2"], cloud_genome=dg)
             ts = max(1.0, t1 + tn + t2)
-            for ls, cts, crs, bkn in [(f"Victoire {ev['eq1']} (1)", ts/max(1.0, t1), ev["c1"], ev.get("b1", "")), ("Match Nul (N)", ts/max(1.0, tns), ev["cn"], ev.get("bn", "")), (f"Victoire {ev['eq2']} (2)", ts/max(1.0, t2), ev["c2"], ev.get("b2", ""))]:
+            for ls, cts, crs, bkn in [(f"Victoire {ev['eq1']} (1)", ts/max(1.0, t1), ev["c1"], ev.get("b1", "")), ("Match Nul (N)", ts/max(1.0, tn), ev["cn"], ev.get("bn", "")), (f"Victoire {ev['eq2']} (2)", ts/max(1.0, t2), ev["c2"], ev.get("b2", ""))]:
                 eds = ((crs / cts) - 1.0) * 100.0
                 if eds >= 8.0 and crs >= 1.50:
                     hits.append({"lig": lig, "flag": flag, "code": code_fd, "mot": mot, "eq1": ev["eq1"], "eq2": ev["eq2"], "date": ev["date"], "lbl": ls, "cr": crs, "ct": round(cts, 2), "ed": round(eds, 1), "mise": round(min(cap, ((cap*0.05)*(crs/2.0))/max(0.1, crs-1.0)), 2), "bk": bkn, "c1": ev["c1"], "cn": ev["cn"], "c2": ev["c2"], "live": ev["live_odds"]})
     return sorted(hits, key=lambda x: x["ed"], reverse=True)[:5]
-                                       
+                    
