@@ -9,6 +9,8 @@ from quant import predict_v6_quant
 from apex import predict_v7_apex
 from scanner import BOOKMAKERS, fetch_upcoming_odds, scan_europe
 
+_JOURS_FR = ("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
+
 def _pick(titre, opts, key, idx=0):
     if key not in st.session_state or st.session_state[key] not in opts:
         st.session_state[key] = opts[min(idx, len(opts) - 1)]
@@ -117,7 +119,19 @@ def render_analyse(*args):
                     st.session_state["a_day"] = dname
                     st.rerun()
             now_d = datetime.now(timezone.utc).date()
-            target_day = str(now_d) if day_c == "Aujourd'hui" else (str(now_d + timedelta(days=1)) if day_c == "Demain" else (str(st.date_input("📅 Choisir le jour", now_d, key="in_day_pick")) if day_c == "Date" else ""))
+            target_day = str(now_d) if day_c == "Aujourd'hui" else (str(now_d + timedelta(days=1)) if day_c == "Demain" else "")
+            if day_c == "Date":
+                week_days = [now_d + timedelta(days=k) for k in range(2, 9)]
+                if st.session_state.get("a_pick_d") not in [str(x) for x in week_days]:
+                    st.session_state["a_pick_d"] = str(next(iter(week_days)))
+                target_day = st.session_state["a_pick_d"]
+                wcols = st.columns(7)
+                for wi, wd_obj in enumerate(week_days):
+                    wd_s = str(wd_obj)
+                    lbl_w = f"{_JOURS_FR[wd_obj.weekday()]}\n{wd_obj.day:02d}"
+                    if wcols[wi].button(lbl_w, key=f"wk_d_{wi}", type="primary" if target_day == wd_s else "secondary", use_container_width=True):
+                        st.session_state["a_pick_d"] = wd_s
+                        st.rerun()
             sc1, sc2 = st.columns(2)
             if sc1.button("🔍 Cette ligue", key="btn_scan", use_container_width=True):
                 if ("V6" in algo or "V7" in algo) and not is_pro:
@@ -143,13 +157,4 @@ def render_analyse(*args):
             if sc2.button("🌍 Top 5 Europe", key="btn_scan_eu", type="primary", use_container_width=True):
                 with st.spinner("Scan des 8 ligues EU..."):
                     eu_h = scan_europe(db, cap, is_pro, bk_c)
-                    st.session_state["scan_hits"] = {"scope": "EU", "hits": [x for x in eu_h if not target_day or x["date"].startswith(target_day)]}
-            scd = st.session_state.get("scan_hits")
-            if isinstance(scd, dict) and scd.get("scope") in (code_fd, "EU"):
-                if not scd["hits"]:
-                    st.info("🛡️ Aucune pépite >= +8% sur ce créneau.")
-                else:
-                    st.caption(f"✅ Cotes en direct ({bk_c})" if all(h.get("live") for h in scd["hits"]) else "⚠️ Cotes indicatives par défaut — clique sur 🎯 Ajuster pour saisir celles de ton bookmaker")
-                for hi, h in enumerate(scd["hits"]):
-                    bk_s = f" chez **{h['bk']}**" if h.get("bk") else ""
-    
+                                                                                   
