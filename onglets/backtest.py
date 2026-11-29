@@ -1,5 +1,6 @@
 import operator, threading, time
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import requests
 from database import load_db, SUPABASE_URL, _sb_headers
@@ -12,8 +13,26 @@ except ImportError:
 @st.cache_resource
 def _bg(): return {}
 
+def _notify_js(msg="Calcul terminé !"):
+    components.html(f"""<script>
+    try {{
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [880, 1318.5].forEach((f, i) => {{
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = f; o.type = 'sine';
+        g.gain.setValueAtTime(0.15, ctx.currentTime + i * 0.16);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.16 + 0.35);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(ctx.currentTime + i * 0.16); o.stop(ctx.currentTime + i * 0.16 + 0.36);
+      }});
+      if ('Notification' in window && Notification.permission === 'granted') {{
+        new Notification('⚽ SmartStake', {{ body: {msg!r} }});
+      }}
+    }} catch(e) {{}}
+    </script>""", height=0)
+
 def _pick(t, opts, k):
-    if k not in st.session_state or st.session_state[k] not in opts: st.session_state[k] = opts[0]
+    if k not in st.session_state or st.session_state[k] not in opts: st.session_state[k] = opts
     st.caption(t)
     with st.popover(f"{st.session_state[k]} ▾", use_container_width=True):
         c = st.radio(t, opts, index=opts.index(st.session_state[k]), key=f"r_{k}", label_visibility="collapsed")
@@ -46,13 +65,14 @@ def render_backtest():
     tk = f"{kind}:{lig}:{cap_i}:{marge}:{dnb}"
     job = tasks.get(tk)
     if job and job.get("run"):
+        components.html("<script>if('Notification' in window && Notification.permission==='default') Notification.requestPermission();</script>", height=0)
         st.progress(job.get("pct", 10), text=f"⏳ Tâche de fond : {job.get('msg', '')}")
         if st.button("⏹️ Arrêter le calcul", use_container_width=True):
             job["stop"] = True; job["run"] = False; st.rerun()
         time.sleep(1.5); st.rerun()
 
     if st.button(f"{'🧠 Lancer entraînement' if kind == 'tr' else '⚔️ Lancer le Duel'} ({lig})", type="primary", use_container_width=True):
-        j = {"run": True, "stop": False, "pct": 10, "msg": "Démarrage...", "res": None, "c": None}
+        j = {"run": True, "stop": False, "notified": False, "pct": 10, "msg": "Démarrage...", "res": None, "c": None}
         tasks[tk], sdb, scdf = j, dict(db), (cdf.copy() if is_c else None)
         def _w():
             try:
@@ -86,9 +106,12 @@ def render_backtest():
         threading.Thread(target=_w, daemon=True).start(); st.rerun()
 
     if isinstance(job, dict) and job.get("res"):
+        if not job.get("notified"):
+            job["notified"] = True
+            _notify_js(f"✅ {'Entraînement' if kind == 'tr' else 'Duel IA'} terminé sur {lig} !")
         if kind == "tr": st.success(f"✅ **{lig}** : entraînement terminé et enregistré !")
         else:
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-                        
+             
