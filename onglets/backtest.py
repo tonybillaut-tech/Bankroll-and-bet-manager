@@ -46,35 +46,42 @@ def render_backtest():
     tk = f"{kind}:{lig}:{cap_i}:{marge}:{dnb}"
     job = tasks.get(tk)
     if job and job.get("run"):
-        st.progress(job.get("pct", 10), text=f"⏳ Tâche de fond : {job.get('msg', '')} (tu peux changer d'app !)")
+        st.progress(job.get("pct", 10), text=f"⏳ Tâche de fond : {job.get('msg', '')}")
+        if st.button("⏹️ Arrêter le calcul", use_container_width=True):
+            job["stop"] = True; job["run"] = False; st.rerun()
         time.sleep(1.5); st.rerun()
 
     if st.button(f"{'🧠 Lancer entraînement' if kind == 'tr' else '⚔️ Lancer le Duel'} ({lig})", type="primary", use_container_width=True):
-        j = {"run": True, "pct": 10, "msg": "Démarrage...", "res": None, "c": None}
+        j = {"run": True, "stop": False, "pct": 10, "msg": "Démarrage...", "res": None, "c": None}
         tasks[tk], sdb, scdf = j, dict(db), (cdf.copy() if is_c else None)
         def _w():
             try:
                 if kind == "tr":
                     for i, nl in enumerate(LIGUES_EU if is_all else [lig]):
+                        if j.get("stop"): return
                         j.update(pct=int((i / 8) * 90) + 5, msg=nl)
                         cl = CHAMPIONNATS.get(nl) if is_all else fd
                         dfw = scdf if is_c else fetch_odds_df(cl)
-                        if len(dfw) >= 65: b = entrainer_ligue(sdb, "CUSTOM_CSV" if is_c else next(iter(cl)), dfw, cap_i, marge, dnb)
-                    if not is_c: requests.patch(f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta", headers=_sb_headers(), json={"v4_meta": sdb["_v4_meta"]}, timeout=10)
-                    j["res"] = {"ok": True} if is_all else b
+                        if len(dfw) >= 65 and not j.get("stop"): b = entrainer_ligue(sdb, "CUSTOM_CSV" if is_c else next(iter(cl)), dfw, cap_i, marge, dnb)
+                    if not j.get("stop"):
+                        if not is_c: requests.patch(f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta", headers=_sb_headers(), json={"v4_meta": sdb["_v4_meta"]}, timeout=10)
+                        j["res"] = {"ok": True} if is_all else b
                 else:
                     km, lb = ("V2", "V3", "V4", "V5", "V6", "V7"), {"V2": "⚡ V2", "V3": "🧬 V3", "V4": "🤖 V4", "V5": "🦖 V5", "V6": "⚛️ V6", "V7": "👑 V7"}
                     tp, tg, hs, cl_cap = {k: 0 for k in km}, {k: 0.0 for k in km}, {k: [] for k in km}, cap_i / (8 if is_all else 1)
                     for i, nl in enumerate(LIGUES_EU if is_all else [lig]):
+                        if j.get("stop"): return
                         j.update(pct=int((i / 8) * 90) + 5, msg=nl)
                         cl = CHAMPIONNATS.get(nl) if is_all else fd
                         cf_l, dfw = (get_v4_params(sdb, cl) if is_all else cfg), (scdf if is_c else fetch_odds_df(cl))
                         if len(dfw) >= 65:
                             for mn, cv, av, gv, qv, axv in [("V2", 0.5, 0.8, None, None, None), ("V3", 0.5, 0.8, None, None, None), ("V4", cf_l.get("C", 0.5), cf_l.get("alpha", 0.8), None, None, None), ("V5", 0.5, 0.8, cf_l.get("darwin_genes"), None, None), ("V6", 0.5, 0.8, None, cf_l.get("quant_params"), None), ("V7", 0.5, 0.8, cf_l.get("darwin_genes"), cf_l.get("quant_params"), cf_l.get("apex_params"))]:
+                                if j.get("stop"): return
                                 pm, _, cf, _, hm = simuler_df(dfw, cl_cap, marge, dnb, mn, cv, av, gv, 45, qv, axv)
                                 tp[mn], tg[mn] = tp[mn] + pm, tg[mn] + (cf - cl_cap); hs[mn].append(hm)
-                    ml = min((len(x) for l in hs.values() for x in l if len(x) > 0), default=0)
-                    j.update(res={k: (lb[k], round(cap_i + tg[k], 2), round((tg[k] / cap_i) * 100, 1), tp[k]) for k in km}, c={lb[k]: [round(sum(z), 2) for z in zip(*[x[-ml:] for x in hs[k] if len(x) >= ml])] for k in km if ml > 0})
+                    if not j.get("stop"):
+                        ml = min((len(x) for l in hs.values() for x in l if len(x) > 0), default=0)
+                        j.update(res={k: (lb[k], round(cap_i + tg[k], 2), round((tg[k] / cap_i) * 100, 1), tp[k]) for k in km}, c={lb[k]: [round(sum(z), 2) for z in zip(*[x[-ml:] for x in hs[k] if len(x) >= ml])] for k in km if ml > 0})
             finally: j.update(run=False, pct=100, msg="✅ Terminé !")
         threading.Thread(target=_w, daemon=True).start(); st.rerun()
 
@@ -84,4 +91,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-        
+                        
