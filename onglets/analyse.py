@@ -83,7 +83,7 @@ def render_analyse(*args):
     cands_best = [(r5, "🦖 V5 Darwin"), (r4, "🤖 V4 Méta-IA")]
     if is_pro:
         cands_best.extend([(r6, lbl_v6), (r7, lbl_v7)])
-    best_moteur = sorted(cands_best, reverse=True)
+    _, best_moteur = max(cands_best)
 
     if st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs:
         st.session_state["_ana_last_lig"] = ligue
@@ -176,4 +176,4 @@ def render_analyse(*args):
                 st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise max : {round(min(cap*0.025, cap*r_pct/250.0), 2):.2f} €)*")
         if res.get("sc"):
             res["sc"] = False
-        
+            
