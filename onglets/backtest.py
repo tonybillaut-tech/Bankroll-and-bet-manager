@@ -16,7 +16,7 @@ class _JobBar:
     def __init__(self, j, base=0, span=100): self.j, self.b, self.s = j, base, span
     def progress(self, p, text=""): self.j.update(pct=self.b + int((p / 100) * self.s), msg=text or self.j.get("msg", ""))
 
-def _fmt_eta(sec: int) -> str:
+def _fmt_eta(sec: float) -> str:
     m, s = divmod(max(1, int(sec)), 60)
     return f"~{m}m {s:02d}s restantes" if m > 0 else f"~{s}s restantes"
 
@@ -104,4 +104,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-    
+        
