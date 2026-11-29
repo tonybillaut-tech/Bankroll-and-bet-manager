@@ -12,6 +12,10 @@ except ImportError:
 @st.cache_resource
 def _bg(): return {}
 
+class _JobBar:
+    def __init__(self, j, base=0, span=100): self.j, self.b, self.s = j, base, span
+    def progress(self, p, text=""): self.j.update(pct=self.b + int((p / 100) * self.s), msg=text or self.j.get("msg", ""))
+
 def _pick(t, opts, k):
     if k not in st.session_state or st.session_state[k] not in opts: st.session_state[k] = next(iter(opts))
     st.caption(t)
@@ -47,8 +51,8 @@ def render_backtest():
     job = tasks.get(tk)
     if job and job.get("run"):
         pct, el = max(10, int(job.get("pct", 10))), max(1.0, time.time() - job.get("t0", time.time()))
-        eta = f" (~{max(1, int(el * (100 - pct) / pct))}s restantes)" if pct > 12 else " (estimation...)"
-        st.progress(pct, text=f"⏳ {job.get('msg', '')}{eta}")
+        eta = f" (~{max(1, int(el * (100 - pct) / pct))}s restantes)" if pct > 12 else " (calcul vitesse...)"
+        st.progress(pct, text=f"⏳ Tâche de fond : {job.get('msg', '')}{eta}")
         if st.button("⏹️ Arrêter le calcul", use_container_width=True):
             job["stop"] = True; job["run"] = False; st.rerun()
         time.sleep(1.5); st.rerun()
@@ -62,10 +66,9 @@ def render_backtest():
                 if kind == "tr":
                     for i, nl in enumerate(cibles):
                         if j.get("stop"): return
-                        j.update(pct=int((i / len(cibles)) * 85) + 10, msg=nl)
                         cl = CHAMPIONNATS.get(nl) if is_all else fd
                         dfw = scdf if is_c else fetch_odds_df(cl)
-                        if len(dfw) >= 65 and not j.get("stop"): b = entrainer_ligue(sdb, "CUSTOM_CSV" if is_c else next(iter(cl)), dfw, cap_i, marge, dnb)
+                        if len(dfw) >= 65 and not j.get("stop"): b = entrainer_ligue(sdb, "CUSTOM_CSV" if is_c else next(iter(cl)), dfw, cap_i, marge, dnb, bar=_JobBar(j, int((i / len(cibles)) * 95), int(95 / len(cibles))))
                     if not j.get("stop"):
                         if not is_c: requests.patch(f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta", headers=_sb_headers(), json={"v4_meta": sdb["_v4_meta"]}, timeout=10)
                         j["res"] = {"ok": True} if is_all else b
@@ -97,4 +100,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-    
+        
