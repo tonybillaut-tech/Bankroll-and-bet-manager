@@ -1,5 +1,4 @@
 import streamlit as st
-import streamlit.components.v1 as components
 import pandas as pd
 import math
 from datetime import datetime, timedelta, timezone
@@ -26,8 +25,7 @@ def _eval(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     if "V7" in algo:
         ax = predict_v7_apex(df, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac)
         if ax:
-            wd = int(round(ax["w_d"] * 100))
-            cs = int(round(ax["consensus"] * 100))
+            wd, cs = int(round(ax["w_d"] * 100)), int(round(ax["consensus"] * 100))
             return ax["p1"]*100.0, ax["pn"]*100.0, ax["p2"]*100.0, ax["lam_h"], ax["lam_a"], f"👑 Apex • Fusion : {wd}% 🦖 / {100-wd}% ⚛️ • Consensus : {cs}%"
     elif "V6" in algo:
         qr = predict_v6_quant(df, eq1, eq2, c1=c1, cn=cn, c2=c2, cloud_params=qc)
@@ -98,63 +96,61 @@ def render_analyse(*args):
         st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
     algo = st.radio(f"Moteur (🏆 Leader sur cette ligue : {best_m})", moteurs, key="ana_moteur", horizontal=True)
 
-    if code_fd:
-        bk_keys = list(BOOKMAKERS.keys())
-        day_opts = ["À venir", "Aujourd'hui", "Demain", "Date"]
-        if st.session_state.get("a_bk") not in bk_keys:
-            st.session_state["a_bk"] = next(iter(bk_keys))
-        if st.session_state.get("a_day") not in day_opts:
-            st.session_state["a_day"] = "À venir"
+    modes_a = ["📡 Mode Automatique", "✍️ Mode Manuel"] if code_fd else ["✍️ Mode Manuel"]
+    if st.session_state.get("ana_mode") not in modes_a:
+        st.session_state["ana_mode"] = next(iter(modes_a))
+    mc1, mc2 = st.columns(len(modes_a))
+    for mi, m_lbl in enumerate(modes_a):
+        col_m = mc1 if mi == 0 else mc2
+        if col_m.button(m_lbl, key=f"amode_{mi}", type="primary" if st.session_state["ana_mode"] == m_lbl else "secondary", use_container_width=True):
+            st.session_state["ana_mode"] = m_lbl
+            st.rerun()
+
+    if st.session_state["ana_mode"] == "📡 Mode Automatique" and code_fd:
+        bk_keys, day_opts = list(BOOKMAKERS.keys()), ["À venir", "Aujourd'hui", "Demain", "Date"]
+        if st.session_state.get("a_bk") not in bk_keys: st.session_state["a_bk"] = next(iter(bk_keys))
+        if st.session_state.get("a_day") not in day_opts: st.session_state["a_day"] = "À venir"
         bk_c, day_c = st.session_state["a_bk"], st.session_state["a_day"]
-        with st.expander(f"📡 Scanner Auto • 🏦 {bk_c} • 📅 {day_c}", expanded=True):
-            bcols = st.columns(len(bk_keys))
-            for bi, bname in enumerate(bk_keys):
-                sh_b = "Tous" if bname.startswith("Tous") else ("Parions" if bname.startswith("Parions") else bname)
-                if bcols[bi].button(sh_b, key=f"bk_btn_{bi}", type="primary" if bk_c == bname else "secondary", use_container_width=True):
-                    st.session_state["a_bk"] = bname
-                    st.rerun()
-            dcols = st.columns(len(day_opts))
-            for di, dname in enumerate(day_opts):
-                if dcols[di].button(dname, key=f"day_btn_{di}", type="primary" if day_c == dname else "secondary", use_container_width=True):
-                    st.session_state["a_day"] = dname
-                    st.rerun()
-            now_d = datetime.now(timezone.utc).date()
-            target_day = str(now_d) if day_c == "Aujourd'hui" else (str(now_d + timedelta(days=1)) if day_c == "Demain" else "")
-            if day_c == "Date":
-                week_days = [now_d + timedelta(days=k) for k in range(2, 9)]
-                if st.session_state.get("a_pick_d") not in [str(x) for x in week_days]:
-                    st.session_state["a_pick_d"] = str(next(iter(week_days)))
-                target_day = st.session_state["a_pick_d"]
-                wcols = st.columns(7)
-                for wi, wd_obj in enumerate(week_days):
+        bcols = st.columns(len(bk_keys))
+        for bi, bname in enumerate(bk_keys):
+            sh_b = "Tous" if bname.startswith("Tous") else ("Parions" if bname.startswith("Parions") else bname)
+            if bcols[bi].button(sh_b, key=f"bk_btn_{bi}", type="primary" if bk_c == bname else "secondary", use_container_width=True):
+                st.session_state["a_bk"] = bname; st.rerun()
+        dcols = st.columns(len(day_opts))
+        for di, dname in enumerate(day_opts):
+            if dcols[di].button(dname, key=f"day_btn_{di}", type="primary" if day_c == dname else "secondary", use_container_width=True):
+                st.session_state["a_day"] = dname; st.rerun()
+        now_d = datetime.now(timezone.utc).date()
+        target_day = str(now_d) if day_c == "Aujourd'hui" else (str(now_d + timedelta(days=1)) if day_c == "Demain" else "")
+        if day_c == "Date":
+            week_days = [now_d + timedelta(days=k) for k in range(2, 9)]
+            if st.session_state.get("a_pick_d") not in [str(x) for x in week_days]:
+                st.session_state["a_pick_d"] = str(next(iter(week_days)))
+            target_day = st.session_state["a_pick_d"]
+            for row_d in (week_days[:4], week_days[4:]):
+                wcols = st.columns(4)
+                for wi, wd_obj in enumerate(row_d):
                     wd_s = str(wd_obj)
-                    lbl_w = f"{_JOURS_FR[wd_obj.weekday()]}\n{wd_obj.day:02d}"
-                    if wcols[wi].button(lbl_w, key=f"wk_d_{wi}", type="primary" if target_day == wd_s else "secondary", use_container_width=True):
-                        st.session_state["a_pick_d"] = wd_s
-                        st.rerun()
-            sc1, sc2 = st.columns(2)
-            if sc1.button("🔍 Cette ligue", key="btn_scan", use_container_width=True):
-                if ("V6" in algo or "V7" in algo) and not is_pro:
-                    st.warning("🔒 Réservé aux abonnés **VIP Pro** !")
+                    if wcols[wi].button(f"{_JOURS_FR[wd_obj.weekday()]} {wd_obj.day:02d}", key=f"wk_{wd_s}", type="primary" if target_day == wd_s else "secondary", use_container_width=True):
+                        st.session_state["a_pick_d"] = wd_s; st.rerun()
+        sc1, sc2 = st.columns(2)
+        if sc1.button("🔍 Cette ligue", key="btn_scan", use_container_width=True):
+            if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux abonnés **VIP Pro** !")
+            else:
+                evs, err_s = fetch_upcoming_odds(code_fd, tuple(eqs), bk_c)
+                if err_s: st.warning(err_s)
                 else:
-                    evs, err_s = fetch_upcoming_odds(code_fd, tuple(eqs), bk_c)
-                    if err_s:
-                        st.warning(err_s)
-                    else:
-                        hits, mot_s = [], " ".join(algo.split()[:2])
-                        for ev in evs:
-                            if target_day and not ev["date"].startswith(target_day):
-                                continue
-                            t1s, tns, t2s, _, _, _ = _eval(algo, df, ev["eq1"], ev["eq2"], ev["c1"], ev["cn"], ev["c2"], dg, qc, ac, v4c)
-                            ts = max(1.0, t1s + tns + t2s)
-                            cands_s = [(f"Victoire {ev['eq1']} (1)", ts/max(1.0, t1s), ev["c1"], ev.get("b1", "")), ("Match Nul (N)", ts/max(1.0, tns), ev["cn"], ev.get("bn", "")), (f"Victoire {ev['eq2']} (2)", ts/max(1.0, t2s), ev["c2"], ev.get("b2", ""))]
-                            for ls, cts, crs, bkn in cands_s:
-                                eds = ((crs / cts) - 1.0) * 100.0
-                                if eds >= 8.0 and crs >= 1.50:
-                                    ms = round(min(cap, ((cap*0.05)*(crs/2.0))/max(0.1, crs-1.0)), 2)
-                                    hits.append({"lig": ligue, "flag": next(iter(ligue.split())), "code": code_fd, "mot": mot_s, "eq1": ev["eq1"], "eq2": ev["eq2"], "date": ev["date"], "lbl": ls, "cr": crs, "ct": round(cts, 2), "ed": round(eds, 1), "mise": ms, "bk": bkn, "c1": ev["c1"], "cn": ev["cn"], "c2": ev["c2"], "live": ev["live_odds"]})
-                        st.session_state["scan_hits"] = {"scope": code_fd, "hits": hits}
-            if sc2.button("🌍 Top 5 Europe", key="btn_scan_eu", type="primary", use_container_width=True):
-                with st.spinner("Scan des 8 ligues EU..."):
-                    eu_h = scan_europe(db, cap, is_pro, bk_c)
-                                                                                   
+                    hits, mot_s = [], " ".join(algo.split()[:2])
+                    for ev in evs:
+                        if target_day and not ev["date"].startswith(target_day): continue
+                        t1s, tns, t2s, _, _, _ = _eval(algo, df, ev["eq1"], ev["eq2"], ev["c1"], ev["cn"], ev["c2"], dg, qc, ac, v4c)
+                        ts = max(1.0, t1s + tns + t2s)
+                        for ls, cts, crs, bkn in [(f"Victoire {ev['eq1']} (1)", ts/max(1.0, t1s), ev["c1"], ev.get("b1", "")), ("Match Nul (N)", ts/max(1.0, tns), ev["cn"], ev.get("bn", "")), (f"Victoire {ev['eq2']} (2)", ts/max(1.0, t2s), ev["c2"], ev.get("b2", ""))]:
+                            eds = ((crs / cts) - 1.0) * 100.0
+                            if eds >= 8.0 and crs >= 1.50:
+                                hits.append({"lig": ligue, "flag": next(iter(ligue.split())), "code": code_fd, "mot": mot_s, "eq1": ev["eq1"], "eq2": ev["eq2"], "date": ev["date"], "lbl": ls, "cr": crs, "ct": round(cts, 2), "ed": round(eds, 1), "mise": round(min(cap, ((cap*0.05)*(crs/2.0))/max(0.1, crs-1.0)), 2), "bk": bkn, "c1": ev["c1"], "cn": ev["cn"], "c2": ev["c2"], "live": ev["live_odds"]})
+                    st.session_state["scan_hits"] = {"scope": code_fd, "hits": hits}
+        if sc2.button("🌍 Top 5 Europe", key="btn_scan_eu", type="primary", use_container_width=True):
+            with st.spinner("Scan des 8 ligues EU..."):
+                eu_h = scan_europe(db, cap, is_pro, bk_c)
+    
