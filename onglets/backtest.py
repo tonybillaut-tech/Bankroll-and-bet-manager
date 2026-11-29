@@ -32,7 +32,7 @@ def _notify_js(msg="Calcul terminé !"):
     </script>""", height=0)
 
 def _pick(t, opts, k):
-    if k not in st.session_state or st.session_state[k] not in opts: st.session_state[k] = opts
+    if k not in st.session_state or st.session_state[k] not in opts: st.session_state[k] = next(iter(opts))
     st.caption(t)
     with st.popover(f"{st.session_state[k]} ▾", use_container_width=True):
         c = st.radio(t, opts, index=opts.index(st.session_state[k]), key=f"r_{k}", label_visibility="collapsed")
@@ -55,9 +55,9 @@ def render_backtest():
     has_c = isinstance(cdf, pd.DataFrame) and len(cdf) >= 65
     lig = _pick("🏟️ Cible", (["📂 Ligue Perso (CSV)"] if has_c else []) + ["🌍 Toutes les ligues (Portefeuille EU)"] + list(CHAMPIONNATS.keys()), "bt_lig")
     is_all, is_c = lig.startswith("🌍"), lig.startswith("📂")
-    with st.expander("⚙️ Paramètres (100€ • Marge 10% • DNB)", expanded=False):
+    with st.expander("⚙️ Paramètres (100€ • Marge 10% • 1N2)", expanded=False):
         c1, c2 = st.columns(2)
-        cap_i, marge, dnb = c1.number_input("💰 Capital (€)", 10.0, 10000.0, 100.0, step=10.0), c2.slider("🛡️ Marge (%)", 0, 25, 10, step=2), st.toggle("🔄 DNB", True)
+        cap_i, marge, dnb = c1.number_input("💰 Capital (€)", 10.0, 10000.0, 100.0, step=10.0), c2.slider("🛡️ Marge (%)", 0, 25, 10, step=2), st.toggle("🔄 Remboursé si Nul (DNB)", False)
 
     fd = None if (is_all or is_c) else CHAMPIONNATS.get(lig)
     cfg = get_v4_params(db, "CUSTOM_CSV" if is_c else fd) if not is_all else {}
@@ -117,4 +117,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-        
+    
