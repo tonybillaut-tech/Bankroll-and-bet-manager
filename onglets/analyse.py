@@ -90,7 +90,8 @@ def render_analyse(*args):
                 if not scd["hits"]: st.info("🛡️ Aucune pépite >= +8% sur les prochains matchs.")
                 else: st.caption(f"✅ Cotes en direct ({bk_c})" if all(h.get("live") for h in scd["hits"]) else "⚠️ Cotes indicatives par défaut — clique sur 🎯 Ajuster les cotes pour saisir celles de ton bookmaker")
                 for hi, h in enumerate(scd["hits"]):
-                    st.success(f"💎 **{h['eq1']} vs {h['eq2']}** ({h['date']}) • **{h['lbl']}** @ **{h['cr']:.2f}**{f' chez **{h[\"bk\"]}**' if h.get('bk') else ''} *(juste {h['ct']:.2f}, +{h['ed']}%)* • Mise : **{h['mise']:.2f} €**")
+                    bk_s = f" chez **{h['bk']}**" if h.get("bk") else ""
+                    st.success(f"💎 **{h['eq1']} vs {h['eq2']}** ({h['date']}) • **{h['lbl']}** @ **{h['cr']:.2f}**{bk_s} *(juste {h['ct']:.2f}, +{h['ed']}%)* • Mise : **{h['mise']:.2f} €**")
                     sb1, sb2 = st.columns(2)
                     if sb1.button("🎯 Ajuster les cotes", key=f"sc_ld_{hi}", use_container_width=True):
                         st.session_state["a_eq1"] = st.session_state["r_a_eq1"] = h["eq1"]
