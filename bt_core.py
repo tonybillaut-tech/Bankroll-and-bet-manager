@@ -1,3 +1,4 @@
+import streamlit as st
 import pandas as pd
 import requests, io
 from moteur import fetch_matches, calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin
@@ -7,6 +8,7 @@ from apex import predict_v7_apex, evolve_apex
 
 LIGUES_EU = ("🇫🇷 Ligue 1", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship", "🇪🇸 La Liga", "🇮🇹 Serie A", "🇩🇪 Bundesliga", "🇵🇹 Primeira Liga", "🇳🇱 Eredivisie")
 
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_odds_df(codes):
     fd_code, csv_code = codes
     if csv_code not in ("CL", "BSA"):
@@ -49,7 +51,7 @@ def simuler_df(df, cap_init, marge_pct, dnb, algo="V3", C_val=0.5, alpha=0.80, d
         elif algo == "V4":
             t3v, t3n, t3d, _, _ = calc_v4_meta(df_work.iloc[:max(60, (i // step_v4) * step_v4)], row["HomeTeam"], row["AwayTeam"], C_val=C_val, alpha=alpha)
         elif algo == "V3":
-            t3v, t3n, t3d, _, _ = calc_v3_dixon_coles(df_work.iloc[:max(25, (i // 5) * 5)], row["HomeTeam"], row["AwayTeam"])
+            t3v, t3n, t3d, _, _ = calc_v3_dixon_coles(df_work.iloc[:max(25, (i // 15) * 15)], row["HomeTeam"], row["AwayTeam"])
         else:
             t3v, t3n, t3d, _, _ = calc_v2(df_work.iloc[:i], row["HomeTeam"], row["AwayTeam"])
 
@@ -120,4 +122,4 @@ def entrainer_ligue(db, key, df, cap_init, marge_pct, dnb, bar=None):
         db["_v4_meta"][key] = {"C": float(bc), "alpha": round(float(ba), 2), "trained": True, "roi_bt": round(float(broi), 1), "paris_bt": int(bp), "darwin_genes": genes_save, "darwin_roi": roi5_save, "darwin_paris": p5_save, "quant_params": q_save, "quant_roi": roiq_save, "quant_paris": pq_save, "apex_params": ax_save, "apex_roi": roiax_save, "apex_paris": pax_save}
         return {"roi_v4": broi, "p_v4": bp, "roi_v5": roi5_save, "p_v5": p5_save, "cap_v5": cap_v5, "hist_v5": hist_v5, "kept_old": kept_old, "try_v5": roi_v5, "roi_v6": roiq_save, "p_v6": pq_save, "roi_v7": roiax_save, "p_v7": pax_save}
     return None
-                                                                        
+                                                                                                    
