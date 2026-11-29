@@ -7,7 +7,7 @@ from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin, get_v4_params
 from quant import predict_v6_quant
 from apex import predict_v7_apex
-from scanner import fetch_upcoming_odds
+from scanner import BOOKMAKERS, fetch_upcoming_odds
 
 def _pick(titre, opts, key, idx=0):
     if key not in st.session_state or st.session_state[key] not in opts:
@@ -26,7 +26,7 @@ def _eval_match(algo, df, eq1, eq2, c1_b, cn_b, c2_b, d_genes, q_cfg, ax_cfg, v4
         if ax: return ax["p1"]*100.0, ax["pn"]*100.0, ax["p2"]*100.0, ax["lam_h"], ax["lam_a"], f"👑 Apex • Fusion : {int(round(ax['w_d']*100))}% 🦖 / {100-int(round(ax['w_d']*100))}% ⚛️ • Consensus : {int(round(ax['consensus']*100))}%"
     elif "V6" in algo:
         qr = predict_v6_quant(df, eq1, eq2, c1=c1_b, cn=cn_b, c2=c2_b, cloud_params=q_cfg)
-        if qr: return qr["p1"]*100.0, qr["pn"]*100.0, qr["p2"]*100.0, qr["lam_h"], qr["lam_a"], (f"⚛️ Quant • Repos : {eq1} ({qr['rest_days'][0]}j) vs {eq2} ({qr['rest_days'][1]}j)" if qr.get("rest_days") and all(qr["rest_days"]) else "")
+        if qr: return qr["p1"]*100.0, qr["pn"]*100.0, qr["p2"]*100.0, qr["lam_h"], qr["lam_a"], (f"⚛️ Quant • Repos : {eq1} ({qr['rest_days']}j) vs {eq2} ({qr['rest_days']}j)" if qr.get("rest_days") and all(qr["rest_days"]) else "")
     if "V4" in algo: return (*calc_v4_meta(df, eq1, eq2, C_val=v4_cfg.get("C", 0.5), alpha=v4_cfg.get("alpha", 0.8)), "")
     if "V3" in algo: return (*calc_v3_dixon_coles(df, eq1, eq2), "")
     if "V2" in algo: return (*calc_v2(df, eq1, eq2), "")
@@ -71,10 +71,11 @@ def render_analyse(*args):
 
     if code_fd:
         with st.expander("📡 Scanner Auto des Value Bets (Prochains matchs)", expanded=False):
+            bk_choice = _pick("🏦 Bookmaker", list(BOOKMAKERS.keys()), "a_bk", 0)
             if st.button(f"🔍 Scanner la journée ({algo})", key="btn_scan", use_container_width=True):
                 if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux abonnés **VIP Pro** !")
                 else:
-                    evs, err_s = fetch_upcoming_odds(code_fd, tuple(eqs))
+                    evs, err_s = fetch_upcoming_odds(code_fd, tuple(eqs), bk_choice)
                     if err_s: st.warning(err_s)
                     elif not evs: st.info("Aucun match à venir trouvé sur cette ligue.")
                     else:
@@ -82,44 +83,44 @@ def render_analyse(*args):
                         for ev in evs:
                             t1s, tns, t2s, _, _, _ = _eval_match(algo, df, ev["eq1"], ev["eq2"], ev["c1"], ev["cn"], ev["c2"], d_genes, q_cfg, ax_cfg, v4_cfg)
                             tot_s = max(1.0, t1s + tns + t2s)
-                            for lbl_s, ct_s, cr_s in [(f"Victoire {ev['eq1']} (1)", tot_s/max(1.0, t1s), ev["c1"]), ("Match Nul (N)", tot_s/max(1.0, tns), ev["cn"]), (f"Victoire {ev['eq2']} (2)", tot_s/max(1.0, t2s), ev["c2"])]:
+                            for lbl_s, ct_s, cr_s, bk_n in [(f"Victoire {ev['eq1']} (1)", tot_s/max(1.0, t1s), ev["c1"], ev.get("b1", "")), ("Match Nul (N)", tot_s/max(1.0, tns), ev["cn"], ev.get("bn", "")), (f"Victoire {ev['eq2']} (2)", tot_s/max(1.0, t2s), ev["c2"], ev.get("b2", ""))]:
                                 ed_s = ((cr_s / ct_s) - 1.0) * 100.0
                                 if ed_s >= 8.0 and cr_s >= 1.50:
                                     ms_s = round(min(cap, ((cap * 0.05) * (cr_s / 2.0)) / max(0.1, cr_s - 1.0)), 2)
-                                    hits.append({"eq1": ev["eq1"], "eq2": ev["eq2"], "date": ev["date"], "lbl": lbl_s, "cr": cr_s, "ct": round(ct_s, 2), "ed": round(ed_s, 1), "mise": ms_s, "live": ev["live_odds"]})
+                                    hits.append({"eq1": ev["eq1"], "eq2": ev["eq2"], "date": ev["date"], "lbl": lbl_s, "cr": cr_s, "ct": round(ct_s, 2), "ed": round(ed_s, 1), "mise": ms_s, "bk": bk_n, "c1": ev["c1"], "cn": ev["cn"], "c2": ev["c2"], "live": ev["live_odds"]})
                         st.session_state["scan_hits"] = {"code": code_fd, "mot": " ".join(algo.split()[:2]), "hits": hits}
             sc_data = st.session_state.get("scan_hits")
             if isinstance(sc_data, dict) and sc_data.get("code") == code_fd:
                 if not sc_data["hits"]: st.info("🛡️ Aucune pépite >= +8% sur les prochains matchs.")
                 else:
                     is_live = all(h.get("live") for h in sc_data["hits"])
-                    st.caption("✅ Cotes bookmakers en direct" if is_live else "⚠️ Cotes indicatives par défaut — vérifie la cote réelle chez ton bookmaker avant de valider")
+                    st.caption(f"✅ Cotes bookmakers en direct ({bk_choice})" if is_live else "⚠️ Cotes indicatives par défaut — clique sur 🎯 Ajuster les cotes pour saisir celles de ton bookmaker")
                 for hi, h in enumerate(sc_data["hits"]):
-                    st.success(f"💎 **{h['eq1']} vs {h['eq2']}** ({h['date']}) • **{h['lbl']}** @ **{h['cr']:.2f}** *(juste {h['ct']:.2f}, +{h['ed']}%)* • Mise : **{h['mise']:.2f} €**")
-                    if st.button(f"📥 Enregistrer ({h['mise']:.2f} €)", key=f"sc_sv_{hi}"):
+                    bk_tag = f" chez **{h['bk']}**" if h.get("bk") else ""
+                    st.success(f"💎 **{h['eq1']} vs {h['eq2']}** ({h['date']}) • **{h['lbl']}** @ **{h['cr']:.2f}**{bk_tag} *(juste {h['ct']:.2f}, +{h['ed']}%)* • Mise : **{h['mise']:.2f} €**")
+                    sb1, sb2 = st.columns(2)
+                    if sb1.button("🎯 Ajuster les cotes", key=f"sc_ld_{hi}", use_container_width=True):
+                        st.session_state["a_eq1"], st.session_state["a_eq2"] = h["eq1"], h["eq2"]
+                        st.session_state["r_a_eq1"], st.session_state["r_a_eq2"] = h["eq1"], h["eq2"]
+                        st.session_state["in_c1"], st.session_state["in_cn"], st.session_state["in_c2"] = float(h["c1"]), float(h["cn"]), float(h["c2"])
+                        st.session_state["_scroll_cotes"] = True
+                        st.rerun()
+                    if sb2.button(f"📥 Enregistrer ({h['mise']:.2f} €)", key=f"sc_sv_{hi}", use_container_width=True):
                         u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": sc_data["mot"], "Match": f"{h['eq1']} vs {h['eq2']}", "Pronostic": h["lbl"], "Cote": h["cr"], "Mise (€)": h["mise"], "Statut": "⏳ En cours"})
                         db[user] = u; save_db(db); st.toast("✅ Pépite ajoutée !"); st.rerun()
 
+    st.markdown('<div id="form-cotes"></div>', unsafe_allow_html=True)
+    if st.session_state.pop("_scroll_cotes", False):
+        components.html("<script>const f=window.parent.document.getElementById('form-cotes');if(f)f.scrollIntoView({behavior:'smooth'});</script>", height=0)
     c1, c2 = st.columns(2)
     with c1: eq1 = _pick("🏠 Domicile", eqs, "a_eq1", 0)
     with c2: eq2 = _pick("✈️ Extérieur", eqs, "a_eq2", 1)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
     k1, kn, k2 = st.columns(3)
-    c1_b, cn_b, c2_b = k1.number_input("Cote 1", 1.01, 50.0, 2.10, step=0.05), kn.number_input("Cote N", 1.01, 50.0, 3.30, step=0.05), k2.number_input("Cote 2", 1.01, 50.0, 3.40, step=0.05)
+    c1_b = k1.number_input("Cote 1", 1.01, 50.0, st.session_state.get("in_c1", 2.10), step=0.05, key="in_c1")
+    cn_b = kn.number_input("Cote N", 1.01, 50.0, st.session_state.get("in_cn", 3.30), step=0.05, key="in_cn")
+    c2_b = k2.number_input("Cote 2", 1.01, 50.0, st.session_state.get("in_c2", 3.40), step=0.05, key="in_c2")
     dnb, r_pct = st.toggle("🔄 Remboursé si Nul (DNB)", False), st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
 
     if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
-        if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux abonnés **VIP Pro** !"); return
-        if not is_pro and essai >= 10: st.error("🔒 **Tes 10 analyses gratuites sont épuisées.** Passe en **VIP Pro** !"); return
-        if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
-        t1, tn, t2, l1, l2, q_info = _eval_match(algo, df, eq1, eq2, c1_b, cn_b, c2_b, d_genes, q_cfg, ax_cfg, v4_cfg)
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "r": r_pct, "q_info": q_info, "sc": True}
-
-    res = st.session_state.get("last_ana")
-    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
-        t1, tn, t2, l1, l2, c1_b, cn_b, c2_b, dnb, r_pct = res["t1"], res["tn"], res["t2"], res["l1"], res["l2"], res["c1"], res["cn"], res["c2"], res["dnb"], res["r"]
-        st.markdown('<div id="res-a"></div>', unsafe_allow_html=True)
-        if res.get("q_info"): st.caption(res["q_info"])
-        m1, mn, m2 = st.columns(3)
-        m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste : {100/max(1.0, t1):.2f}")
         
