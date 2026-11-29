@@ -39,17 +39,14 @@ def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=No
     pd_vec = np.array([d1 / tot_d, dn / tot_d, d2 / tot_d], dtype=float)
     pq_vec = np.array([q_res["p1"], q_res["pn"], q_res["p2"]], dtype=float)
 
-    # Bascule dynamique vers Quant en cas de fatigue calendrier détectée
     fh, fa = q_res.get("fatigue", (1.0, 1.0))
     fat_alert = abs(1.0 - fh) + abs(1.0 - fa)
     eff_w_d = float(np.clip(w_darwin - (fatigue_shift if fat_alert > 0.04 else 0.0), 0.15, 0.90))
     eff_w_q = 1.0 - eff_w_d
 
-    # Indice de consensus parental (1.0 = accord parfait entre Darwin et Quant)
     consensus = float(np.clip(1.0 - 0.5 * np.abs(pd_vec - pq_vec).sum(), 0.0, 1.0))
     p_blend = eff_w_d * pd_vec + eff_w_q * pq_vec
 
-    # Si désaccord parental fort (< consensus_min), tempère légèrement les extrêmes
     if consensus < consensus_min:
         p_blend = 0.85 * p_blend + 0.15 * np.array([0.44, 0.27, 0.29])
 
@@ -58,9 +55,9 @@ def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=No
     lam_a = eff_w_d * float(dl2) + eff_w_q * float(q_res["lam_a"])
 
     return {
-        "p1": round(float(p_blend), 4),
-        "pn": round(float(p_blend), 4),
-        "p2": round(float(p_blend), 4),
+        "p1": round(float(p_blend.item(0)), 4),
+        "pn": round(float(p_blend.item(1)), 4),
+        "p2": round(float(p_blend.item(2)), 4),
         "lam_h": round(float(lam_h), 2),
         "lam_a": round(float(lam_a), 2),
         "w_d": round(eff_w_d, 2),
@@ -128,4 +125,4 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
             best_sc, best_cfg, best_roi, best_p = sc_c, cand, roi_c, p_c
 
     return best_cfg, best_roi, best_p
-  
+    
