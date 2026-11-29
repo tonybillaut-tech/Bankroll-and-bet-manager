@@ -30,7 +30,7 @@ def _eval(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
         qr = predict_v6_quant(df, eq1, eq2, c1=c1, cn=cn, c2=c2, cloud_params=qc)
         if qr:
             rd = qr.get("rest_days")
-            inf = f"⚛️ Quant • Repos : {eq1} ({rd[0]}j) vs {eq2} ({rd[1]}j)" if rd and all(rd) else ""
+            inf = f"⚛️ Quant • Repos : {eq1} ({rd}j) vs {eq2} ({rd}j)" if rd and all(rd) else ""
             return qr["p1"]*100.0, qr["pn"]*100.0, qr["p2"]*100.0, qr["lam_h"], qr["lam_a"], inf
     if "V4" in algo:
         return (*calc_v4_meta(df, eq1, eq2, C_val=v4c.get("C", 0.5), alpha=v4c.get("alpha", 0.8)), "")
@@ -46,8 +46,7 @@ def _add_combo(match_s, lbl_s, cote_s, prob_s, code_s):
     if len(legs) < 4:
         legs.append({"match": match_s, "lbl": lbl_s, "cote": round(float(cote_s), 2), "prob": float(prob_s), "code": code_s})
         st.toast(f"🎫 Ajouté au Combiné ({len(legs)}/4)")
-
-def render_analyse(*args):
+            def render_analyse(*args):
     db = load_db()
     user, is_pro_f, cap_arg = "", False, None
     if isinstance(db, dict):
@@ -168,4 +167,29 @@ def render_analyse(*args):
         cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1_b*(cn_b-1)/cn_b), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2_b*(cn_b-1)/cn_b)] if dnb else [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1_b), (f"Match Nul (N)", tot/max(1.0, tn), cn_b), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2_b)]
         found = False
         for lbl, c_th, c_re in cands:
-    
+            edge = ((c_re / c_th) - 1.0) * 100.0
+            if edge >= 8.0 and c_re >= 1.50:
+                found = True
+                mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)), 2)
+                st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
+                ab1, ab2 = st.columns(2)
+                if ab1.button("➕ Ajouter au Combiné", key=f"cb_m_{eq1}_{eq2}_{lbl}", use_container_width=True):
+                    _add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), res.get("code", ""))
+                    st.rerun()
+                if ab2.button(f"📥 Enregistrer ({mise:.2f} €)", key=f"sv_{eq1}_{eq2}_{lbl}", use_container_width=True):
+                    u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
+                    db[user] = u
+                    save_db(db)
+                    st.toast("✅ Pari ajouté !")
+                    st.rerun()
+        if not found:
+            st.warning("🛡️ **Aucun Value Bet détecté sur ces cotes.**")
+        gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
+        top_p, top_s = next(iter(gs))
+        with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
+            for prob, sc in gs[:3]:
+                st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise max : {round(min(cap*0.025, cap*r_pct/250.0), 2):.2f} €)*")
+        if res.get("sc"):
+            res["sc"] = False
+            components.html("<script>const e=window.parent.document.getElementById('res-a');if(e)e.scrollIntoView({behavior:'smooth'});</script>", height=0)
+        
