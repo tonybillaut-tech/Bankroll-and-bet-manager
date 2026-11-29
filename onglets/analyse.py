@@ -31,7 +31,7 @@ def _eval(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
         qr = predict_v6_quant(df, eq1, eq2, c1=c1, cn=cn, c2=c2, cloud_params=qc)
         if qr:
             rd = qr.get("rest_days")
-            inf = f"⚛️ Quant • Repos : {eq1} ({rd[0]}j) vs {eq2} ({rd[1]}j)" if rd and all(rd) else ""
+            inf = f"⚛️ Quant • Repos : {eq1} ({rd}j) vs {eq2} ({rd}j)" if rd and all(rd) else ""
             return qr["p1"]*100.0, qr["pn"]*100.0, qr["p2"]*100.0, qr["lam_h"], qr["lam_a"], inf
     if "V4" in algo:
         return (*calc_v4_meta(df, eq1, eq2, C_val=v4c.get("C", 0.5), alpha=v4c.get("alpha", 0.8)), "")
@@ -40,6 +40,13 @@ def _eval(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     if "V2" in algo:
         return (*calc_v2(df, eq1, eq2), "")
     return (*calc_v5_darwin(df, eq1, eq2, cloud_genome=dg), "")
+
+def _add_combo(match_s, lbl_s, cote_s, prob_s, code_s):
+    legs = st.session_state.setdefault("combo_legs", [])
+    legs[:] = [x for x in legs if x["match"] != match_s]
+    if len(legs) < 4:
+        legs.append({"match": match_s, "lbl": lbl_s, "cote": round(float(cote_s), 2), "prob": float(prob_s), "code": code_s})
+        st.toast(f"🎫 Ajouté au Combiné ({len(legs)}/4)")
 
 def render_analyse(*args):
     db = load_db()
@@ -142,13 +149,7 @@ def render_analyse(*args):
                 if not scd["hits"]:
                     st.info("🛡️ Aucune pépite >= +8% sur ce créneau.")
                 else:
-                    st.caption(f"✅ Cotes en direct ({bk_c})" if all(h.get("live") for h in scd["hits"]) else "⚠️ Cotes indicatives par défaut — clique sur 🎯 Ajuster les cotes pour saisir celles de ton bookmaker")
+                    st.caption(f"✅ Cotes en direct ({bk_c})" if all(h.get("live") for h in scd["hits"]) else "⚠️ Cotes indicatives par défaut — clique sur 🎯 Ajuster pour saisir celles de ton bookmaker")
                 for hi, h in enumerate(scd["hits"]):
                     bk_s = f" chez **{h['bk']}**" if h.get("bk") else ""
-                    st.success(f"{h.get('flag', '💎')} **{h['eq1']} vs {h['eq2']}** ({h['date']} • {h['mot']}) • **{h['lbl']}** @ **{h['cr']:.2f}**{bk_s} *(juste {h['ct']:.2f}, +{h['ed']}%)* • Mise : **{h['mise']:.2f} €**")
-                    sb1, sb2 = st.columns(2)
-                    if sb1.button("🎯 Ajuster les cotes", key=f"sc_ld_{hi}", use_container_width=True):
-                        if h.get("lig"):
-                            st.session_state["a_lig"] = st.session_state["r_a_lig"] = h["lig"]
-                        st.session_state["a_eq1"] = st.session_state["r_a_eq1"] = h["eq1"]
-        
+    
