@@ -1,6 +1,5 @@
 import operator, threading, time
 import streamlit as st
-import streamlit.components.v1 as components
 import pandas as pd
 import requests
 from database import load_db, SUPABASE_URL, _sb_headers
@@ -25,13 +24,9 @@ def _pick_menu(titre: str, options: list, key: str, default_idx: int = 0):
             st.rerun()
     return st.session_state[key]
 
-def scroll_to(anchor):
-    components.html(f"<script>const el=window.parent.document.getElementById('{anchor}');if(el)el.scrollIntoView({{behavior:'smooth',block:'start'}});</script>", height=0)
-
 def render_backtest():
     st.subheader("📊 Backtest & Arène IA")
-    db = load_db()
-    tasks = _bg_tasks()
+    db, tasks = load_db(), _bg_tasks()
     mode = st.radio("Mode", ["⚔️ Duel IA", "🧠 Entraîner", "🏆 Top 10"], horizontal=True, label_visibility="collapsed")
 
     if mode == "🏆 Top 10":
@@ -40,8 +35,7 @@ def render_backtest():
             cfg = get_v4_params(db, c)
             r4, r5, r6, r7 = round(float(cfg.get("roi_bt", 0)), 1), cfg.get("darwin_roi"), cfg.get("quant_roi"), cfg.get("apex_roi")
             cands_l = [(r4, "🤖 V4")] + ([(float(r5), "🦖 V5")] if r5 is not None else []) + ([(float(r6), "⚛️ V6")] if r6 is not None else []) + ([(float(r7), "👑 V7")] if r7 is not None else [])
-            _, best_lbl = max(cands_l)
-            rows.append({"Ligue": n, "🤖 V4": r4, "🦖 V5": r5, "⚛️ V6": r6, "👑 V7": r7, "Leader": best_lbl})
+            rows.append({"Ligue": n, "🤖 V4": r4, "🦖 V5": r5, "⚛️ V6": r6, "👑 V7": r7, "Leader": max(cands_l)[1]})
         df_top = pd.DataFrame(rows).sort_values("👑 V7", ascending=False)
         podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k in ("🤖 V4", "🦖 V5", "⚛️ V6", "👑 V7")], reverse=True)[:3]
         st.caption("🏆 Podium Moyenne Globale (10 championnats)")
@@ -63,20 +57,19 @@ def render_backtest():
 
     fd_code = None if (is_all or is_custom) else CHAMPIONNATS.get(ligue)
     v4_cfg = get_v4_params(db, "CUSTOM_CSV" if is_custom else fd_code) if not is_all else {}
-    t_key = f"{'train' if mode == '🧠 Entraîner' else 'duel'}:{ligue}:{cap_init}:{marge_pct}:{dnb}"
+    t_key = f"{'tr' if mode == '🧠 Entraîner' else 'du'}:{ligue}:{cap_init}:{marge_pct}:{dnb}"
     job = tasks.get(t_key)
 
     if job and job.get("running"):
-        st.progress(job.get("pct", 10), text=f"⏳ Calcul en tâche de fond : {job.get('msg', 'En cours...')} (tu peux changer d'app !)")
+        st.progress(job.get("pct", 10), text=f"⏳ Tâche de fond : {job.get('msg', 'En cours...')} (tu peux changer d'app !)")
         time.sleep(1.5)
         st.rerun()
 
     if mode == "🧠 Entraîner":
         if st.button(f"🧠 Lancer l'entraînement ({ligue})", type="primary", use_container_width=True):
             st_job = {"running": True, "pct": 10, "msg": "Démarrage...", "res": None}
-            tasks[t_key] = st_job
-            snap_db, snap_cdf = dict(db), (custom_df.copy() if is_custom else None)
-            def _worker_train():
+            tasks[t_key], snap_db, snap_cdf = st_job, dict(db), (custom_df.copy() if is_custom else None)
+            def _w_tr():
                 try:
                     if is_all:
                         for idx, nom_l in enumerate(LIGUES_EU):
@@ -94,13 +87,11 @@ def render_backtest():
                             if bilan: st_job["res"] = {**bilan, "ligue": ligue}
                 finally:
                     st_job.update(running=False, pct=100, msg="✅ Terminé !")
-            threading.Thread(target=_worker_train, daemon=True).start()
+            threading.Thread(target=_w_tr, daemon=True).start()
             st.rerun()
-
         lt = job.get("res") if isinstance(job, dict) else None
         if isinstance(lt, dict) and lt.get("ligue") == ligue:
-            st.markdown('<div id="res-bt"></div>', unsafe_allow_html=True)
-            st.info(f"🛡️ **Élitisme actif :** candidat (`{lt['try_v5']:+.1f}%`) < champion (`{lt['roi_v5']:+.1f}%`), ancien ADN conservé.") if lt.get("kept_old") else st.success(f"✅ **{ligue}** : record enregistré !")
+            st.info(f"🛡️ **Élitisme actif :** candidat (`{lt['try_v5']:+.1f}%`) < champion (`{lt['roi_v5']:+.1f}%`).") if lt.get("kept_old") else st.success(f"✅ **{ligue}** : record enregistré !")
             if not lt.get("multi"):
                 for col, lbl, rk, pk in zip(st.columns(3), ("🦖 V5", "⚛️ V6", "👑 V7"), ("roi_v5", "roi_v6", "roi_v7"), ("p_v5", "p_v6", "p_v7")):
                     col.metric(lbl, f"{lt.get(rk, 0):+.1f}%", delta=f"{lt.get(pk, 0)}p")
@@ -109,12 +100,10 @@ def render_backtest():
 
     if st.button(f"⚔️ Lancer le Duel ({ligue})", type="primary", use_container_width=True):
         st_job = {"running": True, "pct": 10, "msg": "Initialisation...", "res": None, "courbes": None}
-        tasks[t_key] = st_job
-        snap_db, snap_cdf = dict(db), (custom_df.copy() if is_custom else None)
-        def _worker_duel():
+        tasks[t_key], snap_db, snap_cdf = st_job, dict(db), (custom_df.copy() if is_custom else None)
+        def _w_du():
             try:
-                keys_m = ("V2", "V3", "V4", "V5", "V6", "V7")
-                lbls = {"V2": "⚡ V2", "V3": "🧬 V3", "V4": "🤖 V4", "V5": "🦖 V5", "V6": "⚛️ V6", "V7": "👑 V7"}
+                keys_m, lbls = ("V2", "V3", "V4", "V5", "V6", "V7"), {"V2": "⚡ V2", "V3": "🧬 V3", "V4": "🤖 V4", "V5": "🦖 V5", "V6": "⚛️ V6", "V7": "👑 V7"}
                 if is_all:
                     tot_p, tot_g, cap_l, hists = {k: 0 for k in keys_m}, {k: 0.0 for k in keys_m}, cap_init / len(LIGUES_EU), {k: [] for k in keys_m}
                     for idx, nom_l in enumerate(LIGUES_EU):
@@ -132,14 +121,21 @@ def render_backtest():
                 else:
                     st_job.update(pct=35, msg=f"⏳ {ligue}...")
                     df_w = snap_cdf if is_custom else fetch_odds_df(fd_code)
-                    sims = {
-                        "V2": simuler_df(df_w, cap_init, marge_pct, dnb, "V2"),
-                        "V3": simuler_df(df_w, cap_init, marge_pct, dnb, "V3"),
-                        "V4": simuler_df(df_w, cap_init, marge_pct, dnb, "V4", v4_cfg.get("C", 0.5), v4_cfg.get("alpha", 0.8)),
-                        "V5": simuler_df(df_w, cap_init, marge_pct, dnb, "V5", darwin_genes=v4_cfg.get("darwin_genes")),
-                        "V6": simuler_df(df_w, cap_init, marge_pct, dnb, "V6", quant_params=v4_cfg.get("quant_params")),
-                        "V7": simuler_df(df_w, cap_init, marge_pct, dnb, "V7", darwin_genes=v4_cfg.get("darwin_genes"), quant_params=v4_cfg.get("quant_params"), apex_params=v4_cfg.get("apex_params")),
-                    }
-                    get_p, get_cap, get_roi, get_hist = operator.itemgetter(0), operator.itemgetter(2), operator.itemgetter(3), operator.itemgetter(4)
-                    m = min(len(get_hist(v)) for v in sims.values())
-                        
+                    sims = {"V2": simuler_df(df_w, cap_init, marge_pct, dnb, "V2"), "V3": simuler_df(df_w, cap_init, marge_pct, dnb, "V3"), "V4": simuler_df(df_w, cap_init, marge_pct, dnb, "V4", v4_cfg.get("C", 0.5), v4_cfg.get("alpha", 0.8)), "V5": simuler_df(df_w, cap_init, marge_pct, dnb, "V5", darwin_genes=v4_cfg.get("darwin_genes")), "V6": simuler_df(df_w, cap_init, marge_pct, dnb, "V6", quant_params=v4_cfg.get("quant_params")), "V7": simuler_df(df_w, cap_init, marge_pct, dnb, "V7", darwin_genes=v4_cfg.get("darwin_genes"), quant_params=v4_cfg.get("quant_params"), apex_params=v4_cfg.get("apex_params"))}
+                    gp, gc, gr, gh = operator.itemgetter(0), operator.itemgetter(2), operator.itemgetter(3), operator.itemgetter(4)
+                    m = min(len(gh(v)) for v in sims.values())
+                    res = {k: (lbls[k], gc(sims[k]), gr(sims[k]), gp(sims[k])) for k in keys_m}
+                    courbes = {lbls[k]: gh(sims[k])[-m:] for k in keys_m}
+                st_job.update(res=res, courbes=courbes)
+            finally:
+                st_job.update(running=False, pct=100, msg="✅ Terminé !")
+        threading.Thread(target=_w_du, daemon=True).start()
+        st.rerun()
+
+    if isinstance(job, dict) and job.get("res"):
+        res, courbes = job["res"], job["courbes"]
+        for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
+            for col, k in zip(st.columns(3), grp):
+                t, cf, rf, np_ = res[k]
+                col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
+    
