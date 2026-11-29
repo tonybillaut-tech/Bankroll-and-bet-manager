@@ -1,4 +1,4 @@
-import os, requests
+import os, requests, traceback
 import streamlit as st
 
 _ODDS_SPORTS = {
@@ -26,13 +26,15 @@ def _match_team(api_name: str, eqs: list) -> str:
     return ""
 
 @st.cache_data(ttl=900, show_spinner=False)
-def _fetch_odds_v4(sport: str, api_key: str, eqs_tuple: tuple):
-    url = ("https://" + chr(47).join(["://the-odds-api.com", "v4", "sports", sport, "odds"])).replace("://://", "://")
-    r = requests.get(url, params={"apiKey": api_key, "regions": "eu", "markets": "h2h", "oddsFormat": "decimal"}, timeout=12)
+def _fetch_odds_v5(sport: str, api_key: str, eqs_tuple: tuple):
+    base = ("https://" + chr(47).join(["://the-odds-api.com", "v4", "sports", sport, "odds"])).replace("://://", "://")
+    full_url = f"{base}?apiKey={api_key}&regions=eu&markets=h2h&oddsFormat=decimal"
+    r = requests.get(full_url, timeout=12)
     if r.status_code != 200 or not r.text.strip():
-        return [], f"Code {r.status_code} : {r.text[:120] or 'vide'}"
+        return [], f"HTTP {r.status_code} ({full_url[:48]}...) : {r.text[:100] or 'corps vide'}"
+    data = r.json()
     eqs, out = list(eqs_tuple), []
-    for ev in r.json()[:12]:
+    for ev in data[:12]:
         h_m, a_m = _match_team(ev.get("home_team", ""), eqs), _match_team(ev.get("away_team", ""), eqs)
         if not h_m or not a_m or h_m == a_m: continue
         c1 = cn = c2 = 0.0
@@ -51,7 +53,7 @@ def fetch_upcoming_odds(fd_code: str, eqs_tuple: tuple):
     if not sport or not api_key:
         return [], "Ajoute ODDS_API_KEY dans les Secrets Streamlit."
     try:
-        return _fetch_odds_v4(sport, api_key, eqs_tuple)
-    except Exception as e:
-        return [], str(e)
-        
+        return _fetch_odds_v5(sport, api_key, eqs_tuple)
+    except Exception:
+        return [], traceback.format_exc()[-280:]
+                    
