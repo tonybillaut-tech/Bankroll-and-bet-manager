@@ -7,7 +7,7 @@ from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin, get_v4_params
 from quant import predict_v6_quant
 from apex import predict_v7_apex
-from scanner import BOOKMAKERS, fetch_upcoming_odds
+from scanner import BOOKMAKERS, fetch_upcoming_odds, scan_europe
 
 def _pick(titre, opts, key, idx=0):
     if key not in st.session_state or st.session_state[key] not in opts:
@@ -76,37 +76,42 @@ def render_analyse(*args):
                 short_b = "Tous" if bname.startswith("Tous") else ("Parions" if bname.startswith("Parions") else bname)
                 if bcols[bi].button(short_b, key=f"bk_btn_{bi}", type="primary" if bk_c == bname else "secondary", use_container_width=True):
                     st.session_state["a_bk"] = bname; st.rerun()
-            if st.button(f"🔍 Scanner la journée ({algo})", key="btn_scan", use_container_width=True):
+            sc1, sc2 = st.columns(2)
+            if sc1.button("🔍 Cette ligue", key="btn_scan", use_container_width=True):
                 if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux abonnés **VIP Pro** !")
                 else:
                     evs, err_s = fetch_upcoming_odds(code_fd, tuple(eqs), bk_c)
                     if err_s: st.warning(err_s)
-                    elif not evs: st.info("Aucun match à venir trouvé sur cette ligue.")
                     else:
                         hits = []
+                        mot_s = " ".join(algo.split()[:2])
                         for ev in evs:
                             t1s, tns, t2s, _, _, _ = _eval(algo, df, ev["eq1"], ev["eq2"], ev["c1"], ev["cn"], ev["c2"], dg, qc, ac, v4c)
                             ts = max(1.0, t1s + tns + t2s)
                             for ls, cts, crs, bkn in [(f"Victoire {ev['eq1']} (1)", ts/max(1.0, t1s), ev["c1"], ev.get("b1", "")), ("Match Nul (N)", ts/max(1.0, tns), ev["cn"], ev.get("bn", "")), (f"Victoire {ev['eq2']} (2)", ts/max(1.0, t2s), ev["c2"], ev.get("b2", ""))]:
                                 eds = ((crs / cts) - 1.0) * 100.0
                                 if eds >= 8.0 and crs >= 1.50:
-                                    hits.append({"eq1": ev["eq1"], "eq2": ev["eq2"], "date": ev["date"], "lbl": ls, "cr": crs, "ct": round(cts, 2), "ed": round(eds, 1), "mise": round(min(cap, ((cap*0.05)*(crs/2.0))/max(0.1, crs-1.0)), 2), "bk": bkn, "c1": ev["c1"], "cn": ev["cn"], "c2": ev["c2"], "live": ev["live_odds"]})
-                        st.session_state["scan_hits"] = {"code": code_fd, "mot": " ".join(algo.split()[:2]), "hits": hits}
+                                    hits.append({"lig": ligue, "flag": next(iter(ligue.split())), "code": code_fd, "mot": mot_s, "eq1": ev["eq1"], "eq2": ev["eq2"], "date": ev["date"], "lbl": ls, "cr": crs, "ct": round(cts, 2), "ed": round(eds, 1), "mise": round(min(cap, ((cap*0.05)*(crs/2.0))/max(0.1, crs-1.0)), 2), "bk": bkn, "c1": ev["c1"], "cn": ev["cn"], "c2": ev["c2"], "live": ev["live_odds"]})
+                        st.session_state["scan_hits"] = {"scope": code_fd, "hits": hits}
+            if sc2.button("🌍 Top 5 Europe", key="btn_scan_eu", type="primary", use_container_width=True):
+                with st.spinner("Scan des 8 ligues EU..."):
+                    st.session_state["scan_hits"] = {"scope": "EU", "hits": scan_europe(db, cap, is_pro, bk_c)}
             scd = st.session_state.get("scan_hits")
-            if isinstance(scd, dict) and scd.get("code") == code_fd:
+            if isinstance(scd, dict) and scd.get("scope") in (code_fd, "EU"):
                 if not scd["hits"]: st.info("🛡️ Aucune pépite >= +8% sur les prochains matchs.")
                 else: st.caption(f"✅ Cotes en direct ({bk_c})" if all(h.get("live") for h in scd["hits"]) else "⚠️ Cotes indicatives par défaut — clique sur 🎯 Ajuster les cotes pour saisir celles de ton bookmaker")
                 for hi, h in enumerate(scd["hits"]):
                     bk_s = f" chez **{h['bk']}**" if h.get("bk") else ""
-                    st.success(f"💎 **{h['eq1']} vs {h['eq2']}** ({h['date']}) • **{h['lbl']}** @ **{h['cr']:.2f}**{bk_s} *(juste {h['ct']:.2f}, +{h['ed']}%)* • Mise : **{h['mise']:.2f} €**")
+                    st.success(f"{h.get('flag', '💎')} **{h['eq1']} vs {h['eq2']}** ({h['date']} • {h['mot']}) • **{h['lbl']}** @ **{h['cr']:.2f}**{bk_s} *(juste {h['ct']:.2f}, +{h['ed']}%)* • Mise : **{h['mise']:.2f} €**")
                     sb1, sb2 = st.columns(2)
                     if sb1.button("🎯 Ajuster les cotes", key=f"sc_ld_{hi}", use_container_width=True):
+                        if h.get("lig"): st.session_state["a_lig"] = st.session_state["r_a_lig"] = h["lig"]
                         st.session_state["a_eq1"] = st.session_state["r_a_eq1"] = h["eq1"]
                         st.session_state["a_eq2"] = st.session_state["r_a_eq2"] = h["eq2"]
                         st.session_state["in_c1"], st.session_state["in_cn"], st.session_state["in_c2"] = float(h["c1"]), float(h["cn"]), float(h["c2"])
                         st.session_state["_scroll_cotes"] = True; st.rerun()
                     if sb2.button(f"📥 Enregistrer ({h['mise']:.2f} €)", key=f"sc_sv_{hi}", use_container_width=True):
-                        u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": scd["mot"], "Match": f"{h['eq1']} vs {h['eq2']}", "Pronostic": h["lbl"], "Cote": h["cr"], "Mise (€)": h["mise"], "Statut": "⏳ En cours"})
+                        u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": h.get("code", code_fd), "Moteur": h["mot"], "Match": f"{h['eq1']} vs {h['eq2']}", "Pronostic": h["lbl"], "Cote": h["cr"], "Mise (€)": h["mise"], "Statut": "⏳ En cours"})
                         db[user] = u; save_db(db); st.toast("✅ Pépite ajoutée !"); st.rerun()
 
     st.markdown('<div id="form-cotes"></div>', unsafe_allow_html=True)
@@ -117,8 +122,4 @@ def render_analyse(*args):
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
     k1, kn, k2 = st.columns(3)
     c1_b = k1.number_input("Cote 1", 1.01, 50.0, st.session_state.get("in_c1", 2.10), step=0.05, key="in_c1")
-    cn_b = kn.number_input("Cote N", 1.01, 50.0, st.session_state.get("in_cn", 3.30), step=0.05, key="in_cn")
-    c2_b = k2.number_input("Cote 2", 1.01, 50.0, st.session_state.get("in_c2", 3.40), step=0.05, key="in_c2")
-    dnb, r_pct = st.toggle("🔄 Remboursé si Nul (DNB)", False), st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
-
-                            
+    
