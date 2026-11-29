@@ -110,7 +110,7 @@ nav_items = [("⚽ Analyse", "analyse", None), ("📊 Backtest", "backtest", Non
 labels, mods = [x[0] for x in nav_items], [x[1] for x in nav_items]
 saved_tab = st.query_params.get("tab", "")
 if "active_tab" not in st.session_state or st.session_state["active_tab"] not in labels:
-    st.session_state["active_tab"] = labels[mods.index(saved_tab)] if saved_tab in mods else labels[0]
+    st.session_state["active_tab"] = labels[mods.index(saved_tab)] if saved_tab in mods else next(iter(labels))
 
 for row_s in range(0, len(labels), 3):
     cols = st.columns(3)
@@ -128,7 +128,7 @@ elif cur_mod == "backtest": render_backtest()
 elif cur_mod == "donnees": render_donnees()
 elif cur_fn:
     np_ = len(inspect.signature(cur_fn).parameters)
-    cur_fn() if np_ == 0 else (cur_fn(db, user) if np_ == 2 else (cur_fn(u_data, db, cap) if np_ == 3 else cur_fn(db, user, is_pro, is_android)))
+    _ = cur_fn() if np_ == 0 else (cur_fn(db, user) if np_ == 2 else (cur_fn(u_data, db, cap) if np_ == 3 else cur_fn(db, user, is_pro, is_android)))
 
 st.divider()
 cp, cn = st.columns(2)
