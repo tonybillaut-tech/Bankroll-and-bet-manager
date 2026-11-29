@@ -66,20 +66,23 @@ def render_backtest():
     job = tasks.get(tk)
     if job and job.get("run"):
         components.html("<script>if('Notification' in window && Notification.permission==='default') Notification.requestPermission();</script>", height=0)
-        st.progress(job.get("pct", 10), text=f"⏳ Tâche de fond : {job.get('msg', '')}")
+        pct, el = max(10, int(job.get("pct", 10))), max(1.0, time.time() - job.get("t0", time.time()))
+        eta = f" (~{max(1, int(el * (100 - pct) / pct))}s restantes)" if pct > 12 else " (estimation...)"
+        st.progress(pct, text=f"⏳ {job.get('msg', '')}{eta}")
         if st.button("⏹️ Arrêter le calcul", use_container_width=True):
             job["stop"] = True; job["run"] = False; st.rerun()
         time.sleep(1.5); st.rerun()
 
     if st.button(f"{'🧠 Lancer entraînement' if kind == 'tr' else '⚔️ Lancer le Duel'} ({lig})", type="primary", use_container_width=True):
-        j = {"run": True, "stop": False, "notified": False, "pct": 10, "msg": "Démarrage...", "res": None, "c": None}
+        j = {"run": True, "stop": False, "notified": False, "t0": time.time(), "pct": 10, "msg": "Démarrage...", "res": None, "c": None}
         tasks[tk], sdb, scdf = j, dict(db), (cdf.copy() if is_c else None)
         def _w():
             try:
+                cibles = LIGUES_EU if is_all else [lig]
                 if kind == "tr":
-                    for i, nl in enumerate(LIGUES_EU if is_all else [lig]):
+                    for i, nl in enumerate(cibles):
                         if j.get("stop"): return
-                        j.update(pct=int((i / 8) * 90) + 5, msg=nl)
+                        j.update(pct=int((i / len(cibles)) * 85) + 10, msg=nl)
                         cl = CHAMPIONNATS.get(nl) if is_all else fd
                         dfw = scdf if is_c else fetch_odds_df(cl)
                         if len(dfw) >= 65 and not j.get("stop"): b = entrainer_ligue(sdb, "CUSTOM_CSV" if is_c else next(iter(cl)), dfw, cap_i, marge, dnb)
@@ -88,15 +91,15 @@ def render_backtest():
                         j["res"] = {"ok": True} if is_all else b
                 else:
                     km, lb = ("V2", "V3", "V4", "V5", "V6", "V7"), {"V2": "⚡ V2", "V3": "🧬 V3", "V4": "🤖 V4", "V5": "🦖 V5", "V6": "⚛️ V6", "V7": "👑 V7"}
-                    tp, tg, hs, cl_cap = {k: 0 for k in km}, {k: 0.0 for k in km}, {k: [] for k in km}, cap_i / (8 if is_all else 1)
-                    for i, nl in enumerate(LIGUES_EU if is_all else [lig]):
+                    tp, tg, hs, cl_cap = {k: 0 for k in km}, {k: 0.0 for k in km}, {k: [] for k in km}, cap_i / len(cibles)
+                    for i, nl in enumerate(cibles):
                         if j.get("stop"): return
-                        j.update(pct=int((i / 8) * 90) + 5, msg=nl)
                         cl = CHAMPIONNATS.get(nl) if is_all else fd
                         cf_l, dfw = (get_v4_params(sdb, cl) if is_all else cfg), (scdf if is_c else fetch_odds_df(cl))
                         if len(dfw) >= 65:
-                            for mn, cv, av, gv, qv, axv in [("V2", 0.5, 0.8, None, None, None), ("V3", 0.5, 0.8, None, None, None), ("V4", cf_l.get("C", 0.5), cf_l.get("alpha", 0.8), None, None, None), ("V5", 0.5, 0.8, cf_l.get("darwin_genes"), None, None), ("V6", 0.5, 0.8, None, cf_l.get("quant_params"), None), ("V7", 0.5, 0.8, cf_l.get("darwin_genes"), cf_l.get("quant_params"), cf_l.get("apex_params"))]:
+                            for mi, (mn, cv, av, gv, qv, axv) in enumerate([("V2", 0.5, 0.8, None, None, None), ("V3", 0.5, 0.8, None, None, None), ("V4", cf_l.get("C", 0.5), cf_l.get("alpha", 0.8), None, None, None), ("V5", 0.5, 0.8, cf_l.get("darwin_genes"), None, None), ("V6", 0.5, 0.8, None, cf_l.get("quant_params"), None), ("V7", 0.5, 0.8, cf_l.get("darwin_genes"), cf_l.get("quant_params"), cf_l.get("apex_params"))]):
                                 if j.get("stop"): return
+                                j.update(pct=int(((i * 6 + mi) / (len(cibles) * 6)) * 85) + 10, msg=f"{nl} • {lb[mn]}")
                                 pm, _, cf, _, hm = simuler_df(dfw, cl_cap, marge, dnb, mn, cv, av, gv, 45, qv, axv)
                                 tp[mn], tg[mn] = tp[mn] + pm, tg[mn] + (cf - cl_cap); hs[mn].append(hm)
                     if not j.get("stop"):
@@ -114,4 +117,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-             
+        
