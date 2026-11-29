@@ -128,12 +128,15 @@ def render_analyse(*args):
         st.warning("Choisis deux équipes différentes.")
         return
     k1, kn, k2 = st.columns(3)
-    c1_b = k1.number_input("Cote 1", 1.01, 50.0, 2.10, step=0.05)
-    cn_b = kn.number_input("Cote N", 1.01, 50.0, 3.30, step=0.05)
-    c2_b = k2.number_input("Cote 2", 1.01, 50.0, 3.40, step=0.05)
+    c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=None, placeholder="Ex: 2.10", step=0.05)
+    cn_b = kn.number_input("Cote N", 1.01, 50.0, value=None, placeholder="Ex: 3.30", step=0.05)
+    c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=None, placeholder="Ex: 3.40", step=0.05)
     dnb, r_pct = st.toggle("🔄 Remboursé si Nul (DNB)", False), st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
 
     if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
+        if c1_b is None or cn_b is None or c2_b is None:
+            st.warning("⚠️ Saisis les **3 cotes (1, N et 2)** avant de lancer l'analyse.")
+            return
         if ("V6" in algo or "V7" in algo) and not is_pro:
             st.warning("🔒 Réservé aux abonnés **VIP Pro** !")
             return
@@ -162,9 +165,4 @@ def render_analyse(*args):
         found = False
         for lbl, c_th, c_re in cands:
             edge = ((c_re / c_th) - 1.0) * 100.0
-            if edge >= 8.0 and c_re >= 1.50:
-                found = True
-                mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)), 2)
-                st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
-                ab1, ab2 = st.columns(2)
-                     
+        
