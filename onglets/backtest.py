@@ -1,3 +1,4 @@
+import operator
 import streamlit as st
 import streamlit.components.v1 as components
 import pandas as pd
@@ -118,9 +119,10 @@ def render_backtest():
                 "V6": simuler_df(df, cap_init, marge_pct, dnb, "V6", quant_params=v4_cfg.get("quant_params")),
                 "V7": simuler_df(df, cap_init, marge_pct, dnb, "V7", darwin_genes=v4_cfg.get("darwin_genes"), quant_params=v4_cfg.get("quant_params"), apex_params=v4_cfg.get("apex_params")),
             }
-            m = min(len(v) for v in sims.values())
-            res = {k: (lbls[k], sims[k], sims[k], sims[k]) for k in keys_m}
-            courbes = {lbls[k]: sims[k][-m:] for k in keys_m}
+            get_p, get_cap, get_roi, get_hist = operator.itemgetter(0), operator.itemgetter(2), operator.itemgetter(3), operator.itemgetter(4)
+            m = min(len(get_hist(v)) for v in sims.values())
+            res = {k: (lbls[k], get_cap(sims[k]), get_roi(sims[k]), get_p(sims[k])) for k in keys_m}
+            courbes = {lbls[k]: get_hist(sims[k])[-m:] for k in keys_m}
         bar.progress(100, text="✅ Terminé !")
         st.markdown('<div id="res-bt"></div>', unsafe_allow_html=True)
         for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
