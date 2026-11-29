@@ -32,9 +32,9 @@ def fetch_upcoming_odds(fd_code: str, eqs_tuple: tuple):
     eqs = list(eqs_tuple)
     if sport and api_key:
         try:
-            url = "/".join(["https://the-odds-api.com", "v4", "sports", sport, "odds", ""])
-            r = requests.get(url, params={"apiKey": api_key, "regions": "eu", "markets": "h2h", "oddsFormat": "decimal"}, timeout=10)
-            if r.status_code == 200:
+            url = f"https://the-odds-api.com{sport}/odds"
+            r = requests.get(url, params={"apiKey": api_key, "regions": "eu", "markets": "h2h", "oddsFormat": "decimal"}, headers={"User-Agent": "SmartStake/1.0"}, timeout=12)
+            if r.status_code == 200 and r.text.strip():
                 out = []
                 for ev in r.json()[:12]:
                     h_m, a_m = _match_team(ev.get("home_team", ""), eqs), _match_team(ev.get("away_team", ""), eqs)
@@ -49,7 +49,7 @@ def fetch_upcoming_odds(fd_code: str, eqs_tuple: tuple):
                         dt_s = ev.get("commence_time", "")[:16].replace("T", " ")
                         out.append({"eq1": h_m, "eq2": a_m, "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2), "date": dt_s, "live_odds": True})
                 return out, ""
-            return [], f"API Odds ({r.status_code}) : {r.text[:120]}"
+            return [], f"Réponse API ({r.status_code}) : {r.text[:120] or 'corps vide'}"
         except Exception as e:
             return [], str(e)
     return [], "Ajoute ODDS_API_KEY dans les Secrets Streamlit."
