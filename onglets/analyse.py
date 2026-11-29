@@ -108,7 +108,7 @@ def render_analyse(*args):
         elif "V4" in algo: t1, tn, t2, l1, l2 = calc_v4_meta(df, eq1, eq2, C_val=v4_cfg.get("C", 0.5), alpha=v4_cfg.get("alpha", 0.8))
         elif "V3" in algo: t1, tn, t2, l1, l2 = calc_v3_dixon_coles(df, eq1, eq2)
         else: t1, tn, t2, l1, l2 = calc_v2(df, eq1, eq2)
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "r": r_pct, "q_info": q_info, "sc": True}
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "r": r_pct, "q_info": q_info, "sc": True}
 
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
@@ -129,7 +129,7 @@ def render_analyse(*args):
                 mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)), 2)
                 st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
                 if st.button(f"📥 Enregistrer ce pari ({mise:.2f} €)", key=f"sv_{eq1}_{eq2}_{lbl}"):
-                    u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
+                    u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
                     db[user] = u
                     save_db(db)
                     st.toast("✅ Pari ajouté !")
@@ -143,4 +143,4 @@ def render_analyse(*args):
         if res.get("sc"):
             res["sc"] = False
             components.html("<script>const e=window.parent.document.getElementById('res-a');if(e)e.scrollIntoView({behavior:'smooth'});</script>", height=0)
-            
+    
