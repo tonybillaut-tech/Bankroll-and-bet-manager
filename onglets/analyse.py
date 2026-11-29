@@ -1,14 +1,12 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin, get_v4_params
 from quant import predict_v6_quant
 from apex import predict_v7_apex
-from scanner import BOOKMAKERS, fetch_upcoming_odds, scan_europe
-
-_JOURS_FR = ("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
 
 def _pick(titre, opts, key, idx=0):
     if key not in st.session_state or st.session_state[key] not in opts:
@@ -96,61 +94,75 @@ def render_analyse(*args):
         st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
     algo = st.radio(f"Moteur (🏆 Leader sur cette ligue : {best_m})", moteurs, key="ana_moteur", horizontal=True)
 
-    modes_a = ["📡 Mode Automatique", "✍️ Mode Manuel"] if code_fd else ["✍️ Mode Manuel"]
-    if st.session_state.get("ana_mode") not in modes_a:
-        st.session_state["ana_mode"] = next(iter(modes_a))
-    mc1, mc2 = st.columns(len(modes_a))
-    for mi, m_lbl in enumerate(modes_a):
-        col_m = mc1 if mi == 0 else mc2
-        if col_m.button(m_lbl, key=f"amode_{mi}", type="primary" if st.session_state["ana_mode"] == m_lbl else "secondary", use_container_width=True):
-            st.session_state["ana_mode"] = m_lbl
-            st.rerun()
+    legs = st.session_state.get("combo_legs", [])
+    if legs:
+        with st.expander(f"🎫 Ticket Combiné IA ({len(legs)}/4 sélections)", expanded=True):
+            c_tot, p_tot = 1.0, 1.0
+            for lg in legs:
+                c_tot *= lg["cote"]
+                p_tot *= lg["prob"]
+                st.write(f"• **{lg['match']}** — `{lg['lbl']}` @ **{lg['cote']:.2f}**")
+            c_tot, p_pct = round(c_tot, 2), round(p_tot * 100.0, 1)
+            ed_c = round(((c_tot * p_tot) - 1.0) * 100.0, 1)
+            m_cb = round(min(cap * 0.015, ((cap * 0.02) * (c_tot / 3.0)) / max(0.2, c_tot - 1.0)), 2)
+            st.caption(f"Cote totale : **{c_tot:.2f}** • Proba IA : **{p_pct}%** • Edge : **{ed_c:+.1f}%** • Micro-mise Kelly : **{m_cb:.2f} €**")
+            cb1, cb2 = st.columns(2)
+            if cb1.button("🗑️ Vider le ticket", key="cb_clr", use_container_width=True):
+                st.session_state["combo_legs"] = []
+                st.rerun()
+            if len(legs) >= 2 and cb2.button(f"📥 Enregistrer ({m_cb:.2f} €)", key="cb_save", type="primary", use_container_width=True):
+                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": next(iter(legs)).get("code", code_fd), "Moteur": "🎫 Combiné", "Match": " + ".join(x["match"] for x in legs), "Pronostic": " | ".join(x["lbl"] for x in legs), "Cote": c_tot, "Mise (€)": m_cb, "Statut": "⏳ En cours"})
+                db[user] = u
+                save_db(db)
+                st.session_state["combo_legs"] = []
+                st.toast("✅ Ticket Combiné enregistré !")
+                st.rerun()
 
-    if st.session_state["ana_mode"] == "📡 Mode Automatique" and code_fd:
-        bk_keys, day_opts = list(BOOKMAKERS.keys()), ["À venir", "Aujourd'hui", "Demain", "Date"]
-        if st.session_state.get("a_bk") not in bk_keys: st.session_state["a_bk"] = next(iter(bk_keys))
-        if st.session_state.get("a_day") not in day_opts: st.session_state["a_day"] = "À venir"
-        bk_c, day_c = st.session_state["a_bk"], st.session_state["a_day"]
-        bcols = st.columns(len(bk_keys))
-        for bi, bname in enumerate(bk_keys):
-            sh_b = "Tous" if bname.startswith("Tous") else ("Parions" if bname.startswith("Parions") else bname)
-            if bcols[bi].button(sh_b, key=f"bk_btn_{bi}", type="primary" if bk_c == bname else "secondary", use_container_width=True):
-                st.session_state["a_bk"] = bname; st.rerun()
-        dcols = st.columns(len(day_opts))
-        for di, dname in enumerate(day_opts):
-            if dcols[di].button(dname, key=f"day_btn_{di}", type="primary" if day_c == dname else "secondary", use_container_width=True):
-                st.session_state["a_day"] = dname; st.rerun()
-        now_d = datetime.now(timezone.utc).date()
-        target_day = str(now_d) if day_c == "Aujourd'hui" else (str(now_d + timedelta(days=1)) if day_c == "Demain" else "")
-        if day_c == "Date":
-            week_days = [now_d + timedelta(days=k) for k in range(2, 9)]
-            if st.session_state.get("a_pick_d") not in [str(x) for x in week_days]:
-                st.session_state["a_pick_d"] = str(next(iter(week_days)))
-            target_day = st.session_state["a_pick_d"]
-            for row_d in (week_days[:4], week_days[4:]):
-                wcols = st.columns(4)
-                for wi, wd_obj in enumerate(row_d):
-                    wd_s = str(wd_obj)
-                    if wcols[wi].button(f"{_JOURS_FR[wd_obj.weekday()]} {wd_obj.day:02d}", key=f"wk_{wd_s}", type="primary" if target_day == wd_s else "secondary", use_container_width=True):
-                        st.session_state["a_pick_d"] = wd_s; st.rerun()
-        sc1, sc2 = st.columns(2)
-        if sc1.button("🔍 Cette ligue", key="btn_scan", use_container_width=True):
-            if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux abonnés **VIP Pro** !")
-            else:
-                evs, err_s = fetch_upcoming_odds(code_fd, tuple(eqs), bk_c)
-                if err_s: st.warning(err_s)
-                else:
-                    hits, mot_s = [], " ".join(algo.split()[:2])
-                    for ev in evs:
-                        if target_day and not ev["date"].startswith(target_day): continue
-                        t1s, tns, t2s, _, _, _ = _eval(algo, df, ev["eq1"], ev["eq2"], ev["c1"], ev["cn"], ev["c2"], dg, qc, ac, v4c)
-                        ts = max(1.0, t1s + tns + t2s)
-                        for ls, cts, crs, bkn in [(f"Victoire {ev['eq1']} (1)", ts/max(1.0, t1s), ev["c1"], ev.get("b1", "")), ("Match Nul (N)", ts/max(1.0, tns), ev["cn"], ev.get("bn", "")), (f"Victoire {ev['eq2']} (2)", ts/max(1.0, t2s), ev["c2"], ev.get("b2", ""))]:
-                            eds = ((crs / cts) - 1.0) * 100.0
-                            if eds >= 8.0 and crs >= 1.50:
-                                hits.append({"lig": ligue, "flag": next(iter(ligue.split())), "code": code_fd, "mot": mot_s, "eq1": ev["eq1"], "eq2": ev["eq2"], "date": ev["date"], "lbl": ls, "cr": crs, "ct": round(cts, 2), "ed": round(eds, 1), "mise": round(min(cap, ((cap*0.05)*(crs/2.0))/max(0.1, crs-1.0)), 2), "bk": bkn, "c1": ev["c1"], "cn": ev["cn"], "c2": ev["c2"], "live": ev["live_odds"]})
-                    st.session_state["scan_hits"] = {"scope": code_fd, "hits": hits}
-        if sc2.button("🌍 Top 5 Europe", key="btn_scan_eu", type="primary", use_container_width=True):
-            with st.spinner("Scan des 8 ligues EU..."):
-                eu_h = scan_europe(db, cap, is_pro, bk_c)
-    
+    c1, c2 = st.columns(2)
+    with c1: eq1 = _pick("🏠 Domicile", eqs, "a_eq1", 0)
+    with c2: eq2 = _pick("✈️ Extérieur", eqs, "a_eq2", 1)
+    if eq1 == eq2:
+        st.warning("Choisis deux équipes différentes.")
+        return
+    k1, kn, k2 = st.columns(3)
+    c1_b = k1.number_input("Cote 1", 1.01, 50.0, 2.10, step=0.05)
+    cn_b = kn.number_input("Cote N", 1.01, 50.0, 3.30, step=0.05)
+    c2_b = k2.number_input("Cote 2", 1.01, 50.0, 3.40, step=0.05)
+    dnb, r_pct = st.toggle("🔄 Remboursé si Nul (DNB)", False), st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
+
+    if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
+        if ("V6" in algo or "V7" in algo) and not is_pro:
+            st.warning("🔒 Réservé aux abonnés **VIP Pro** !")
+            return
+        if not is_pro and essai >= 10:
+            st.error("🔒 **Tes 10 analyses gratuites sont épuisées.** Passe en **VIP Pro** !")
+            return
+        if not is_pro and user:
+            u["essai"] = essai + 1
+            db[user] = u
+            save_db(db)
+        t1, tn, t2, l1, l2, q_info = _eval(algo, df, eq1, eq2, c1_b, cn_b, c2_b, dg, qc, ac, v4c)
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "r": r_pct, "q_info": q_info, "sc": True}
+
+    res = st.session_state.get("last_ana")
+    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
+        t1, tn, t2, l1, l2, c1_b, cn_b, c2_b, dnb, r_pct = res["t1"], res["tn"], res["t2"], res["l1"], res["l2"], res["c1"], res["cn"], res["c2"], res["dnb"], res["r"]
+        st.markdown('<div id="res-a"></div>', unsafe_allow_html=True)
+        if res.get("q_info"):
+            st.caption(res["q_info"])
+        m1, mn, m2 = st.columns(3)
+        m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste : {100/max(1.0, t1):.2f}")
+        mn.metric("🤝 Nul", f"{tn:.1f}%", f"Juste : {100/max(1.0, tn):.2f}")
+        m2.metric(f"✈️ {eq2}", f"{t2:.1f}%", f"Juste : {100/max(1.0, t2):.2f}")
+        tot = max(1.0, t1 + tn + t2)
+        cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1_b*(cn_b-1)/cn_b), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2_b*(cn_b-1)/cn_b)] if dnb else [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1_b), (f"Match Nul (N)", tot/max(1.0, tn), cn_b), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2_b)]
+        found = False
+        for lbl, c_th, c_re in cands:
+            edge = ((c_re / c_th) - 1.0) * 100.0
+            if edge >= 8.0 and c_re >= 1.50:
+                found = True
+                mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)), 2)
+                st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
+                ab1, ab2 = st.columns(2)
+                if ab1.button("➕ Ajouter au Combiné", key=f"cb_m_{eq1}_{eq2}_{lbl}", use_container_width=True):
+                
