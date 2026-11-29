@@ -2,7 +2,7 @@ import pandas as pd
 import requests, io
 from moteur import fetch_matches, calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin
 from algo_v5 import run_evolution
-from quant import predict_v6_quant
+from quant import prepare_quant_df, predict_v6_quant, evolve_quant
 
 LIGUES_EU = ("🇫🇷 Ligue 1", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship", "🇪🇸 La Liga", "🇮🇹 Serie A", "🇩🇪 Bundesliga", "🇵🇹 Primeira Liga", "🇳🇱 Eredivisie")
 
@@ -26,24 +26,25 @@ def simuler_df(df, cap_init, marge_pct, dnb, algo="V3", C_val=0.5, alpha=0.80, d
     has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df.columns)
     mult = 1.0 + (marge_pct / 100.0)
     start_idx = 60 if algo in ("V4", "V5", "V6") else (25 if algo == "V3" else 15)
+    df_work = prepare_quant_df(df) if algo == "V6" else df
 
-    for i in range(start_idx, len(df)):
-        row = df.iloc[i]
+    for i in range(start_idx, len(df_work)):
+        row = df_work.iloc[i]
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
         if algo == "V6":
-            q_res = predict_v6_quant(df.iloc[max(0, i - 80):i], row["HomeTeam"], row["AwayTeam"], c1=c1_o, cn=cn_o, c2=c2_o, cloud_params=quant_params)
+            q_res = predict_v6_quant(df_work.iloc[max(0, i - 85):i], row["HomeTeam"], row["AwayTeam"], cloud_params=quant_params)
             if q_res:
                 t3v, t3n, t3d = max(0.01, q_res["p1"] * 100.0), max(0.01, q_res["pn"] * 100.0), max(0.01, q_res["p2"] * 100.0)
             else:
-                t3v, t3n, t3d, _, _ = calc_v3_dixon_coles(df.iloc[:i], row["HomeTeam"], row["AwayTeam"])
+                t3v, t3n, t3d, _, _ = calc_v3_dixon_coles(df_work.iloc[:i], row["HomeTeam"], row["AwayTeam"])
         elif algo == "V5":
-            t3v, t3n, t3d, _, _ = calc_v5_darwin(df.iloc[:max(60, (i // 50) * 50)], row["HomeTeam"], row["AwayTeam"], cloud_genome=darwin_genes)
+            t3v, t3n, t3d, _, _ = calc_v5_darwin(df_work.iloc[:max(60, (i // 50) * 50)], row["HomeTeam"], row["AwayTeam"], cloud_genome=darwin_genes)
         elif algo == "V4":
-            t3v, t3n, t3d, _, _ = calc_v4_meta(df.iloc[:max(60, (i // step_v4) * step_v4)], row["HomeTeam"], row["AwayTeam"], C_val=C_val, alpha=alpha)
+            t3v, t3n, t3d, _, _ = calc_v4_meta(df_work.iloc[:max(60, (i // step_v4) * step_v4)], row["HomeTeam"], row["AwayTeam"], C_val=C_val, alpha=alpha)
         elif algo == "V3":
-            t3v, t3n, t3d, _, _ = calc_v3_dixon_coles(df.iloc[:max(25, (i // 5) * 5)], row["HomeTeam"], row["AwayTeam"])
+            t3v, t3n, t3d, _, _ = calc_v3_dixon_coles(df_work.iloc[:max(25, (i // 5) * 5)], row["HomeTeam"], row["AwayTeam"])
         else:
-            t3v, t3n, t3d, _, _ = calc_v2(df.iloc[:i], row["HomeTeam"], row["AwayTeam"])
+            t3v, t3n, t3d, _, _ = calc_v2(df_work.iloc[:i], row["HomeTeam"], row["AwayTeam"])
 
         tot = max(1.0, t3v + t3n + t3d)
         cands = [("H", (1 + t3d / t3v) if dnb else tot / t3v, (c1_o * (cn_o - 1) / cn_o) if dnb else c1_o), ("A", (1 + t3v / t3d) if dnb else tot / t3d, (c2_o * (cn_o - 1) / cn_o) if dnb else c2_o)]
@@ -70,19 +71,16 @@ def entrainer_ligue(db, key, df, cap_init, marge_pct, dnb, bar=None):
         if score > best_score:
             best_score, best_res = score, (c_try, a_try, p_t, roi_t)
     if bar is not None:
-        bar.progress(60, text="🦖 Évolution V5 Darwin (Warm Start)...")
+        bar.progress(58, text="🦖 Évolution V5 Darwin (Warm Start)...")
     seed_g = old_cfg.get("darwin_genes")
     best_genome, _ = run_evolution(df.tail(200).reset_index(drop=True), n_pop=45, n_gen=22, seed_genome=seed_g)
     p_v5, _, cap_v5, roi_v5, hist_v5 = simuler_df(df, cap_init, marge_pct, dnb, "V5", darwin_genes=best_genome)
 
     if bar is not None:
-        bar.progress(82, text="⚛️ Calibrage V6 Quant...")
-    best_q_sc, best_q = -9999.0, None
-    for q_try in ({"decay": 0.008, "w_xg": 0.65, "w_mkt": 0.15}, {"decay": 0.012, "w_xg": 0.55, "w_mkt": 0.18}, {"decay": 0.016, "w_xg": 0.70, "w_mkt": 0.12}):
-        pq, _, cap_q, roiq, hist_q = simuler_df(df, cap_init, marge_pct, dnb, "V6", quant_params=q_try)
-        scq = roiq if pq >= 8 else (roiq - 50.0)
-        if scq > best_q_sc:
-            best_q_sc, best_q = scq, (q_try, pq, cap_q, roiq, hist_q)
+        bar.progress(80, text="⚛️ Évolution V6 Quant (7 gènes)...")
+    seed_q = old_cfg.get("quant_params")
+    q_cfg, _, _ = evolve_quant(df, seed_params=seed_q, n_iter=65)
+    pq, _, cap_q, roiq, hist_q = simuler_df(df, cap_init, marge_pct, dnb, "V6", quant_params=q_cfg)
 
     if best_res:
         bc, ba, bp, broi = best_res
@@ -95,7 +93,6 @@ def entrainer_ligue(db, key, df, cap_init, marge_pct, dnb, bar=None):
         roi5_save = float(old_v5) if kept_old else round(float(roi_v5), 1)
         p5_save = old_cfg.get("darwin_paris", p_v5) if kept_old else int(p_v5)
 
-        q_cfg, pq, cap_q, roiq, hist_q = best_q if best_q else ({"decay": 0.012, "w_xg": 0.55, "w_mkt": 0.18}, 0, cap_init, -999.0, [])
         old_q = old_cfg.get("quant_roi")
         kept_q = bool(old_q is not None and float(old_q) > float(roiq) and old_cfg.get("quant_params"))
         q_save = old_cfg.get("quant_params") if kept_q else q_cfg
@@ -105,4 +102,4 @@ def entrainer_ligue(db, key, df, cap_init, marge_pct, dnb, bar=None):
         db["_v4_meta"][key] = {"C": float(bc), "alpha": round(float(ba), 2), "trained": True, "roi_bt": round(float(broi), 1), "paris_bt": int(bp), "darwin_genes": genes_save, "darwin_roi": roi5_save, "darwin_paris": p5_save, "quant_params": q_save, "quant_roi": roiq_save, "quant_paris": pq_save}
         return {"roi_v4": broi, "p_v4": bp, "roi_v5": roi5_save, "p_v5": p5_save, "cap_v5": cap_v5, "hist_v5": hist_v5, "kept_old": kept_old, "try_v5": roi_v5, "roi_v6": roiq_save, "p_v6": pq_save}
     return None
-        
+            
