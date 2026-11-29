@@ -23,13 +23,14 @@ def _eval(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     if "V7" in algo:
         ax = predict_v7_apex(df, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac)
         if ax:
-            wd, cs = int(round(ax["w_d"] * 100)), int(round(ax["consensus"] * 100))
+            wd = int(round(ax["w_d"] * 100))
+            cs = int(round(ax["consensus"] * 100))
             return ax["p1"]*100.0, ax["pn"]*100.0, ax["p2"]*100.0, ax["lam_h"], ax["lam_a"], f"👑 Apex • Fusion : {wd}% 🦖 / {100-wd}% ⚛️ • Consensus : {cs}%"
     elif "V6" in algo:
         qr = predict_v6_quant(df, eq1, eq2, c1=c1, cn=cn, c2=c2, cloud_params=qc)
         if qr:
             rd = qr.get("rest_days")
-            inf = f"⚛️ Quant • Repos : {eq1} ({rd}j) vs {eq2} ({rd}j)" if rd and all(rd) else ""
+            inf = f"⚛️ Quant • Repos : {eq1} ({rd[0]}j) vs {eq2} ({rd[1]}j)" if rd and all(rd) else ""
             return qr["p1"]*100.0, qr["pn"]*100.0, qr["p2"]*100.0, qr["lam_h"], qr["lam_a"], inf
     if "V4" in algo:
         return (*calc_v4_meta(df, eq1, eq2, C_val=v4c.get("C", 0.5), alpha=v4c.get("alpha", 0.8)), "")
@@ -62,7 +63,8 @@ def render_analyse(*args):
             cap_arg = float(a)
     u = db.get(user, {}) if user else {}
     cap = cap_arg if cap_arg is not None else get_cap(u)
-    is_pro, essai = bool(is_pro_f or u.get("is_pro", False)), int(u.get("essai", 0))
+    is_pro = bool(is_pro_f or u.get("is_pro", False))
+    essai = int(u.get("essai", 0))
 
     st.subheader("⚽ Analyse Prédictive & Value Bets")
     cdf = st.session_state.get("custom_df")
@@ -91,7 +93,8 @@ def render_analyse(*args):
         cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7)])
     _, best_m = max(cb)
     if st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs:
-        st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
+        st.session_state["_ana_last_lig"] = ligue
+        st.session_state["ana_moteur"] = best_m
     algo = st.radio(f"Moteur (🏆 Leader sur cette ligue : {best_m})", moteurs, key="ana_moteur", horizontal=True)
 
     legs = st.session_state.get("combo_legs", [])
@@ -102,7 +105,8 @@ def render_analyse(*args):
                 c_tot *= lg["cote"]
                 p_tot *= lg["prob"]
                 st.write(f"• **{lg['match']}** — `{lg['lbl']}` @ **{lg['cote']:.2f}**")
-            c_tot, p_pct = round(c_tot, 2), round(p_tot * 100.0, 1)
+            c_tot = round(c_tot, 2)
+            p_pct = round(p_tot * 100.0, 1)
             ed_c = round(((c_tot * p_tot) - 1.0) * 100.0, 1)
             m_cb = round(min(cap * 0.015, ((cap * 0.02) * (c_tot / 3.0)) / max(0.2, c_tot - 1.0)), 2)
             st.caption(f"Cote totale : **{c_tot:.2f}** • Proba IA : **{p_pct}%** • Edge : **{ed_c:+.1f}%** • Micro-mise Kelly : **{m_cb:.2f} €**")
@@ -130,7 +134,8 @@ def render_analyse(*args):
     c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=None, placeholder="Ex: 2.10", step=0.05)
     cn_b = kn.number_input("Cote N", 1.01, 50.0, value=None, placeholder="Ex: 3.30", step=0.05)
     c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=None, placeholder="Ex: 3.40", step=0.05)
-    dnb, r_pct = st.toggle("🔄 Remboursé si Nul (DNB)", False), st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
+    dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
+    r_pct = st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
 
     if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
         if c1_b is None or cn_b is None or c2_b is None:
@@ -163,6 +168,4 @@ def render_analyse(*args):
         cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1_b*(cn_b-1)/cn_b), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2_b*(cn_b-1)/cn_b)] if dnb else [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1_b), (f"Match Nul (N)", tot/max(1.0, tn), cn_b), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2_b)]
         found = False
         for lbl, c_th, c_re in cands:
-            edge = ((c_re / c_th) - 1.0) * 100.0
-            if edge >= 8.0 and c_re >= 1.50:
-                
+    
