@@ -1,55 +1,51 @@
 import streamlit as st
-from database import save_db, redeem_vip_code
 
-def render_guide():
-    st.subheader("📘 Guide Complet SmartStake")
-    st.write("**1. Espace Parieur Sécurisé :** Ouvre *👤 Espace Parieur Sécurisé* en haut de la page, choisis ton pseudo et un **code PIN** pour protéger et sauvegarder ta bankroll à vie.")
-    st.write("**2. Scanner 360° & Moteurs IA :** Choisis ton moteur (**⚡ V2 Forme**, **🧬 V3 Dixon-Coles** ou **🤖 V4 Méta-IA**). L'application scanne les 3 issues (`1 / N / 2`) avec un code couleur clair : **🟢 VALUE BET** (pari recommandé), **🟡 VALUE FAIBLE** (surveillance) et **🔴 NO BET** (à éviter).")
-    st.write("**3. Check-list avant match :** Vérifie toujours 1h avant le coup d'envoi l'absence de blessés majeurs ou de rotation d'effectif.")
-    st.write("**4. Backtest & Classement :** Utilise *📊 Backtest* pour comparer V2, V3 et V4 sur les vraies cotes historiques Bet365 et repérer les championnats les plus rentables.")
-    st.divider()
-    st.caption("⚖️ **Mentions Légales & Jeu Responsable :** SmartStake est un outil indépendant d'analyse statistique et de gestion de bankroll. Aucun pari en argent réel n'est pris dans l'application. Réservé aux personnes majeures (**18+**). Jouer comporte des risques : **09 74 75 13 13**.")
+def render_infos():
+    st.subheader("📘 Guide Débutant & Académie SmartStake")
+    st.caption("Tout comprendre en 3 minutes pour analyser, gérer sa bankroll et maîtriser nos IA.")
 
-def render_pro(db, user_data):
-    st.subheader("🏆 SmartStake Pro — 29,90 €/an")
-    st.write("✨ **Passe au niveau supérieur avec une méthode disciplinée (soit moins de 2,50 €/mois) :**")
-    st.write("• **Analyses illimitées** sur les 10 plus grandes compétitions en direct\n• **Scanner 360° + Méta-IA V4** + calcul automatique **DNB**\n• **Calculateur Score Exact** (Loi de Poisson) plafonné à ≤ 2,5 %\n• **Audit comparatif** des 10 championnats + **Sauvegarde Cloud Sécurisée**")
+    with st.expander("1️⃣ Démarrer en 4 étapes simples (Parcours Express)", expanded=True):
+        st.markdown("""
+        1. **Choisis ton championnat et ton match** dans **`⚽ Analyse`** (ex. *🇫🇷 Ligue 1* → *PSG* vs *OM*).
+        2. **Saisis les 3 cotes (`1 / N / 2`)** affichées chez ton bookmaker agréé (Unibet, Betclic, Winamax...).
+        3. **Laisse l'IA Leader agir :** SmartStake sélectionne **automatiquement** l'algorithme le plus performant sur cette ligue (`🦖 V5`, `⚛️ V6` ou `👑 V7`).
+        4. **Suis le verdict :** si un **`💎 VALUE BET`** vert apparaît, tu peux l'enregistrer en un tap avec la mise conseillée. Si aucun avantage n'est détecté, **ne parie pas**.
+        """)
 
-    if st.session_state.get("is_pro") or user_data.get("is_pro"):
-        st.success("✅ Ton statut **SmartStake Pro ✨** est déjà actif sur ce profil !")
-        return
+    with st.expander("2️⃣ Qu'est-ce qu'un Value Bet et la Juste Cote ?"):
+        st.markdown("""
+        * **La Juste Cote (Cote IA) :** c'est la cote minimale à partir de laquelle un pari devient mathématiquement rentable selon nos modèles (`1 / Probabilité estimée`).
+        * **Le Value Bet (`💎`) :** il y a *Value* lorsque la **cote du bookmaker est supérieure à la Juste Cote** (avec une marge de sécurité de `5 %` à `10 %`).
+        * **Exemple concret :** si SmartStake estime une victoire à `50 %` (Juste Cote = **`2.00`**) et que le bookmaker la propose à **`2.30`**, tu disposes d'un avantage mathématique positif sur le long terme — même si un pari isolé peut toujours perdre.
+        * **Option `🔄 Remboursé si Nul (DNB)` :** sécurise ta mise en cas de match nul (gain si ton équipe gagne, remboursement si nul).
+        """)
 
-    is_android = (st.query_params.get("platform", "web").lower() == "android")
-    uid = st.session_state.get("user_id", "Invite")
+    with st.expander("3️⃣ La famille des 6 moteurs IA (de V2 à 👑 V7 Apex)"):
+        st.markdown("""
 
-    if is_android:
-        if uid == "Invite":
-            st.warning("🔐 **Connecte-toi d'abord ci-dessus (Pseudo + Code PIN)** afin que ton abonnement Google Play soit lié à ton compte à vie.")
-        else:
-            st.link_button("▶️ S'abonner via Google Play (29,90 €/an)", f"playbilling://subscribe/smartstake_pro_yearly?user={uid}", type="primary", use_container_width=True)
-            st.caption("🔒 *Paiement sécurisé géré par Google Play. Résiliable à tout moment depuis tes abonnements Google Play.*")
-    else:
-        pay_link = st.secrets.get("PAY_LINK", "")
-        if pay_link:
-            st.link_button("💳 Régler 29,90 €/an & Débloquer PRO instantanément", pay_link, type="primary", use_container_width=True)
-            st.caption("⚡ *Après validation du paiement, tu es redirigé automatiquement et ton compte passe en PRO dans la seconde.*")
-        else:
-            pp_url = "".join(["ht", "tps:", "//", "www.", "pay", "pal.", "com/", "paypalme/", "TonyBillaut/", "29.90"])
-            st.link_button("💳 Régler 29,90 €/an via PayPal (`@TonyBillaut`)", pp_url, type="primary", use_container_width=True)
-            st.info("💡 **Astuce mobile :** Indique bien ton **pseudo SmartStake** en note du paiement PayPal pour recevoir ton **code personnel à usage unique**.")
+        | Moteur | Approche mathématique | Spécialité |
+        | :--- | :--- | :--- |
+        | **⚡ V2 & 🧬 V3** | Poisson & Dixon-Coles | Modèles statistiques de référence (atténuation des faibles scores `0-0`, `1-1`). |
+        | **🤖 V4 Méta** | Régression Logistique + Elo | Équilibre forme récente, force globale des clubs et probabilité de match nul. |
+        | **🦖 V5 Darwin** | **IA Génétique Évolutive** | Fait évoluer des générations d'ADN par championnat chaque lundi matin dans le cloud. |
+        | **⚛️ V6 Quant** | **Quantitatif & Fatigue** | Intègre les **xG pondérés**, la **dominance corners**, les **jours de repos** et la matrice des **64 scores**. |
+        | **👑 V7 Apex** | **Hybride Darwin × Quant** | Fusionne `🦖 V5` et `⚛️ V6` avec un **indice de consensus parental** (`> 65 %` = accord fort). |
+        """)
 
-    code_saisi = st.text_input("🔑 Déjà un code d'activation ? Entre ton code personnel :")
+    with st.expander("4️⃣ Lire l'Arène IA (`📊 Backtest` & `🏆 Top 10`)"):
+        st.markdown("""
+        * **Le ROI (%) :** un ROI de **`+15 %`** signifie que pour `100 €` misés au total sur la saison simulée, l'IA a généré **`+15 €` de bénéfice net**.
+        * **Règle d'or :** évite toujours un moteur dans le rouge (`-`) sur une ligue donnée — privilégie le **Leader** de la ligne.
+        * **Modes disponibles :**
+          * **`⚔️ Duel IA` :** compare les 6 courbes de bankroll sur l'historique de la saison (en tâche de fond).
+          * **`🧠 Entraîner` :** calibre les gènes des IA sur une ligue personnalisée (`📂 CSV`).
+          * **`🏆 Top 10` :** classement officiel mis à jour chaque lundi matin.
+        """)
 
-    if st.button("✅ Débloquer mon accès Pro", use_container_width=True):
-        if uid == "Invite":
-            st.warning("⚠️ Ouvre d'abord **👤 Espace Parieur Sécurisé** en haut de la page pour enregistrer ton propre pseudo et ton code PIN avant d'activer ton code.")
-        elif redeem_vip_code(code_saisi, uid):
-            st.session_state.is_pro = True
-            user_data["is_pro"] = True
-            db[uid] = user_data
-            save_db(db)
-            st.success("🎉 Accès SmartStake Pro activé sur ton profil ! (Code validé et verrouillé)")
-            st.rerun()
-        else:
-            st.error("❌ Code invalide ou déjà utilisé.")
-            
+    with st.expander("5️⃣ Gestion de Bankroll & Règles d'Or (Critère de Kelly)"):
+        st.markdown("""
+        * **Critère de Kelly fractionné :** SmartStake calcule automatiquement une micro-mise proportionnelle à ton capital et à ton avantage (`0,5 %` à `3 %` de la bankroll) pour résister aux séries perdantes normales.
+        * **Transparence :** les performances affichées dans l'Arène IA proviennent de simulations historiques (*backtests*) et ne garantissent jamais les gains futurs.
+        * **Discipline :** ne cherche jamais à te refaire après une perte, et ne mise que de l'argent que tu peux te permettre de perdre.
+        """)
+        
