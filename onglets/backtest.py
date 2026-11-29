@@ -35,7 +35,7 @@ def render_backtest():
             cfg = get_v4_params(db, c)
             r4, r5, r6, r7 = round(float(cfg.get("roi_bt", 0)), 1), cfg.get("darwin_roi"), cfg.get("quant_roi"), cfg.get("apex_roi")
             cands_l = [(r4, "🤖 V4")] + ([(float(r5), "🦖 V5")] if r5 is not None else []) + ([(float(r6), "⚛️ V6")] if r6 is not None else []) + ([(float(r7), "👑 V7")] if r7 is not None else [])
-            rows.append({"Ligue": n, "🤖 V4": r4, "🦖 V5": r5, "⚛️ V6": r6, "👑 V7": r7, "Leader": max(cands_l)[1]})
+            rows.append({"Ligue": n, "🤖 V4": r4, "🦖 V5": r5, "⚛️ V6": r6, "👑 V7": r7, "Leader": operator.itemgetter(1)(max(cands_l))})
         df_top = pd.DataFrame(rows).sort_values("👑 V7", ascending=False)
         podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k in ("🤖 V4", "🦖 V5", "⚛️ V6", "👑 V7")], reverse=True)[:3]
         st.caption("🏆 Podium Moyenne Globale (10 championnats)")
@@ -138,4 +138,5 @@ def render_backtest():
             for col, k in zip(st.columns(3), grp):
                 t, cf, rf, np_ = res[k]
                 col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
+                if courbes: st.line_chart(pd.DataFrame(courbes))
     
