@@ -42,7 +42,9 @@ def render_analyse(*args):
     ligue = _pick("🏟️ Compétition", (["📂 Ligue Perso (CSV)"] if has_c else []) + list(CHAMPIONNATS.keys()), "a_lig")
 
     if ligue.startswith("📂"):
-        df, v4_cfg, d_genes, q_cfg, code_fd = cdf.copy(), {"C": 0.5, "alpha": 0.8}, None, None, ""
+        df, v4_cfg, d_genes, q_cfg, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), None, None, ""
+        d_genes = v4_cfg.get("darwin_genes")
+        q_cfg = v4_cfg.get("quant_params")
     else:
         fd = CHAMPIONNATS.get(ligue)
         code_fd = next(iter(fd)) if isinstance(fd, (tuple, list)) else str(fd)
@@ -65,7 +67,22 @@ def render_analyse(*args):
         return
 
     lbl_v6 = "⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)"
-    algo = st.radio("Moteur", [lbl_v6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"], index=0 if is_pro else 1, horizontal=True)
+    moteurs = [lbl_v6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
+
+    # Sélection automatique du leader de la ligue choisie
+    r4 = float(v4_cfg.get("roi_bt")) if v4_cfg.get("roi_bt") is not None else -999.0
+    r5 = float(v4_cfg.get("darwin_roi")) if v4_cfg.get("darwin_roi") is not None else -998.0
+    r6 = float(v4_cfg.get("quant_roi")) if (is_pro and v4_cfg.get("quant_roi") is not None) else -999.0
+    cands_best = [(r5, "🦖 V5 Darwin"), (r4, "🤖 V4 Méta-IA")]
+    if is_pro:
+        cands_best.append((r6, lbl_v6))
+    best_moteur = sorted(cands_best, reverse=True)[0][1]
+
+    if st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs:
+        st.session_state["_ana_last_lig"] = ligue
+        st.session_state["ana_moteur"] = best_moteur
+
+    algo = st.radio(f"Moteur (🏆 Leader sur cette ligue : {best_moteur})", moteurs, key="ana_moteur", horizontal=True)
     k1, kn, k2 = st.columns(3)
     c1_b = k1.number_input("Cote 1", 1.01, 50.0, 2.10, step=0.05)
     cn_b = kn.number_input("Cote N", 1.01, 50.0, 3.30, step=0.05)
@@ -143,4 +160,4 @@ def render_analyse(*args):
         if res.get("sc"):
             res["sc"] = False
             components.html("<script>const e=window.parent.document.getElementById('res-a');if(e)e.scrollIntoView({behavior:'smooth'});</script>", height=0)
-    
+        
