@@ -98,12 +98,12 @@ def render_backtest():
         if is_all:
             tot_p, tot_g, cap_l, hists = {k: 0 for k in keys_m}, {k: 0.0 for k in keys_m}, cap_init / len(LIGUES_EU), {k: [] for k in keys_m}
             for idx, nom_l in enumerate(LIGUES_EU):
-                bar.progress(int((idx / len(LIGUES_EU)) * 90), text=f"⏳ {nom_l}...")
+                bar.progress(int((idx / len(LIGUES_EU)) * 90), text=f"⏳ {nom_l} ({idx + 1}/{len(LIGUES_EU)})...")
                 codes_l = CHAMPIONNATS.get(nom_l)
                 cfg_l, df_l = get_v4_params(db, codes_l), fetch_odds_df(codes_l)
                 if len(df_l) >= 65:
                     for m_n, cv, av, gv, qv, axv in [("V2", 0.5, 0.8, None, None, None), ("V3", 0.5, 0.8, None, None, None), ("V4", cfg_l.get("C", 0.5), cfg_l.get("alpha", 0.8), None, None, None), ("V5", 0.5, 0.8, cfg_l.get("darwin_genes"), None, None), ("V6", 0.5, 0.8, None, cfg_l.get("quant_params"), None), ("V7", 0.5, 0.8, cfg_l.get("darwin_genes"), cfg_l.get("quant_params"), cfg_l.get("apex_params"))]:
-                        pm, _, cf, _, hm = simuler_df(df_l, cap_l, marge_pct, dnb, m_n, cv, av, gv, step_v4=35, quant_params=qv, apex_params=axv)
+                        pm, _, cf, _, hm = simuler_df(df_l, cap_l, marge_pct, dnb, m_n, cv, av, gv, step_v4=45, quant_params=qv, apex_params=axv)
                         tot_p[m_n], tot_g[m_n] = tot_p[m_n] + pm, tot_g[m_n] + (cf - cap_l)
                         hists[m_n].append(hm)
             res = {k: (lbls[k], round(cap_init + tot_g[k], 2), round((tot_g[k]/cap_init)*100, 1), tot_p[k]) for k in keys_m}
@@ -124,11 +124,18 @@ def render_backtest():
             res = {k: (lbls[k], get_cap(sims[k]), get_roi(sims[k]), get_p(sims[k])) for k in keys_m}
             courbes = {lbls[k]: get_hist(sims[k])[-m:] for k in keys_m}
         bar.progress(100, text="✅ Terminé !")
+        st.session_state["last_duel"] = {"ligue": ligue, "res": res, "courbes": courbes, "sc": True}
+
+    ld = st.session_state.get("last_duel")
+    if isinstance(ld, dict) and ld.get("ligue") == ligue:
+        res, courbes = ld["res"], ld["courbes"]
         st.markdown('<div id="res-bt"></div>', unsafe_allow_html=True)
         for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
             for col, k in zip(st.columns(3), grp):
                 t, cf, rf, np_ = res[k]
                 col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
         if courbes: st.line_chart(pd.DataFrame(courbes))
-        scroll_to("res-bt")
-            
+        if ld.get("sc"):
+            ld["sc"] = False
+            scroll_to("res-bt")
+    
