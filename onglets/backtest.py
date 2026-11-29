@@ -40,7 +40,13 @@ def render_backtest():
             st.session_state["bt_mode"] = m_lbl; st.rerun()
 
     if mode == "🏆 Top 10":
-        rows = [{"Ligue": n, "🤖 V4": round(float(get_v4_params(db, c).get("roi_bt", 0)), 1), "🦖 V5": get_v4_params(db, c).get("darwin_roi"), "⚛️ V6": get_v4_params(db, c).get("quant_roi"), "👑 V7": get_v4_params(db, c).get("apex_roi")} for n, c in CHAMPIONNATS.items()]
+        rows = []
+        for n, c in CHAMPIONNATS.items():
+            p = get_v4_params(db, c)
+            v4, v5, v6, v7 = round(float(p.get("roi_bt", 0)), 1), p.get("darwin_roi"), p.get("quant_roi"), p.get("apex_roi")
+            sc = [(v4, "🤖 V4")] + [(float(x), lb) for x, lb in ((v5, "🦖 V5"), (v6, "⚛️ V6"), (v7, "👑 V7")) if x is not None]
+            _, lead = max(sc)
+            rows.append({"Ligue": n, "Leader": lead, "🤖 V4": v4, "🦖 V5": v5, "⚛️ V6": v6, "👑 V7": v7})
         df_top = pd.DataFrame(rows).sort_values("👑 V7", ascending=False)
         podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k in ("🤖 V4", "🦖 V5", "⚛️ V6", "👑 V7")], reverse=True)[:3]
         for col, med, (val, nom) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium): col.metric(f"{med} {nom}", f"{val:+.1f}%")
@@ -111,4 +117,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-                
+            
