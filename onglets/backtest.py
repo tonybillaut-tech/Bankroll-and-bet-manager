@@ -22,16 +22,23 @@ def _fmt_eta(sec: float) -> str:
 
 def _pick(t, opts, k):
     if k not in st.session_state or st.session_state[k] not in opts: st.session_state[k] = next(iter(opts))
-    st.caption(t)
-    with st.popover(f"{st.session_state[k]} ▾", use_container_width=True):
-        c = st.radio(t, opts, index=opts.index(st.session_state[k]), key=f"r_{k}", label_visibility="collapsed")
-        if c != st.session_state[k]: st.session_state[k] = c; st.rerun()
+    with st.expander(f"{t} : {st.session_state[k]}", expanded=False):
+        for i, op in enumerate(opts):
+            if st.button(op, key=f"b_{k}_{i}", type="primary" if st.session_state[k] == op else "secondary", use_container_width=True):
+                st.session_state[k] = op; st.rerun()
     return st.session_state[k]
 
 def render_backtest():
     st.subheader("📊 Backtest & Arène IA")
     db, tasks = load_db(), _bg()
-    mode = st.radio("Mode", ["⚔️ Duel IA", "🧠 Entraîner", "🏆 Top 10"], horizontal=True, label_visibility="collapsed")
+    bt_modes = ["⚔️ Duel IA", "🧠 Entraîner", "🏆 Top 10"]
+    if st.session_state.get("bt_mode") not in bt_modes: st.session_state["bt_mode"] = "⚔️ Duel IA"
+    mode = st.session_state["bt_mode"]
+    mcols = st.columns(3)
+    for mi, m_lbl in enumerate(bt_modes):
+        if mcols[mi].button(m_lbl, key=f"btm_{mi}", type="primary" if mode == m_lbl else "secondary", use_container_width=True):
+            st.session_state["bt_mode"] = m_lbl; st.rerun()
+
     if mode == "🏆 Top 10":
         rows = [{"Ligue": n, "🤖 V4": round(float(get_v4_params(db, c).get("roi_bt", 0)), 1), "🦖 V5": get_v4_params(db, c).get("darwin_roi"), "⚛️ V6": get_v4_params(db, c).get("quant_roi"), "👑 V7": get_v4_params(db, c).get("apex_roi")} for n, c in CHAMPIONNATS.items()]
         df_top = pd.DataFrame(rows).sort_values("👑 V7", ascending=False)
@@ -104,4 +111,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-        
+                
