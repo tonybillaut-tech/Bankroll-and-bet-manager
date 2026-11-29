@@ -43,7 +43,13 @@ def render_backtest():
             r6 = cfg.get("quant_roi")
             best_val = max([(-999, "🤖 V4"), (r4, "🤖 V4"), (r5 if r5 is not None else -999, "🦖 V5"), (r6 if r6 is not None else -999, "⚛️ V6")])
             rows.append({"Ligue": n, "🤖 V4 (%)": r4, "🦖 V5 (%)": r5, "⚛️ V6 (%)": r6, "Leader": best_val[1]})
-        st.dataframe(pd.DataFrame(rows).sort_values("⚛️ V6 (%)", ascending=False), use_container_width=True, hide_index=True)
+        df_top = pd.DataFrame(rows).sort_values("⚛️ V6 (%)", ascending=False)
+        m4 = round(float(df_top["🤖 V4 (%)"].dropna().mean()), 1)
+        m5 = round(float(df_top["🦖 V5 (%)"].dropna().mean()), 1)
+        m6 = round(float(df_top["⚛️ V6 (%)"].dropna().mean()), 1)
+        best_m = max([(m4, "🤖 V4"), (m5, "🦖 V5"), (m6, "⚛️ V6")])
+        row_moy = pd.DataFrame([{"Ligue": "📊 Moyenne", "🤖 V4 (%)": m4, "🦖 V5 (%)": m5, "⚛️ V6 (%)": m6, "Leader": best_m[1]}])
+        st.dataframe(pd.concat([df_top, row_moy], ignore_index=True), use_container_width=True, hide_index=True)
         return
 
     custom_df = st.session_state.get("custom_df")
@@ -141,4 +147,4 @@ def render_backtest():
         if courbes:
             st.line_chart(pd.DataFrame(courbes))
         scroll_to("res-bt")
-                                        
+        
