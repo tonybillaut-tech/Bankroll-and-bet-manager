@@ -121,9 +121,8 @@ def render_analyse(*args):
                 st.toast("✅ Ticket Combiné enregistré !")
                 st.rerun()
 
-    c1, c2 = st.columns(2)
-    with c1: eq1 = _pick("🏠 Domicile", eqs, "a_eq1", 0)
-    with c2: eq2 = _pick("✈️ Extérieur", eqs, "a_eq2", 1)
+    eq1 = _pick("🏠 Domicile", eqs, "a_eq1", 0)
+    eq2 = _pick("✈️ Extérieur", eqs, "a_eq2", 1)
     if eq1 == eq2:
         st.warning("Choisis deux équipes différentes.")
         return
@@ -165,4 +164,5 @@ def render_analyse(*args):
         found = False
         for lbl, c_th, c_re in cands:
             edge = ((c_re / c_th) - 1.0) * 100.0
-        
+            if edge >= 8.0 and c_re >= 1.50:
+                
