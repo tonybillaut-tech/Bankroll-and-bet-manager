@@ -4,6 +4,10 @@ from datetime import datetime, timezone
 from moteur import CHAMPIONNATS, fetch_matches, get_v4_params, calc_v5_darwin
 from quant import predict_v6_quant
 from apex import predict_v7_apex
+try:
+    from onglets.bt_core import fetch_odds_df
+except ImportError:
+    fetch_odds_df = None
 
 _ODDS_SPORTS = {
     "FL1": "soccer_france_ligue_one", "PL": "soccer_epl", "ELC": "soccer_efl_champ",
@@ -25,7 +29,7 @@ def _match_team(api_name: str, eqs: list) -> str:
     return ""
 
 @st.cache_data(ttl=120, show_spinner=False)
-def _fetch_odds_v10(fd_code: str, sport: str, api_key: str, fd_token: str, bk_key: str, eqs_tuple: tuple):
+def _fetch_odds_v11(fd_code: str, sport: str, api_key: str, fd_token: str, bk_key: str, eqs_tuple: tuple):
     s = chr(47)
     now_s = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     eqs, out = list(eqs_tuple), []
@@ -79,15 +83,15 @@ def fetch_upcoming_odds(fd_code: str, eqs_tuple: tuple, bookmaker_label: str = "
     sport = _ODDS_SPORTS.get(fd_code)
     api_key = st.secrets.get("ODDS_API_KEY", os.getenv("ODDS_API_KEY", "")).strip()
     fd_token = st.secrets.get("FD_TOKEN", st.secrets.get("FOOTBALL_DATA_KEY", os.getenv("FD_TOKEN", ""))).strip()
-    return _fetch_odds_v10(fd_code, sport or "", api_key, fd_token, BOOKMAKERS.get(bookmaker_label, ""), eqs_tuple)
+    return _fetch_odds_v11(fd_code, sport or "", api_key, fd_token, BOOKMAKERS.get(bookmaker_label, ""), eqs_tuple)
 
 def scan_europe(db: dict, cap: float, is_pro: bool, bookmaker_label: str):
     hits = []
     for lig in _EU_8:
         fd = CHAMPIONNATS.get(lig)
         code_fd = next(iter(fd))
-        df, _ = fetch_matches(fd)
-        if df.empty: continue
+        df = fetch_odds_df(fd) if fetch_odds_df else fetch_matches(fd)[0]
+        if df is None or df.empty: continue
         cfg = get_v4_params(db, fd)
         dg, qc, ac = cfg.get("darwin_genes"), cfg.get("quant_params"), cfg.get("apex_params")
         cands_m = [(float(cfg.get("darwin_roi") or -998), "🦖 V5")]
@@ -96,7 +100,7 @@ def scan_europe(db: dict, cap: float, is_pro: bool, bookmaker_label: str):
         eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
         evs, _ = fetch_upcoming_odds(code_fd, tuple(eqs), bookmaker_label)
         flag = next(iter(lig.split()))
-        for ev in evs[:6]:
+        for ev in evs[:5]:
             if "V7" in mot and (ax := predict_v7_apex(df, ev["eq1"], ev["eq2"], dg, qc, ac)): t1, tn, t2 = ax["p1"]*100, ax["pn"]*100, ax["p2"]*100
             elif "V6" in mot and (qr := predict_v6_quant(df, ev["eq1"], ev["eq2"], ev["c1"], ev["cn"], ev["c2"], qc)): t1, tn, t2 = qr["p1"]*100, qr["pn"]*100, qr["p2"]*100
             else: t1, tn, t2, _, _ = calc_v5_darwin(df, ev["eq1"], ev["eq2"], cloud_genome=dg)
@@ -106,4 +110,4 @@ def scan_europe(db: dict, cap: float, is_pro: bool, bookmaker_label: str):
                 if eds >= 8.0 and crs >= 1.50:
                     hits.append({"lig": lig, "flag": flag, "code": code_fd, "mot": mot, "eq1": ev["eq1"], "eq2": ev["eq2"], "date": ev["date"], "lbl": ls, "cr": crs, "ct": round(cts, 2), "ed": round(eds, 1), "mise": round(min(cap, ((cap*0.05)*(crs/2.0))/max(0.1, crs-1.0)), 2), "bk": bkn, "c1": ev["c1"], "cn": ev["cn"], "c2": ev["c2"], "live": ev["live_odds"]})
     return sorted(hits, key=lambda x: x["ed"], reverse=True)[:5]
-                    
+                                    
