@@ -1,6 +1,5 @@
 import os, requests
 import streamlit as st
-from datetime import datetime, timezone
 
 _ODDS_SPORTS = {
     "FL1": "soccer_france_ligue_one",
@@ -33,7 +32,8 @@ def fetch_upcoming_odds(fd_code: str, eqs_tuple: tuple):
     eqs = list(eqs_tuple)
     if sport and api_key:
         try:
-            r = requests.get(f"https://the-odds-api.com{sport}/odds/", params={"apiKey": api_key, "regions": "eu", "markets": "h2h", "oddsFormat": "decimal"}, timeout=10)
+            url = "/".join(["https://the-odds-api.com", "v4", "sports", sport, "odds", ""])
+            r = requests.get(url, params={"apiKey": api_key, "regions": "eu", "markets": "h2h", "oddsFormat": "decimal"}, timeout=10)
             if r.status_code == 200:
                 out = []
                 for ev in r.json()[:12]:
@@ -49,20 +49,8 @@ def fetch_upcoming_odds(fd_code: str, eqs_tuple: tuple):
                         dt_s = ev.get("commence_time", "")[:16].replace("T", " ")
                         out.append({"eq1": h_m, "eq2": a_m, "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2), "date": dt_s, "live_odds": True})
                 return out, ""
+            return [], f"API Odds ({r.status_code}) : {r.text[:120]}"
         except Exception as e:
             return [], str(e)
-    fd_key = st.secrets.get("FOOTBALL_DATA_KEY", os.getenv("FOOTBALL_DATA_KEY", "")).strip()
-    if fd_code and fd_key:
-        try:
-            r = requests.get(f"https://football-data.org{fd_code}/matches?status=SCHEDULED", headers={"X-Auth-Token": fd_key}, timeout=10)
-            if r.status_code == 200:
-                out = []
-                for m in r.json().get("matches", [])[:10]:
-                    h_m, a_m = _match_team(m["homeTeam"].get("shortName") or m["homeTeam"]["name"], eqs), _match_team(m["awayTeam"].get("shortName") or m["awayTeam"]["name"], eqs)
-                    if h_m and a_m and h_m != a_m:
-                        out.append({"eq1": h_m, "eq2": a_m, "c1": 2.10, "cn": 3.30, "c2": 3.40, "date": m.get("utcDate", "")[:16].replace("T", " "), "live_odds": False})
-                return out, ""
-        except Exception as e:
-            return [], str(e)
-    return [], "Ajoute ODDS_API_KEY dans les Secrets Streamlit pour activer les cotes en direct."
-                  
+    return [], "Ajoute ODDS_API_KEY dans les Secrets Streamlit."
+    
