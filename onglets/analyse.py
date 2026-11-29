@@ -67,8 +67,15 @@ def render_analyse(*args):
     algo = st.radio(f"Moteur (🏆 Leader sur cette ligue : {best_m})", moteurs, key="ana_moteur", horizontal=True)
 
     if code_fd:
-        with st.expander("📡 Scanner Auto des Value Bets (Prochains matchs)", expanded=False):
-            bk_c = st.radio("🏦 Bookmaker", list(BOOKMAKERS.keys()), key="a_bk", horizontal=True)
+        bk_keys = list(BOOKMAKERS.keys())
+        if st.session_state.get("a_bk") not in bk_keys: st.session_state["a_bk"] = next(iter(bk_keys))
+        bk_c = st.session_state["a_bk"]
+        with st.expander(f"📡 Scanner Auto • 🏦 {bk_c}", expanded=True):
+            bcols = st.columns(len(bk_keys))
+            for bi, bname in enumerate(bk_keys):
+                short_b = "Tous" if bname.startswith("Tous") else ("Parions" if bname.startswith("Parions") else bname)
+                if bcols[bi].button(short_b, key=f"bk_btn_{bi}", type="primary" if bk_c == bname else "secondary", use_container_width=True):
+                    st.session_state["a_bk"] = bname; st.rerun()
             if st.button(f"🔍 Scanner la journée ({algo})", key="btn_scan", use_container_width=True):
                 if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux abonnés **VIP Pro** !")
                 else:
@@ -114,9 +121,4 @@ def render_analyse(*args):
     c2_b = k2.number_input("Cote 2", 1.01, 50.0, st.session_state.get("in_c2", 3.40), step=0.05, key="in_c2")
     dnb, r_pct = st.toggle("🔄 Remboursé si Nul (DNB)", False), st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
 
-    if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
-        if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux abonnés **VIP Pro** !"); return
-        if not is_pro and essai >= 10: st.error("🔒 **Tes 10 analyses gratuites sont épuisées.** Passe en **VIP Pro** !"); return
-        if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
-        t1, tn, t2, l1, l2, q_info = _eval(algo, df, eq1, eq2, c1_b, cn_b, c2_b, dg, qc, ac, v4c)
-    
+                            
