@@ -6,6 +6,7 @@ from datetime import datetime
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin, get_v4_params
 from quant import predict_v6_quant
+from apex import predict_v7_apex
 
 def _pick(titre, opts, key, idx=0):
     if key not in st.session_state or st.session_state[key] not in opts:
@@ -42,21 +43,26 @@ def render_analyse(*args):
     ligue = _pick("🏟️ Compétition", (["📂 Ligue Perso (CSV)"] if has_c else []) + list(CHAMPIONNATS.keys()), "a_lig")
 
     if ligue.startswith("📂"):
-        df, v4_cfg, d_genes, q_cfg, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), None, None, ""
-        d_genes = v4_cfg.get("darwin_genes")
-        q_cfg = v4_cfg.get("quant_params")
+        df, v4_cfg, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), ""
     else:
         fd = CHAMPIONNATS.get(ligue)
         code_fd = next(iter(fd)) if isinstance(fd, (tuple, list)) else str(fd)
         v4_cfg = get_v4_params(db, fd)
-        d_genes = v4_cfg.get("darwin_genes")
-        q_cfg = v4_cfg.get("quant_params")
         with st.spinner("Chargement des matchs..."):
             df, err = fetch_matches(fd)
         if df.empty:
             st.error(f"⚠️ Flux indisponible ({err}).")
             return
-        st.caption(f"✅ **{len(df)} matchs**{' • 🦖 Darwin actif' if d_genes else ''}{' • ⚛️ Quant actif' if q_cfg else ''}")
+        st.caption(
+            f"✅ **{len(df)} matchs**"
+            f"{' • 🦖 Darwin' if v4_cfg.get('darwin_genes') else ''}"
+            f"{' • ⚛️ Quant' if v4_cfg.get('quant_params') else ''}"
+            f"{' • 👑 Apex' if v4_cfg.get('apex_params') else ''}"
+        )
+
+    d_genes = v4_cfg.get("darwin_genes")
+    q_cfg = v4_cfg.get("quant_params")
+    ax_cfg = v4_cfg.get("apex_params")
 
     eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
     c1, c2 = st.columns(2)
@@ -66,17 +72,18 @@ def render_analyse(*args):
         st.warning("Choisis deux équipes différentes.")
         return
 
+    lbl_v7 = "👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"
     lbl_v6 = "⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)"
-    moteurs = [lbl_v6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
+    moteurs = [lbl_v7, lbl_v6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
 
-    # Sélection automatique du leader de la ligue choisie
     r4 = float(v4_cfg.get("roi_bt")) if v4_cfg.get("roi_bt") is not None else -999.0
     r5 = float(v4_cfg.get("darwin_roi")) if v4_cfg.get("darwin_roi") is not None else -998.0
     r6 = float(v4_cfg.get("quant_roi")) if (is_pro and v4_cfg.get("quant_roi") is not None) else -999.0
+    r7 = float(v4_cfg.get("apex_roi")) if (is_pro and v4_cfg.get("apex_roi") is not None) else -999.0
     cands_best = [(r5, "🦖 V5 Darwin"), (r4, "🤖 V4 Méta-IA")]
     if is_pro:
-        cands_best.append((r6, lbl_v6))
-    best_moteur = sorted(cands_best, reverse=True)[0][1]
+        cands_best.extend([(r6, lbl_v6), (r7, lbl_v7)])
+    best_moteur = sorted(cands_best, reverse=True)
 
     if st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs:
         st.session_state["_ana_last_lig"] = ligue
@@ -91,8 +98,8 @@ def render_analyse(*args):
     r_pct = st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
 
     if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
-        if "V6" in algo and not is_pro:
-            st.warning("🔒 **⚛️ V6 Quant** est réservé aux abonnés **VIP Pro**. Active ton accès dans l'onglet **💎 VIP** !")
+        if ("V6" in algo or "V7" in algo) and not is_pro:
+            st.warning("🔒 **👑 V7 Apex** et **⚛️ V6 Quant** sont réservés aux abonnés **VIP Pro**. Active ton accès dans **💎 VIP** !")
             return
         if not is_pro and essai >= 10:
             st.error("🔒 **Tes 10 analyses gratuites sont épuisées.** Passe en **VIP Pro** !")
@@ -103,7 +110,17 @@ def render_analyse(*args):
             save_db(db)
 
         q_info = ""
-        if "V6" in algo:
+        if "V7" in algo:
+            ax_res = predict_v7_apex(df, eq1, eq2, darwin_genes=d_genes, quant_params=q_cfg, apex_params=ax_cfg)
+            if ax_res:
+                t1, tn, t2 = ax_res["p1"] * 100.0, ax_res["pn"] * 100.0, ax_res["p2"] * 100.0
+                l1, l2 = ax_res["lam_h"], ax_res["lam_a"]
+                wd = int(round(ax_res["w_d"] * 100))
+                cons = int(round(ax_res["consensus"] * 100))
+                q_info = f"👑 Apex • Fusion : {wd}% 🦖 Darwin / {100 - wd}% ⚛️ Quant • Consensus : {cons}%"
+            else:
+                t1, tn, t2, l1, l2 = calc_v5_darwin(df, eq1, eq2, cloud_genome=d_genes)
+        elif "V6" in algo:
             q_res = predict_v6_quant(df, eq1, eq2, c1=c1_b, cn=cn_b, c2=c2_b, cloud_params=q_cfg)
             if q_res:
                 t1, tn, t2 = q_res["p1"] * 100.0, q_res["pn"] * 100.0, q_res["p2"] * 100.0
@@ -159,5 +176,4 @@ def render_analyse(*args):
                 st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise max : {round(min(cap*0.025, cap*r_pct/250.0), 2):.2f} €)*")
         if res.get("sc"):
             res["sc"] = False
-            components.html("<script>const e=window.parent.document.getElementById('res-a');if(e)e.scrollIntoView({behavior:'smooth'});</script>", height=0)
         
