@@ -13,10 +13,10 @@ def _pick(titre, opts, key, idx=0):
         st.session_state[key] = opts[min(idx, len(opts) - 1)]
     st.caption(titre)
     with st.popover(f"{st.session_state[key]} ▾", use_container_width=True):
-        c = st.radio(titre, opts, index=opts.index(st.session_state[key]), key=f"r_{key}", label_visibility="collapsed")
-        if c != st.session_state[key]:
-            st.session_state[key] = c
-            st.rerun()
+        for i, op in enumerate(opts):
+            if st.button(op, key=f"b_{key}_{i}", type="primary" if st.session_state[key] == op else "secondary", use_container_width=True):
+                st.session_state[key] = op
+                st.rerun()
     return st.session_state[key]
 
 def _eval(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
