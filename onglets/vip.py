@@ -26,19 +26,21 @@ def render_vip(db, user, is_pro, is_android=False):
             st.balloons()
 
     if is_pro:
-        st.success(f"👑 **Statut VIP PRO actif** pour **{user}** — Accès illimité aux 5 moteurs dont l'exclusif **⚛️ V6 Quant**.")
+        st.success(f"👑 **Statut VIP PRO actif** pour **{user}** — Accès illimité aux 6 moteurs dont **👑 V7 Apex** et **⚛️ V6 Quant**.")
     else:
         essais = int(u_data.get("essai") or 0)
         restants = max(0, 10 - essais)
-        st.warning(f"🆓 **Mode Découverte** : il te reste **{restants} analyse(s) gratuite(s)** sur 10 (moteurs V2 à V5 Darwin).")
+        st.warning(f"🆓 **Mode Découverte** : il te reste **{restants} analyse(s) gratuite(s)** sur 10 (moteurs V2 à 🦖 V5 Darwin).")
 
     st.markdown("""
-    ### Ce que débloque l'abonnement VIP Pro :
-    * **⚛️ Moteur Exclusif V6 Quant (VIP uniquement) :** modèle quantitatif hybride intégrant les **xG pondérés**, le **facteur fatigue / jours de repos** et la **calibration marché**
-    * **Analyses prédictives illimitées** sur les 10 championnats + ligues personnalisées CSV
-    * **Accès complet à 🦖 V5 Darwin** (l'IA génétique auto-évolutive entraînée chaque lundi matin)
+    ### Ce que débloque l'abonnement VIP Pro (29,90 €/an) :
+    * **👑 Moteur Exclusif V7 Apex (VIP uniquement) :** méta-modèle hybride auto-évolutif fusionnant **🦖 V5 Darwin** et **⚛️ V6 Quant** avec indice de consensus parental
+    * **⚛️ Moteur Exclusif V6 Quant (VIP uniquement) :** modèle quantitatif évolutif à 7 gènes intégrant les **xG pondérés**, la **dominance corners**, le **facteur fatigue / repos** et la **matrice des 64 scores**
+    * **Sélection automatique du moteur Leader :** SmartStake active automatiquement l'IA la plus performante selon le championnat analysé
+    * **Analyses prédictives illimitées** sur les 10 championnats + ligues personnalisées CSV + accès complet à **🦖 V5 Darwin**
     * **Détection automatique des Value Bets** et calcul de mise optimale (critère de Kelly fractionné)
     """)
+    st.caption("⚠️ *Les performances affichées dans l'Arène IA proviennent de simulations historiques (backtests) et ne garantissent pas les résultats futurs.*")
 
     if not is_pro:
         st.divider()
@@ -47,7 +49,7 @@ def render_vip(db, user, is_pro, is_android=False):
         else:
             sep = "&" if "?" in STRIPE_URL else "?"
             pay_url = f"{STRIPE_URL}{sep}client_reference_id={user}" if "://stripe.com" in STRIPE_URL else STRIPE_URL
-            st.link_button("🚀 Débloquer ⚛️ V6 Quant & VIP Pro", pay_url, type="primary", use_container_width=True)
+            st.link_button("🚀 Débloquer 👑 V7 Apex, ⚛️ V6 Quant & VIP Pro", pay_url, type="primary", use_container_width=True)
             st.caption("🔒 Paiement sécurisé par carte bancaire via Stripe • Activation immédiate.")
 
     st.divider()
@@ -58,7 +60,7 @@ def render_vip(db, user, is_pro, is_android=False):
                 u_data["is_pro"] = True
                 db[user] = u_data
                 save_db(db)
-                st.success("✅ Code validé ! Ton compte est désormais **VIP PRO** (⚛️ V6 Quant débloqué).")
+                st.success("✅ Code validé ! Ton compte est désormais **VIP PRO** (👑 V7 Apex & ⚛️ V6 Quant débloqués).")
                 st.rerun()
             else:
                 st.error("Code invalide.")
