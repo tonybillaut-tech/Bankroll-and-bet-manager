@@ -6,7 +6,12 @@ from algo_v5 import run_evolution
 from quant import prepare_quant_df, predict_v6_quant, evolve_quant
 from apex import predict_v7_apex, evolve_apex
 
-LIGUES_EU = ("🇫🇷 Ligue 1", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship", "🇪🇸 La Liga", "🇮🇹 Serie A", "🇩🇪 Bundesliga", "🇵🇹 Primeira Liga", "🇳🇱 Eredivisie")
+LIGUES_EU = (
+    "🇫🇷 Ligue 1", "🇫🇷 Ligue 2", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League One",
+    "🇪🇸 La Liga", "🇪🇸 Segunda División", "🇮🇹 Serie A", "🇮🇹 Serie B", "🇩🇪 Bundesliga",
+    "🇩🇪 2. Bundesliga", "🇵🇹 Primeira Liga", "🇳🇱 Eredivisie", "🇧🇪 Jupiler Pro League",
+    "🇹🇷 Süper Lig", "🏴󠁧󠁢󠁳󠁣󠁴󠁿 Scottish Premiership", "🇬🇷 Super League"
+)
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_odds_df(codes):
@@ -83,4 +88,4 @@ def entrainer_ligue(db, key, df, cap_init, marge_pct, dnb, bar=None):
     ax_s, roiax_s, pax_s = (old_cfg["apex_params"], float(old_cfg["apex_roi"]), old_cfg.get("apex_paris", pax)) if kept_ax else (ax_cfg, round(float(roiax), 1), int(pax))
     db["_v4_meta"][key] = {"C": float(bc), "alpha": round(float(ba), 2), "trained": True, "roi_bt": round(float(broi), 1), "paris_bt": int(bp), "darwin_genes": genes_s, "darwin_roi": roi5_s, "darwin_paris": p5_s, "quant_params": q_s, "quant_roi": roiq_s, "quant_paris": pq_s, "apex_params": ax_s, "apex_roi": roiax_s, "apex_paris": pax_s}
     return {"roi_v4": broi, "p_v4": bp, "roi_v5": roi5_s, "p_v5": p5_s, "cap_v5": cap_v5, "hist_v5": hist_v5, "kept_old": kept_old, "try_v5": roi_v5, "roi_v6": roiq_s, "p_v6": pq_s, "roi_v7": roiax_s, "p_v7": pax_s}
-    
+            
