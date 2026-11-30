@@ -66,15 +66,15 @@ def save_v4_params(db: dict, league_code, C_val: float, alpha_val: float, roi_bt
         "roi_bt": round(float(roi_bt), 1), "paris_bt": int(paris_bt)
     }
     try:
-        r = requests.patch(f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta", headers=_sb_headers(), json={"v4_meta": db["_v4_meta"]}, timeout=8)
-        if r.status_code not in (200, 204):
+        r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": db["_v4_meta"]}, timeout=8)
+        if r.status_code not in (200, 201, 204):
             st.error(f"Erreur sauvegarde Supabase ({r.status_code}) : {r.text}")
         else:
             st.rerun()
     except Exception as e:
         st.error(f"Erreur réseau Supabase : {e}")
 
-@st.cache_data(ttl=1800, show_spinner=False)
+@st.cache_data(ttl=1800, max_entries=5, show_spinner=False)
 def fetch_matches(codes):
     fd_code, csv_code = codes
     err_api = ""
@@ -114,4 +114,3 @@ def fetch_matches(codes):
     return pd.DataFrame(), err_api
 
 from tracker import poisson_score, check_results
-                
