@@ -9,8 +9,10 @@ from database import load_db, SUPABASE_URL, _sb_headers
 FD_TOKEN = os.environ.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
 
 LIGUES = {
-    "FL1": "F1", "PL": "E0", "ELC": "E1", "PD": "SP1", "SA": "I1",
-    "BL1": "D1", "PPL": "P1", "DED": "N1", "BSA": "BSA", "CL": "CL"
+    "FL1": "F1", "FL2": "F2", "PL": "E0", "ELC": "E1", "EL1": "E2",
+    "PD": "SP1", "SD": "SP2", "SA": "I1", "SB": "I2", "BL1": "D1",
+    "BL2": "D2", "PPL": "P1", "DED": "N1", "BJL": "B1", "TSL": "T1",
+    "SPL": "SC0", "GSL": "G1", "BSA": "BSA", "CL": "CL"
 }
 
 def fetch_data(fd_code, csv_code):
@@ -150,20 +152,11 @@ if __name__ == "__main__":
                     final_ax_p = int(bpax)
 
                 db["_v4_meta"][fd] = {
-                    "C": float(bc),
-                    "alpha": round(float(ba), 2),
-                    "trained": True,
-                    "roi_bt": round(float(broi), 1),
-                    "paris_bt": int(bp),
-                    "darwin_genes": final_genes,
-                    "darwin_roi": final_v5_roi,
-                    "darwin_paris": final_v5_p,
-                    "quant_params": final_q_cfg,
-                    "quant_roi": final_q_roi,
-                    "quant_paris": final_q_p,
-                    "apex_params": final_ax_cfg,
-                    "apex_roi": final_ax_roi,
-                    "apex_paris": final_ax_p
+                    "C": float(bc), "alpha": round(float(ba), 2), "trained": True,
+                    "roi_bt": round(float(broi), 1), "paris_bt": int(bp),
+                    "darwin_genes": final_genes, "darwin_roi": final_v5_roi, "darwin_paris": final_v5_p,
+                    "quant_params": final_q_cfg, "quant_roi": final_q_roi, "quant_paris": final_q_p,
+                    "apex_params": final_ax_cfg, "apex_roi": final_ax_roi, "apex_paris": final_ax_p
                 }
                 print(f"{fd}: V4={broi}% | V5={final_v5_roi}% ({tag}) | V6={final_q_roi}% | V7_Apex={final_ax_roi}%")
         if not real:
@@ -171,4 +164,3 @@ if __name__ == "__main__":
 
     r = requests.patch(f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta", headers=_sb_headers(), json={"v4_meta": db["_v4_meta"]}, timeout=15)
     print("Sauvegarde Supabase:", r.status_code)
-    
