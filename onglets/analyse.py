@@ -5,7 +5,7 @@ import math
 from datetime import datetime
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
-from ana_core import pick_opt, eval_match, add_combo
+from ana_core import pick_opt, eval_match, add_combo, refine_top3
 
 def render_analyse(*args):
     db = load_db()
@@ -73,7 +73,7 @@ def render_analyse(*args):
         if not is_pro and essai >= 10: st.error("🔒 **Tes 10 analyses gratuites sont épuisées.** Passe en **VIP Pro** !"); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, c1_b, cn_b, c2_b, dg, qc, ac, v4c)
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "r": r_pct, "q_info": q_info, "sc": True}
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "r": r_pct, "q_info": q_info, "sc": True, "ref": None}
 
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
@@ -99,9 +99,25 @@ def render_analyse(*args):
                     u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
                     db[user] = u; save_db(db); st.toast("✅ Pari ajouté !"); st.rerun()
         if not found: st.warning("🛡️ **Aucun Value Bet détecté sur ces cotes.**")
+
+        if is_pro and st.button("🔬 Affiner l'analyse (Top 3 IA de la ligue)", key="btn_ref_t3", use_container_width=True):
+            res["ref"] = refine_top3(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c)
+            st.rerun()
+        if res.get("ref"):
+            with st.expander("🔬 Consensus du Top 3 IA sur cette ligue", expanded=True):
+                votes = {}
+                for it in res["ref"]:
+                    v_txt = f"💎 **{it['vb']}** *(+{it['vb']}%)*" if it["vb"] else "🛡️ Abstention"
+                    st.write(f"• **{it['mot']}** *(ROI ligue {it['roi']:+.1f}%)* : {it['p1']}% / {it['pn']}% / {it['p2']}% → {v_txt}")
+                    if it["vb"]: votes[it["vb"]] = votes.get(it["vb"], 0) + 1
+                if votes:
+                    top_lbl, nb_v = max(votes.items(), key=lambda x: x)
+                    coef = 1.0 if nb_v == 3 else (0.75 if nb_v == 2 else 0.5)
+                    badge = "🔥 Convergence Totale (3/3)" if nb_v == 3 else ("✅ Majorité IA (2/3)" if nb_v == 2 else "⚠️ Signal Isolé (1/3)")
+                    st.info(f"**{badge}** sur **{top_lbl}** → Coefficient de confiance Kelly conseillé : **{int(coef*100)}%**")
+                else: st.warning("🛡️ **Les 3 meilleures IA s'abstiennent toutes sur ce match.**")
+
         gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
         top_p, top_s = next(iter(gs))
         with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
-            for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise max : {round(min(cap*0.025, cap*r_pct/250.0), 2):.2f} €)*")
-        if res.get("sc"): res["sc"] = False; components.html("<script>const e=window.parent.document.getElementById('res-a');if(e)e.scrollIntoView({behavior:'smooth'});</script>", height=0)
-          
+    
