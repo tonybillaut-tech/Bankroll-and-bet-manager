@@ -33,17 +33,24 @@ def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
 
     if res.get("ref"):
         n_m = res["ref"][0].get("n", 0)
+        tot_b = max(1.0, res["t1"] + res["tn"] + res["t2"])
+        base_c = [(f"1 DNB ({eq1})", 1.0 + res["t2"]/max(1.0, res["t1"]), c1*(cn-1)/cn), (f"2 DNB ({eq2})", 1.0 + res["t1"]/max(1.0, res["t2"]), c2*(cn-1)/cn)] if dnb else [(f"Victoire {eq1} (1)", tot_b/max(1.0, res["t1"]), c1), ("Match Nul (N)", tot_b/max(1.0, res["tn"]), cn), (f"Victoire {eq2} (2)", tot_b/max(1.0, res["t2"]), c2)]
+        base_vb = max(((round(((cr / ct) - 1.0) * 100.0, 1), lbl) for lbl, ct, cr in base_c if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50), default=None)
         with st.expander(f"🔬 Verdict Spécialisé Top 3 IA ({n_m} matchs de {eq1} & {eq2})", expanded=True):
             votes = {}
             for it in res["ref"]:
                 v_txt = f"💎 **{it['vb'][1]}** *(+{it['vb'][0]}%)*" if it["vb"] else "🛡️ Abstention"
                 st.write(f"• **{it['mot']}** *(ROI ligue {it['roi']:+.1f}%)* : {it['p1']}% / {it['pn']}% / {it['p2']}% → {v_txt}")
                 if it["vb"]: votes[it["vb"][1]] = votes.get(it["vb"][1], 0) + 1
-            if votes:
-                top_lbl, nb_v = max(votes.items(), key=lambda x: x)
-                coef = 100 if nb_v == 3 else (75 if nb_v == 2 else 50)
-                badge = "🔥 Convergence Totale (3/3)" if nb_v == 3 else ("✅ Majorité IA (2/3)" if nb_v == 2 else "⚠️ Signal Isolé (1/3)")
-                st.info(f"**{badge}** sur **{top_lbl}** → Confiance Kelly conseillée : **{coef}%**")
+            if not votes:
+                st.warning("🛡️ **Les 3 meilleures IA s'abstiennent après spécialisation → Abstention conseillée.**")
             else:
-                st.warning("🛡️ **Après entraînement sur ces 2 équipes, les 3 meilleures IA s'abstiennent toutes.**")
-                
+                top_lbl, nb_v = max(votes.items(), key=lambda x: x)
+                if base_vb and base_vb[1] != top_lbl:
+                    st.error(f"🛑 **Contradiction frontale** : l'analyse classique voit **{base_vb[1]}** mais la spécialisation vote **{top_lbl}** → **Abstention conseillée (0 €)**.")
+                elif nb_v >= 2:
+                    coef = 100 if nb_v == 3 else 75
+                    st.success(f"✅ **Signal Confirmé ({nb_v}/3)** sur **{top_lbl}** → Confiance Kelly conseillée : **{coef}%**.")
+                else:
+                    st.warning(f"⚠️ **Signal Isolé (1/3)** sur **{top_lbl}** → Prudence : réduire la mise Kelly à **50%**.")
+            
