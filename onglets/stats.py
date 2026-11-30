@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import matplotlib.pyplot as plt
 from database import load_db
 from moteur import CHAMPIONNATS
 
@@ -74,7 +75,21 @@ def render_stats(user_data, db, capital_actuel):
 
     if len(courbe) > 1:
         st.markdown("#### 📈 Évolution de la Bankroll (€)")
-        st.line_chart(pd.DataFrame({"Bankroll (€)": courbe}), use_container_width=True)
+        fig, ax = plt.subplots(figsize=(6, 2.8), dpi=150)
+        fig.patch.set_facecolor("#0e1117")
+        ax.set_facecolor("#161b22")
+        xs = list(range(len(courbe)))
+        col = "#00d48a" if courbe[-1] >= cap_dep else "#ff5c5c"
+        ax.axhline(cap_dep, color="#6e7681", linestyle="--", linewidth=0.9)
+        ax.plot(xs, courbe, color=col, linewidth=2.2, marker="o", markersize=4.5)
+        ax.fill_between(xs, courbe, min(courbe) * 0.98, color=col, alpha=0.12)
+        ax.tick_params(colors="#c9d1d9", labelsize=8)
+        for sp in ("top", "right"): ax.spines[sp].set_visible(False)
+        for sp in ("bottom", "left"): ax.spines[sp].set_color("#30363d")
+        ax.grid(axis="y", color="#21262d", linewidth=0.6)
+        plt.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
 
     if par_ligue:
         st.markdown("#### 🏟️ Bilan par Compétition")
@@ -86,4 +101,4 @@ def render_stats(user_data, db, capital_actuel):
         st.markdown("#### 🧠 Bilan par Moteur IA")
         rows_m = [{"Moteur": k, "Paris": v["Paris"], "Réussite": f"{(v['Gagnés']/v['Paris']*100):.0f}%", "Bilan (€)": round(v["Bilan (€)"], 2)} for k, v in sorted(mots_connus.items(), key=lambda x: x[1]["Bilan (€)"], reverse=True)]
         st.dataframe(pd.DataFrame(rows_m), use_container_width=True, hide_index=True)
-    
+            
