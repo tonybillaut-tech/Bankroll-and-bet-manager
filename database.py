@@ -32,8 +32,8 @@ def load_db():
                     db[uid] = {
                         "capital_depart": row.get("capital_depart", 20.0),
                         "paris": p_raw if isinstance(p_raw, list) else [],
-                        "is_pro": row.get("is_pro", False),
-                        "essai": row.get("essai", 0),
+                        "is_pro": bool(row.get("is_pro", False)),
+                        "essai": int(row.get("essai") or 0),
                         "pin_hash": row.get("pin_hash", "")
                     }
             return db
@@ -45,35 +45,28 @@ def save_db(data):
     try:
         for uid, udata in data.items():
             if uid == "_v4_meta":
-                requests.patch(
-                    f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta",
+                requests.post(
+                    f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
                     headers=_sb_headers(),
-                    json={"v4_meta": udata},
+                    json={"user_id": "_v4_meta", "v4_meta": udata},
                     timeout=8
                 )
             else:
                 p_list = udata.get("paris") if isinstance(udata.get("paris"), list) else []
                 body = {
+                    "user_id": str(uid),
                     "capital_depart": float(udata.get("capital_depart") or 20.0),
                     "paris": p_list,
                     "is_pro": bool(udata.get("is_pro", False)),
                     "essai": int(udata.get("essai") or 0),
                     "pin_hash": str(udata.get("pin_hash") or "")
                 }
-                r = requests.patch(
-                    f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq.{uid}",
+                requests.post(
+                    f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
                     headers=_sb_headers(),
                     json=body,
                     timeout=8
                 )
-                if r.status_code not in (200, 204):
-                    body["user_id"] = uid
-                    requests.post(
-                        f"{SUPABASE_URL}/rest/v1/smartstake_users",
-                        headers=_sb_headers(),
-                        json=body,
-                        timeout=8
-                    )
     except Exception as e:
         st.error(f"Erreur sauvegarde Supabase : {e}")
 
@@ -96,3 +89,4 @@ def redeem_vip_code(code: str, user_id: str) -> bool:
     except Exception as e:
         st.warning(f"Détail : {e}")
     return False
+    
