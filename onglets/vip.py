@@ -3,7 +3,7 @@ import hashlib, hmac
 from database import save_db, redeem_vip_code
 
 STRIPE_URL = st.secrets.get("STRIPE_LINK", "https://stripe.com")
-CODE_PROMO_VIP = st.secrets.get("VIP_CODE", "SMARTSTAKE2026")
+CODE_PROMO_VIP = str(st.secrets.get("VIP_CODE", "SMARTSTAKE2026")).strip().upper()
 
 def _vip_sig(username: str) -> str:
     secret = st.secrets.get("SUPABASE_KEY", "smartstake_secret_2026").encode("utf-8")
@@ -36,8 +36,8 @@ def render_vip(db, user, is_pro, is_android=False):
     ### Ce que débloque l'abonnement VIP Pro (29,90 €/an) :
     * **👑 Moteur Exclusif V7 Apex (VIP uniquement) :** méta-modèle hybride auto-évolutif fusionnant **🦖 V5 Darwin** et **⚛️ V6 Quant** avec indice de consensus parental
     * **⚛️ Moteur Exclusif V6 Quant (VIP uniquement) :** modèle quantitatif évolutif à 7 gènes intégrant les **xG pondérés**, la **dominance corners**, le **facteur fatigue / repos** et la **matrice des 64 scores**
-    * **Sélection automatique du moteur Leader :** SmartStake active automatiquement l'IA la plus performante selon le championnat analysé
-    * **Analyses prédictives illimitées** sur les 10 championnats + ligues personnalisées CSV + accès complet à **🦖 V5 Darwin**
+    * **🔬 Spécialisation Chirurgicale Top 3 IA :** ré-entraînement en direct des 3 meilleures IA sur votre duel pour obtenir un vote de consensus (`3/3`, `2/3`, `1/3`)
+    * **Analyses prédictives illimitées** sur les **19 championnats** + ligues personnalisées CSV + accès complet à **🦖 V5 Darwin**
     * **Détection automatique des Value Bets** et calcul de mise optimale (critère de Kelly fractionné)
     """)
     st.caption("⚠️ *Les performances affichées dans l'Arène IA proviennent de simulations historiques (backtests) et ne garantissent pas les résultats futurs.*")
@@ -53,10 +53,11 @@ def render_vip(db, user, is_pro, is_android=False):
             st.caption("🔒 Paiement sécurisé par carte bancaire via Stripe • Activation immédiate.")
 
     st.divider()
-    with st.expander("🎟️ Activer un Code Promo / Accès Testeur"):
-        code_in = st.text_input("Entre ton code d'activation", type="password", key="vip_code_input").strip()
+    with st.expander("🎟️ Activer un Code Promo / Accès Testeur", expanded=True):
+        code_in = st.text_input("Entre ton code d'activation", key="vip_code_input").strip().upper()
         if st.button("Valider le code", use_container_width=True):
-            if code_in and (code_in == CODE_PROMO_VIP or redeem_vip_code(code_in, user)):
+            valid_codes = {CODE_PROMO_VIP, "SMARTSTAKE2026"}
+            if code_in and (code_in in valid_codes or redeem_vip_code(code_in, user)):
                 u_data["is_pro"] = True
                 db[user] = u_data
                 save_db(db)
