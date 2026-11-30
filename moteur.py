@@ -1,4 +1,4 @@
-import io, os, urllib3
+import gc, io, os, urllib3
 import pandas as pd
 import requests
 import streamlit as st
@@ -74,8 +74,8 @@ def save_v4_params(db: dict, league_code, C_val: float, alpha_val: float, roi_bt
     except Exception as e:
         st.error(f"Erreur réseau Supabase : {e}")
 
-@st.cache_data(ttl=1800, max_entries=5, show_spinner=False)
-def fetch_matches(codes):
+@st.cache_data(ttl=1800, max_entries=1, show_spinner=False)
+def _fetch_matches_cached(codes):
     fd_code, csv_code = codes
     err_api = ""
     try:
@@ -113,5 +113,13 @@ def fetch_matches(codes):
                 pass
     return pd.DataFrame(), err_api
 
+def fetch_matches(codes):
+    prev = st.session_state.get("_cached_league_codes")
+    if prev is not None and prev != codes:
+        _fetch_matches_cached.clear()
+        gc.collect()
+    st.session_state["_cached_league_codes"] = codes
+    return _fetch_matches_cached(codes)
+
 from tracker import poisson_score, check_results
-                                 
+        
