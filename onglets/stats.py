@@ -1,6 +1,5 @@
 import streamlit as st
 import pandas as pd
-import matplotlib.pyplot as plt
 from database import load_db
 from moteur import CHAMPIONNATS
 
@@ -13,6 +12,31 @@ def _get_uid(db):
             if isinstance(v, str) and v.strip().lower() in v_users:
                 return v_users[v.strip().lower()]
     return st.session_state.get("user_id", "")
+
+def _render_svg_chart(courbe, cap_dep):
+    w, h, pad = 600, 210, 28
+    mn, mx = min(min(courbe), cap_dep), max(max(courbe), cap_dep)
+    span = max(0.5, mx - mn)
+    n = len(courbe)
+    pts = []
+    for i, val in enumerate(courbe):
+        x = pad + (i / max(1, n - 1)) * (w - 2 * pad)
+        y = h - pad - ((val - mn) / span) * (h - 2 * pad)
+        pts.append((round(x, 1), round(y, 1), val))
+    y_ref = round(h - pad - ((cap_dep - mn) / span) * (h - 2 * pad), 1)
+    col = "#00d48a" if courbe[-1] >= cap_dep else "#ff5c5c"
+    poly = " ".join(f"{x},{y}" for x, y, _ in pts)
+    area = f"{pts[0][0]},{h - pad} {poly} {pts[-1][0]},{h - pad}"
+    dots = "".join(f'<circle cx="{x}" cy="{y}" r="4.2" fill="{col}" stroke="#0e1117" stroke-width="1.5"/>' for x, y, _ in pts)
+    svg = f"""
+    <svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;background:#161b22;border-radius:10px;border:1px solid #2b313a;">
+      <line x1="{pad}" y1="{y_ref}" x2="{w - pad}" y2="{y_ref}" stroke="#6e7681" stroke-dasharray="5,4" stroke-width="1.2"/>
+      <polygon points="{area}" fill="{col}" fill-opacity="0.14"/>
+      <polyline fill="none" stroke="{col}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" points="{poly}"/>
+      {dots}
+      <text x="{pad}" y="18" fill="#8b949e" font-size="13" font-family="sans-serif">Départ : {cap_dep:.2f} € • Max : {max(courbe):.2f} € • Actuel : {courbe[-1]:.2f} €</text>
+    </svg>"""
+    st.markdown(svg, unsafe_allow_html=True)
 
 def render_stats(user_data, db, capital_actuel):
     st.subheader("📈 Statistiques & Performance")
@@ -75,21 +99,7 @@ def render_stats(user_data, db, capital_actuel):
 
     if len(courbe) > 1:
         st.markdown("#### 📈 Évolution de la Bankroll (€)")
-        fig, ax = plt.subplots(figsize=(6, 2.8), dpi=150)
-        fig.patch.set_facecolor("#0e1117")
-        ax.set_facecolor("#161b22")
-        xs = list(range(len(courbe)))
-        col = "#00d48a" if courbe[-1] >= cap_dep else "#ff5c5c"
-        ax.axhline(cap_dep, color="#6e7681", linestyle="--", linewidth=0.9)
-        ax.plot(xs, courbe, color=col, linewidth=2.2, marker="o", markersize=4.5)
-        ax.fill_between(xs, courbe, min(courbe) * 0.98, color=col, alpha=0.12)
-        ax.tick_params(colors="#c9d1d9", labelsize=8)
-        for sp in ("top", "right"): ax.spines[sp].set_visible(False)
-        for sp in ("bottom", "left"): ax.spines[sp].set_color("#30363d")
-        ax.grid(axis="y", color="#21262d", linewidth=0.6)
-        plt.tight_layout()
-        st.pyplot(fig, use_container_width=True)
-        plt.close(fig)
+        _render_svg_chart(courbe, cap_dep)
 
     if par_ligue:
         st.markdown("#### 🏟️ Bilan par Compétition")
@@ -101,4 +111,4 @@ def render_stats(user_data, db, capital_actuel):
         st.markdown("#### 🧠 Bilan par Moteur IA")
         rows_m = [{"Moteur": k, "Paris": v["Paris"], "Réussite": f"{(v['Gagnés']/v['Paris']*100):.0f}%", "Bilan (€)": round(v["Bilan (€)"], 2)} for k, v in sorted(mots_connus.items(), key=lambda x: x[1]["Bilan (€)"], reverse=True)]
         st.dataframe(pd.DataFrame(rows_m), use_container_width=True, hide_index=True)
-            
+    
