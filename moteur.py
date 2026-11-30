@@ -1,5 +1,6 @@
+import io, os, urllib3
 import pandas as pd
-import requests, os, urllib3
+import requests
 import streamlit as st
 from database import load_db, save_db, SUPABASE_URL, _sb_headers
 from algo_v2 import calc_v2
@@ -12,13 +13,22 @@ FD_TOKEN = st.secrets.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
 
 CHAMPIONNATS = {
     "🇫🇷 Ligue 1": ("FL1", "F1"),
+    "🇫🇷 Ligue 2": ("FL2", "F2"),
     "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League": ("PL", "E0"),
     "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship": ("ELC", "E1"),
+    "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League One": ("EL1", "E2"),
     "🇪🇸 La Liga": ("PD", "SP1"),
+    "🇪🇸 Segunda División": ("SD", "SP2"),
     "🇮🇹 Serie A": ("SA", "I1"),
+    "🇮🇹 Serie B": ("SB", "I2"),
     "🇩🇪 Bundesliga": ("BL1", "D1"),
+    "🇩🇪 2. Bundesliga": ("BL2", "D2"),
     "🇵🇹 Primeira Liga": ("PPL", "P1"),
     "🇳🇱 Eredivisie": ("DED", "N1"),
+    "🇧🇪 Jupiler Pro League": ("BJL", "B1"),
+    "🇹🇷 Süper Lig": ("TSL", "T1"),
+    "🏴󠁧󠁢󠁳󠁣󠁴󠁿 Scottish Premiership": ("SPL", "SC0"),
+    "🇬🇷 Super League": ("GSL", "G1"),
     "🇧🇷 Brasileirão": ("BSA", "BSA"),
     "🇪🇺 Ligue des Champions": ("CL", "CL")
 }
@@ -52,11 +62,8 @@ def save_v4_params(db: dict, league_code, C_val: float, alpha_val: float, roi_bt
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
         db["_v4_meta"] = {}
     db["_v4_meta"][key] = {
-        "C": float(C_val),
-        "alpha": round(float(alpha_val), 2),
-        "trained": True,
-        "roi_bt": round(float(roi_bt), 1),
-        "paris_bt": int(paris_bt)
+        "C": float(C_val), "alpha": round(float(alpha_val), 2), "trained": True,
+        "roi_bt": round(float(roi_bt), 1), "paris_bt": int(paris_bt)
     }
     try:
         r = requests.patch(f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta", headers=_sb_headers(), json={"v4_meta": db["_v4_meta"]}, timeout=8)
@@ -67,25 +74,24 @@ def save_v4_params(db: dict, league_code, C_val: float, alpha_val: float, roi_bt
     except Exception as e:
         st.error(f"Erreur réseau Supabase : {e}")
 
+@st.cache_data(ttl=1800, show_spinner=False)
 def fetch_matches(codes):
     fd_code, csv_code = codes
     err_api = ""
     try:
         url = "".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"])
-        r = requests.get(url, headers={"X-Auth-Token": FD_TOKEN}, timeout=25, verify=False)
+        r = requests.get(url, headers={"X-Auth-Token": FD_TOKEN}, timeout=12, verify=False)
         if r.status_code == 200:
             rows = []
             for m in r.json().get("matches", []):
                 ft = m.get("score", {}).get("fullTime", {})
                 hg, ag = ft.get("home"), ft.get("away")
                 if hg is not None and ag is not None:
-                    ftr = "H" if hg > ag else ("A" if ag > hg else "D")
                     rows.append({
                         "HomeTeam": m["homeTeam"].get("shortName") or m["homeTeam"]["name"],
                         "AwayTeam": m["awayTeam"].get("shortName") or m["awayTeam"]["name"],
-                        "FTHG": int(hg),
-                        "FTAG": int(ag),
-                        "FTR": ftr
+                        "FTHG": int(hg), "FTAG": int(ag),
+                        "FTR": "H" if hg > ag else ("A" if ag > hg else "D")
                     })
             if rows:
                 return pd.DataFrame(rows), ""
@@ -94,13 +100,18 @@ def fetch_matches(codes):
     except Exception as e:
         err_api = str(e)
 
-    if csv_code and os.path.exists(f"{csv_code}.csv"):
-        try:
-            df = pd.read_csv(f"{csv_code}.csv")
-            if {'HomeTeam', 'AwayTeam', 'FTR'}.issubset(df.columns):
-                return df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']), ""
-        except Exception:
-            pass
+    if csv_code and csv_code not in ("CL", "BSA"):
+        for s in ("2526", "2425"):
+            try:
+                u_csv = "".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"])
+                rc = requests.get(u_csv, headers={"User-Agent": "Mozilla/5.0"}, timeout=12, verify=False)
+                if rc.status_code == 200:
+                    df = pd.read_csv(io.StringIO(rc.text)).dropna(subset=['HomeTeam', 'AwayTeam', 'FTR'])
+                    if len(df) >= 20:
+                        return df.reset_index(drop=True), ""
+            except Exception:
+                pass
     return pd.DataFrame(), err_api
 
 from tracker import poisson_score, check_results
+                
