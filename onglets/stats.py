@@ -3,7 +3,7 @@ import pandas as pd
 from database import load_db
 from moteur import CHAMPIONNATS
 
-_CODE_TO_LIGUE = {next(iter(v)): k for k, v in CHAMPIONNATS.items()}
+_CODE_TO_LIGUE = {str(next(iter(v))): str(k) for k, v in CHAMPIONNATS.items() if v}
 
 def _get_uid(db):
     if isinstance(db, dict):
@@ -34,11 +34,12 @@ def render_stats(user_data, db, capital_actuel):
     par_ligue, par_moteur = {}, {}
 
     for p in paris:
+        if not isinstance(p, dict): continue
         st_p = str(p.get("Statut", ""))
         mise = float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0)
         cote = float(p.get("Cote", 1.0) or 1.0)
         code = str(p.get("Code") or "Autre")
-        lig = _CODE_TO_LIGUE.get(code, code)
+        lig = str(_CODE_TO_LIGUE.get(code, code))
         mot = str(p.get("Moteur") or p.get("Algo") or "—")
 
         if "✅" in st_p or "Gagné" in st_p:
@@ -75,16 +76,16 @@ def render_stats(user_data, db, capital_actuel):
 
     if len(courbe) > 1:
         st.markdown("#### 📈 Évolution de la Bankroll (€)")
-        st.line_chart(pd.DataFrame({"Bankroll (€)": courbe}), use_container_width=True)
+        st.line_chart(pd.DataFrame({"Bankroll (€)": [float(x) for x in courbe]}), use_container_width=True)
 
     if par_ligue:
         st.markdown("#### 🏟️ Bilan par Compétition")
-        rows = [{"Ligue": k, "Paris": v["Paris"], "Réussite": f"{(v['Gagnés']/v['Paris']*100):.0f}%", "Bilan (€)": round(v["Bilan (€)"], 2)} for k, v in sorted(par_ligue.items(), key=lambda x: x["Bilan (€)"], reverse=True)]
+        rows = [{"Ligue": str(k), "Paris": int(v["Paris"]), "Réussite": f"{(v['Gagnés']/max(1,v['Paris'])*100):.0f}%", "Bilan (€)": round(float(v["Bilan (€)"]), 2)} for k, v in sorted(par_ligue.items(), key=lambda x: float(x[1]["Bilan (€)"]), reverse=True)]
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
     mots_connus = {k: v for k, v in par_moteur.items() if k != "—"}
     if mots_connus:
         st.markdown("#### 🧠 Bilan par Moteur IA")
-        rows_m = [{"Moteur": k, "Paris": v["Paris"], "Réussite": f"{(v['Gagnés']/v['Paris']*100):.0f}%", "Bilan (€)": round(v["Bilan (€)"], 2)} for k, v in sorted(mots_connus.items(), key=lambda x: x["Bilan (€)"], reverse=True)]
+        rows_m = [{"Moteur": str(k), "Paris": int(v["Paris"]), "Réussite": f"{(v['Gagnés']/max(1,v['Paris'])*100):.0f}%", "Bilan (€)": round(float(v["Bilan (€)"]), 2)} for k, v in sorted(mots_connus.items(), key=lambda x: float(x[1]["Bilan (€)"]), reverse=True)]
         st.dataframe(pd.DataFrame(rows_m), use_container_width=True, hide_index=True)
-        
+                
