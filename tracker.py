@@ -1,5 +1,7 @@
 import math
-from moteur import fetch_matches
+from moteur import CHAMPIONNATS, fetch_matches
+
+_CODE_TO_PAIR = {v[0]: v for v in CHAMPIONNATS.values() if isinstance(v, (tuple, list))}
 
 def get_cap(u):
     cap = float(u.get("capital_depart") or 20.0)
@@ -26,7 +28,7 @@ def check_results(paris):
     codes = {p.get("Code") for p in paris if p.get("Statut") == "⏳ En cours" and p.get("Code")}
     cache = {}
     for c in codes:
-        df, _ = fetch_matches((c, ""))
+        df, _ = fetch_matches(_CODE_TO_PAIR.get(c, (c, "")))
         if not df.empty:
             cache[c] = df.tail(40)
     for p in paris:
@@ -58,3 +60,4 @@ def check_results(paris):
         else:
             p["Statut"] = "✅ Gagné" if ((eq1 in ch and ftr == "H") or (eq2 in ch and ftr == "A")) else "❌ Perdu"
     return paris
+    
