@@ -63,7 +63,8 @@ def render_analyse(*args):
             df1, e1 = fetch_matches(fd1)
             df2, e2 = (df1, e1) if fd1 == fd2 else fetch_matches(fd2)
         if df1.empty or df2.empty: st.error(f"⚠️ Flux indisponible ({e1 or e2})."); return
-        df = pd.concat([df1, df2], ignore_index=True).drop_duplicates()
+        base_cols = ["HomeTeam", "AwayTeam", "FTHG", "FTAG", "FTR"]
+        df = pd.concat([df1[base_cols], df2[base_cols]], ignore_index=True).drop_duplicates()
         eqs1, eqs2 = sorted(set(df1["HomeTeam"]).union(df1["AwayTeam"])), sorted(set(df2["HomeTeam"]).union(df2["AwayTeam"]))
         if gap != 0: st.info(f"⚖️ **Écart hiérarchique détecté (D{_TIER.get(c_fd1,1)} vs D{_TIER.get(c_fd2,1)})** : ajustement automatique de niveau appliqué.")
     else:
@@ -131,4 +132,4 @@ def render_analyse(*args):
         m1, mn, m2 = st.columns(3)
         m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste : {100/max(1.0, t1):.2f}")
         mn.metric("🤝 Nul", f"{tn:.1f}%", f"Juste : {100/max(1.0, tn):.2f}")
-        m2.metric(f"✈️ {eq2}", f"{t2:.1f}%", f"Juste : {100/max(1.0, t2):.2f}")
+        
