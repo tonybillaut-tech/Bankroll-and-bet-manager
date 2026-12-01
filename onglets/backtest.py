@@ -38,8 +38,9 @@ def render_backtest():
     bt_modes = ["⚔️ Duel IA", "🧠 Entraîner", "🏆 Top 10"]
     if st.session_state.get("bt_mode") not in bt_modes: st.session_state["bt_mode"] = "⚔️ Duel IA"
     mode = st.session_state["bt_mode"]
+    mcols = st.columns(3)
     for mi, m_lbl in enumerate(bt_modes):
-        if st.columns(3)[mi].button(m_lbl, key=f"btm_{mi}", type="primary" if mode == m_lbl else "secondary", use_container_width=True):
+        if mcols[mi].button(m_lbl, key=f"btm_{mi}", type="primary" if mode == m_lbl else "secondary", use_container_width=True):
             st.session_state["bt_mode"] = m_lbl; st.rerun()
 
     if mode == "🏆 Top 10":
@@ -57,7 +58,7 @@ def render_backtest():
         t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
         with st.expander("🧬 Journal des Auto-Trains Nocturnes (04h30)", expanded=False):
             if isinstance(t_logs, list) and t_logs:
-                s_rows = [{"Date": str(x.get("date", "—")).split(" "), "Heure": x.get("heure") or (str(x.get("date", "")).split(" ")[1] if " " in str(x.get("date", "")) else "04:30 UTC"), "Durée": str(x.get("duree", "—"))} for x in t_logs]
+                s_rows = [{"Date": str(x.get("date", "—")).split(" "), "Heure": x.get("heure") or (str(x.get("date", "")).split(" ") if " " in str(x.get("date", "")) else "04:30 UTC"), "Durée": str(x.get("duree", "—"))} for x in t_logs]
                 st.dataframe(pd.DataFrame(s_rows), use_container_width=True, hide_index=True)
                 if st.button("📋 Rapport complet du dernier cycle", key="btn_rep_at", use_container_width=True):
                     st.session_state["show_at_rep"] = not st.session_state.get("show_at_rep", False)
@@ -129,4 +130,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-                             
+                            
