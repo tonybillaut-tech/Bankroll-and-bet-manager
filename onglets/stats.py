@@ -4,6 +4,7 @@ from database import load_db
 from moteur import CHAMPIONNATS
 
 _CODE_TO_LIGUE = {str(next(iter(v))): str(k) for k, v in CHAMPIONNATS.items() if v}
+_CODE_TO_LIGUE["CUP"] = "🏆 Coupe"
 
 def _get_uid(db):
     if isinstance(db, dict):
@@ -13,17 +14,14 @@ def _get_uid(db):
                 return v_users[v.strip().lower()]
     return st.session_state.get("user_id", "")
 
-def render_stats(user_data, db, capital_actuel):
-    st.subheader("📈 Statistiques & Performance")
-    st.markdown("<style>div[data-testid='stVegaLiteChart']{pointer-events:none!important;touch-action:pan-y!important;}</style>", unsafe_allow_html=True)
-    fresh_db = load_db() or db
-    uid = _get_uid(fresh_db)
-    u = fresh_db.get(uid, user_data) if uid else user_data
-    cap_dep = float(u.get("capital_depart") or 20.0)
-    paris = u.get("paris") if isinstance(u.get("paris"), list) else []
+def _is_human(p: dict) -> bool:
+    m = str(p.get("Moteur") or p.get("Algo") or "")
+    return ("Humain" in m) or ("Manuel" in m)
 
-    if not paris:
-        st.info("Aucun pari enregistré pour le moment. Tes statistiques apparaîtront dès ton premier pari dans ⚽ Analyse.")
+def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool):
+    st.markdown(f"### {title}")
+    if not plist:
+        st.caption("Aucun pari enregistré dans cette catégorie pour le moment.")
         return
 
     gagnes = perdus = remb = encours = 0
@@ -33,14 +31,15 @@ def render_stats(user_data, db, capital_actuel):
     courbe, cap_run = [cap_dep], cap_dep
     par_ligue, par_moteur = {}, {}
 
-    for p in paris:
+    for p in plist:
         if not isinstance(p, dict): continue
         st_p = str(p.get("Statut", ""))
         mise = float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0)
         cote = float(p.get("Cote", 1.0) or 1.0)
         code = str(p.get("Code") or "Autre")
         lig = str(_CODE_TO_LIGUE.get(code, code))
-        mot = str(p.get("Moteur") or p.get("Algo") or "—")
+        mot = str(p.get("Moteur") or p.get("Algo") or "🤖 IA")
+        if mot in ("—", "-", "None", "nan", ""): mot = "🤖 IA"
 
         if "✅" in st_p or "Gagné" in st_p:
             gagnes += 1
@@ -67,25 +66,41 @@ def render_stats(user_data, db, capital_actuel):
     cote_moy = (sum(cotes_gagnantes) / len(cotes_gagnantes)) if cotes_gagnantes else 0.0
 
     r1_c1, r1_c2 = st.columns(2)
-    r1_c1.metric("🎯 Taux de réussite", f"{winrate:.1f}%", f"{gagnes}G / {perdus}P ({remb} remb.)")
-    r1_c2.metric("📊 ROI Global", f"{roi:+.1f}%", f"{profit_net:+.2f} € net")
+    r1_c1.metric("🎯 Réussite", f"{winrate:.1f}%", f"{gagnes}G / {perdus}P ({remb} remb.)")
+    r1_c2.metric("📊 ROI", f"{roi:+.1f}%", f"{profit_net:+.2f} € net")
 
     r2_c1, r2_c2 = st.columns(2)
-    r2_c1.metric("💎 Cote moy. gagnante", f"{cote_moy:.2f}" if cote_moy > 0 else "—", f"Max : +{meilleur_gain:.2f} €")
-    r2_c2.metric("🔥 Meilleure série", f"{serie_max} victoire(s)", f"{encours} en cours")
+    r2_c1.metric("💎 Cote moy.", f"{cote_moy:.2f}" if cote_moy > 0 else "—", f"Max : +{meilleur_gain:.2f} €")
+    r2_c2.metric("🔥 Série max", f"{serie_max} victoire(s)", f"{encours} en cours")
 
     if len(courbe) > 1:
-        st.markdown("#### 📈 Évolution de la Bankroll (€)")
         st.line_chart(pd.DataFrame({"Bankroll (€)": [float(x) for x in courbe]}), use_container_width=True)
 
     if par_ligue:
-        st.markdown("#### 🏟️ Bilan par Compétition")
         rows = [{"Ligue": str(k), "Paris": int(v["Paris"]), "Réussite": f"{(v['Gagnés']/max(1,v['Paris'])*100):.0f}%", "Bilan (€)": round(float(v["Bilan (€)"]), 2)} for k, v in sorted(par_ligue.items(), key=lambda x: float(x[1]["Bilan (€)"]), reverse=True)]
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
-    mots_connus = {k: v for k, v in par_moteur.items() if k != "—"}
-    if mots_connus:
-        st.markdown("#### 🧠 Bilan par Moteur IA")
-        rows_m = [{"Moteur": str(k), "Paris": int(v["Paris"]), "Réussite": f"{(v['Gagnés']/max(1,v['Paris'])*100):.0f}%", "Bilan (€)": round(float(v["Bilan (€)"]), 2)} for k, v in sorted(mots_connus.items(), key=lambda x: float(x[1]["Bilan (€)"]), reverse=True)]
+    if show_motors and par_moteur:
+        rows_m = [{"Moteur": str(k), "Paris": int(v["Paris"]), "Réussite": f"{(v['Gagnés']/max(1,v['Paris'])*100):.0f}%", "Bilan (€)": round(float(v["Bilan (€)"]), 2)} for k, v in sorted(par_moteur.items(), key=lambda x: float(x[1]["Bilan (€)"]), reverse=True)]
         st.dataframe(pd.DataFrame(rows_m), use_container_width=True, hide_index=True)
-                
+
+def render_stats(user_data, db, capital_actuel):
+    st.subheader("📈 Statistiques & Duel IA vs Humain")
+    st.markdown("<style>div[data-testid='stVegaLiteChart']{pointer-events:none!important;touch-action:pan-y!important;}</style>", unsafe_allow_html=True)
+    fresh_db = load_db() or db
+    uid = _get_uid(fresh_db)
+    u = fresh_db.get(uid, user_data) if uid else user_data
+    cap_dep = float(u.get("capital_depart") or 20.0)
+    paris = u.get("paris") if isinstance(u.get("paris"), list) else []
+
+    if not paris:
+        st.info("Aucun pari enregistré pour le moment. Tes statistiques apparaîtront dès ton premier pari dans ⚽ Analyse.")
+        return
+
+    paris_ia = [p for p in paris if isinstance(p, dict) and not _is_human(p)]
+    paris_hu = [p for p in paris if isinstance(p, dict) and _is_human(p)]
+
+    _render_block("🤖 Performance des Algorithmes IA", paris_ia, cap_dep, show_motors=True)
+    st.divider()
+    _render_block("👤 Performance des Paris Humains", paris_hu, cap_dep, show_motors=False)
+    
