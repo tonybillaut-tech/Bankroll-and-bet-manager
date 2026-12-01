@@ -83,6 +83,14 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
                     u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
                     db[user] = u; save_db(db); st.toast("✅ Pari Coupe ajouté !"); st.rerun()
         if not found: st.warning("🛡️ **Aucun Value Bet détecté.**")
+        with st.expander("✍️ Pari manuel (miser librement sans Value Bet)", expanded=False):
+            opts = {f"Victoire {eq1} (1) @ {c1_b:.2f}": (f"Victoire {eq1} (1)", c1_b), f"Match Nul (N) @ {cn_b:.2f}": ("Match Nul (N)", cn_b), f"Victoire {eq2} (2) @ {c2_b:.2f}": (f"Victoire {eq2} (2)", c2_b)}
+            ch = st.selectbox("Choix du pari", list(opts.keys()), key=f"manc_ch_{eq1}_{eq2}")
+            m_val = st.number_input("Mise manuelle (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.50, key=f"manc_m_{eq1}_{eq2}")
+            if st.button(f"📥 Enregistrer ce pari manuel ({m_val:.2f} €)", key=f"manc_btn_{eq1}_{eq2}", use_container_width=True):
+                lbl_m, cote_m = opts[ch]
+                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": "✍️ Manuel", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
+                db[user] = u; save_db(db); st.toast("✅ Pari manuel Coupe enregistré !"); st.rerun()
         if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
         gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
         top_p, top_s = next(iter(gs))
