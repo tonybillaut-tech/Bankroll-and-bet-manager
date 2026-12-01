@@ -32,6 +32,12 @@ def _fmt_flag(s):
         if txt.startswith(f"{c} "): return f"{f}{txt[len(c):]}"
     return txt
 
+def _dt_cols(x):
+    pts = str(x.get("date", "—")).split(" ", 1)
+    d = next(iter(pts))
+    h = str(x.get("heure") or (pts[1] if len(pts) > 1 else "04:30 UTC"))
+    return d, h
+
 def render_backtest():
     st.subheader("📊 Backtest & Arène IA")
     db, tasks = load_db(), _bg()
@@ -58,15 +64,16 @@ def render_backtest():
         t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
         with st.expander("🧬 Journal des Auto-Trains Nocturnes (04h30)", expanded=False):
             if isinstance(t_logs, list) and t_logs:
-                s_rows = [{"Date": str(x.get("date", "—")).split(" "), "Heure": x.get("heure") or (str(x.get("date", "")).split(" ") if " " in str(x.get("date", "")) else "04:30 UTC"), "Durée": str(x.get("duree", "—"))} for x in t_logs]
+                s_rows = [{"Date": _dt_cols(x)[0], "Heure": _dt_cols(x)[1], "Durée": str(x.get("duree", "—"))} for x in t_logs]
                 st.dataframe(pd.DataFrame(s_rows), use_container_width=True, hide_index=True)
                 if st.button("📋 Rapport complet du dernier cycle", key="btn_rep_at", use_container_width=True):
                     st.session_state["show_at_rep"] = not st.session_state.get("show_at_rep", False)
                 if st.session_state.get("show_at_rep", False):
                     cur = next(iter(t_logs))
+                    dc, hc = _dt_cols(cur)
                     v5_v, v6_v, v7_v = float(cur.get("v5", 0)), float(cur.get("v6", 0)), float(cur.get("v7", 0))
-                    d_s = f"{round((v5_v-float(t_logs.get('v5',0)))+(v6_v-float(t_logs.get('v6',0)))+(v7_v-float(t_logs.get('v7',0))),1):+.1f}% vs précédent" if len(t_logs) > 1 else "Cycle de référence"
-                    st.info(f"**📋 Rapport — {next(iter(s_rows))['Date']} à {next(iter(s_rows))['Heure']}**\n\n• **Ligues :** {cur.get('ligues', '19/19')} • **Records :** {int(cur.get('records', 0))}\n• **Variation (Δ) :** {d_s}\n• **Moyennes :** 🦖 V5 **{v5_v:+.1f}%** • ⚛️ V6 **{v6_v:+.1f}%** • 👑 V7 **{v7_v:+.1f}%**\n• **Top Ligue :** {_fmt_flag(cur.get('top', '—'))}")
+                    d_s = f"{round((v5_v-float(t_logs[1].get('v5',0)))+(v6_v-float(t_logs[1].get('v6',0)))+(v7_v-float(t_logs[1].get('v7',0))),1):+.1f}% vs précédent" if len(t_logs) > 1 else "Cycle de référence"
+                    st.info(f"**📋 Rapport — {dc} à {hc}**\n\n• **Ligues :** {cur.get('ligues', '19/19')} • **Records :** {int(cur.get('records', 0))}\n• **Variation (Δ) :** {d_s}\n• **Moyennes :** 🦖 V5 **{v5_v:+.1f}%** • ⚛️ V6 **{v6_v:+.1f}%** • 👑 V7 **{v7_v:+.1f}%**\n• **Top Ligue :** {_fmt_flag(cur.get('top', '—'))}")
             else:
                 st.caption("⏳ Les entraînements nocturnes (04h30) s'afficheront ici dès le prochain cycle.")
         return
@@ -130,4 +137,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-                            
+    
