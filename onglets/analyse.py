@@ -8,6 +8,16 @@ from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
 from ana_core import pick_opt, eval_match, add_combo
 from ana_refine import render_refine
 
+def _dd_factor(u: dict) -> tuple[float, int]:
+    dd_on = bool(st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)))
+    streak = 0
+    for p in reversed(u.get("paris") or []):
+        if not isinstance(p, dict): continue
+        st_p = str(p.get("Statut", ""))
+        if "❌" in st_p or "Perdu" in st_p: streak += 1
+        elif "✅" in st_p or "Gagné" in st_p: break
+    return (0.5 if (dd_on and streak >= 3) else 1.0), streak
+
 def render_analyse(*args):
     db = load_db()
     user, is_pro_f, cap_arg = "", False, None
@@ -20,8 +30,12 @@ def render_analyse(*args):
         elif isinstance(a, (int, float)) and not isinstance(a, bool): cap_arg = float(a)
     u = db.get(user, {}) if user else {}
     cap, is_pro, essai = (cap_arg if cap_arg is not None else get_cap(u)), bool(is_pro_f or u.get("is_pro", False)), int(u.get("essai", 0))
+    dd_mult, dd_streak = _dd_factor(u)
 
     st.subheader("⚽ Analyse Prédictive & Value Bets")
+    if dd_mult < 1.0:
+        st.warning(f"🛡️ **Bouclier Anti-Drawdown actif ({dd_streak} pertes consécutives)** : mises conseillées réduites à **50 %**.")
+
     cdf = st.session_state.get("custom_df")
     ligue = pick_opt("🏟️ Compétition", (["📂 Ligue Perso (CSV)"] if isinstance(cdf, pd.DataFrame) and len(cdf) >= 10 else []) + list(CHAMPIONNATS.keys()), "a_lig")
     if ligue.startswith("📂"): df, v4c, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), ""
@@ -51,7 +65,7 @@ def render_analyse(*args):
             for lg in legs: c_tot *= lg["cote"]; p_tot *= lg["prob"]; st.write(f"• **{lg['match']}** — `{lg['lbl']}` @ **{lg['cote']:.2f}**")
             c_tot, p_pct = round(c_tot, 2), round(p_tot * 100.0, 1)
             ed_c = round(((c_tot * p_tot) - 1.0) * 100.0, 1)
-            m_cb = round(min(cap * 0.015, ((cap * 0.02) * (c_tot / 3.0)) / max(0.2, c_tot - 1.0)), 2)
+            m_cb = round(min(cap * 0.015, ((cap * 0.02) * (c_tot / 3.0)) / max(0.2, c_tot - 1.0)) * dd_mult, 2)
             st.caption(f"Cote totale : **{c_tot:.2f}** • Proba IA : **{p_pct}%** • Edge : **{ed_c:+.1f}%** • Micro-mise Kelly : **{m_cb:.2f} €**")
             cb1, cb2 = st.columns(2)
             if cb1.button("🗑️ Vider", key="cb_clr", use_container_width=True): st.session_state["combo_legs"] = []; st.rerun()
@@ -92,7 +106,7 @@ def render_analyse(*args):
             edge = ((c_re / c_th) - 1.0) * 100.0
             if edge >= 8.0 and c_re >= 1.50:
                 found = True
-                mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)), 2)
+                mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_mult, 2)
                 st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
                 ab1, ab2 = st.columns(2)
                 if ab1.button("➕ Combiné", key=f"cb_m_{eq1}_{eq2}_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), res.get("code", "")); st.rerun()
@@ -104,6 +118,6 @@ def render_analyse(*args):
         gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
         top_p, top_s = next(iter(gs))
         with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
-            for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise max : {round(min(cap*0.025, cap*r_pct/250.0), 2):.2f} €)*")
+            for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise max : {round(min(cap*0.025, cap*r_pct/250.0)*dd_mult, 2):.2f} €)*")
         if res.get("sc"): res["sc"] = False; components.html("<script>const e=window.parent.document.getElementById('res-a');if(e)e.scrollIntoView({behavior:'smooth'});</script>", height=0)
-                          
+            
