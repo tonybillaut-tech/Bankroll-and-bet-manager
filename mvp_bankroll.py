@@ -24,27 +24,31 @@ def render_footer():
     )
 
 _THEMES = {
-    "analyse": ("radial-gradient(circle at 50% 0%, #0d3b29 0%, #091c16 42%, #0b0f14 100%)", "#10b981", "rgba(16,185,129,0.22)"),
-    "backtest": ("radial-gradient(circle at 50% 0%, #13254c 0%, #0b1429 45%, #0b0f14 100%)", "#3b82f6", "rgba(59,130,246,0.25)"),
-    "donnees": ("radial-gradient(circle at 50% 0%, #0e3342 0%, #091a24 45%, #0b0f14 100%)", "#06b6d4", "rgba(6,182,212,0.22)"),
-    "bankroll": ("radial-gradient(circle at 50% 0%, #113038 0%, #0b1a20 45%, #0b0f14 100%)", "#14b8a6", "rgba(20,184,166,0.22)"),
-    "stats": ("radial-gradient(circle at 50% 0%, #24194a 0%, #120e26 45%, #0b0f14 100%)", "#8b5cf6", "rgba(139,92,246,0.25)"),
-    "vip": ("radial-gradient(circle at 50% 0%, #3d2b0b 0%, #1d1508 45%, #0b0f14 100%)", "#f59e0b", "rgba(245,158,11,0.32)"),
-    "guide": ("radial-gradient(circle at 50% 0%, #1b283b 0%, #101722 45%, #0b0f14 100%)", "#60a5fa", "rgba(96,165,250,0.22)"),
+    "analyse": ("radial-gradient(circle at 50% 0%, #0d3b29 0%, #091c16 42%, #0b0f14 100%)", "#10b981", "rgba(16,185,129,0.28)"),
+    "backtest": ("radial-gradient(circle at 50% 0%, #13254c 0%, #0b1429 45%, #0b0f14 100%)", "#3b82f6", "rgba(59,130,246,0.30)"),
+    "donnees": ("radial-gradient(circle at 50% 0%, #0e3342 0%, #091a24 45%, #0b0f14 100%)", "#06b6d4", "rgba(6,182,212,0.28)"),
+    "bankroll": ("radial-gradient(circle at 50% 0%, #113038 0%, #0b1a20 45%, #0b0f14 100%)", "#14b8a6", "rgba(20,184,166,0.28)"),
+    "stats": ("radial-gradient(circle at 50% 0%, #24194a 0%, #120e26 45%, #0b0f14 100%)", "#8b5cf6", "rgba(139,92,246,0.30)"),
+    "vip": ("radial-gradient(circle at 50% 0%, #3d2b0b 0%, #1d1508 45%, #0b0f14 100%)", "#f59e0b", "rgba(245,158,11,0.35)"),
+    "guide": ("radial-gradient(circle at 50% 0%, #1b283b 0%, #101722 45%, #0b0f14 100%)", "#60a5fa", "rgba(96,165,250,0.28)"),
 }
 
 def _apply_theme(mod_key: str):
     k = "bankroll" if ("bank" in mod_key or "hist" in mod_key) else ("stats" if "stat" in mod_key else ("vip" if ("vip" in mod_key or "abo" in mod_key) else ("guide" if ("info" in mod_key or "guide" in mod_key) else mod_key)))
     bg, acc, brd = _THEMES.get(k, _THEMES["analyse"])
     st.markdown(f"""<style>
-    .stApp {{ background: {bg} !important; background-attachment: fixed !important; }}
+    .stApp {{ background: {bg} !important; background-attachment: fixed !important; color: #f1f5f9 !important; }}
+    .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp p, .stApp label, .stApp li, .stApp span {{ color: #f1f5f9 !important; }}
+    .stApp small, .stApp [data-testid="stCaptionContainer"] p {{ color: #cbd5e1 !important; }}
     .block-container {{ padding-top: 1.2rem; padding-bottom: 2rem; }}
-    div[data-testid="stMetric"] {{ background: rgba(22, 27, 34, 0.78) !important; backdrop-filter: blur(8px); padding: 8px 10px !important; border-radius: 12px; border: 1px solid {brd} !important; box-shadow: 0 4px 14px rgba(0,0,0,0.25); }}
-    div[data-testid="stMetricValue"] {{ font-size: 1.2rem !important; }}
-    div[data-testid="stMetricLabel"] p {{ font-size: 0.78rem !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+    div[data-testid="stMetric"] {{ background: rgba(17, 24, 39, 0.88) !important; backdrop-filter: blur(8px); padding: 8px 10px !important; border-radius: 12px; border: 1px solid {brd} !important; box-shadow: 0 4px 14px rgba(0,0,0,0.35); }}
+    div[data-testid="stMetricValue"] {{ font-size: 1.2rem !important; color: #ffffff !important; }}
+    div[data-testid="stMetricLabel"] p {{ font-size: 0.78rem !important; color: #cbd5e1 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
     div[data-testid="stMetricDelta"] {{ font-size: 0.74rem !important; }}
-    div[data-testid="stExpander"] {{ background: rgba(22, 27, 34, 0.72) !important; backdrop-filter: blur(6px); border-radius: 12px !important; border: 1px solid {brd} !important; }}
-    button[kind="primary"] {{ background: linear-gradient(135deg, {acc}, #0f172a 190%) !important; border: 1px solid {brd} !important; box-shadow: 0 3px 12px {brd}; font-weight: 600 !important; }}
+    div[data-testid="stExpander"] {{ background: rgba(17, 24, 39, 0.84) !important; backdrop-filter: blur(6px); border-radius: 12px !important; border: 1px solid {brd} !important; }}
+    button[kind="primary"] {{ background: linear-gradient(135deg, {acc}, #0f172a 190%) !important; color: #ffffff !important; border: 1px solid {brd} !important; box-shadow: 0 3px 12px {brd}; font-weight: 600 !important; }}
+    button[kind="secondary"] {{ background: rgba(30, 41, 59, 0.88) !important; color: #f8fafc !important; border: 1px solid {brd} !important; }}
+    input, textarea {{ background-color: #1e293b !important; color: #f8fafc !important; }}
     div[data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 0.35rem !important; }}
     div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width: 0 !important; flex: 1 1 0 !important; }}
     div[data-testid="stHorizontalBlock"] button {{ padding: 0.45rem 0.25rem !important; font-size: 0.84rem !important; border-radius: 10px !important; }}
@@ -145,8 +149,4 @@ elif cur_fn:
 st.divider()
 cp, cn = st.columns(2)
 if cur_idx > 0 and cp.button(f"◀ {labels[cur_idx - 1]}", key="nav_prev", use_container_width=True):
-    st.session_state["active_tab"], st.query_params["tab"] = labels[cur_idx - 1], mods[cur_idx - 1]; st.rerun()
-if cur_idx < len(labels) - 1 and cn.button(f"{labels[cur_idx + 1]} ▶", key="nav_next", use_container_width=True):
-    st.session_state["active_tab"], st.query_params["tab"] = labels[cur_idx + 1], mods[cur_idx + 1]; st.rerun()
-
-render_footer()
+                
