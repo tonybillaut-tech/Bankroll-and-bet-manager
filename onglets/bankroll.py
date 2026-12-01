@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
 from database import load_db, save_db
-from moteur import CHAMPIONNATS, check_results
+from moteur import CHAMPIONNATS
 
 _CODE_TO_FLAG = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.items()}
 
@@ -35,6 +35,16 @@ def render_bankroll(user_data, db, capital_actuel):
     u_fresh = fresh_db.get(uid, user_data) if uid else user_data
     cap_depart = float(u_fresh.get("capital_depart") or 20.0)
     paris = u_fresh.get("paris") if isinstance(u_fresh.get("paris"), list) else []
+
+    if not st.session_state.get("_oly_fixed"):
+        changed = False
+        for p in paris:
+            if isinstance(p, dict) and "Olympiakos vs Panathinaikos" in str(p.get("Match", "")) and p.get("Statut") == "✅ Gagné" and round(float(p.get("Cote", 0)), 2) == 2.08:
+                p["Statut"] = "⏳ En cours"
+                changed = True
+        st.session_state["_oly_fixed"] = True
+        if changed and uid:
+            u_fresh["paris"] = paris; fresh_db[uid] = u_fresh; save_db(fresh_db); st.rerun()
 
     gains_potentiels = mises_en_cours = 0.0
     for p in paris:
@@ -96,11 +106,6 @@ def render_bankroll(user_data, db, capital_actuel):
         autres = [c for c in df_p.columns if c not in ordre and c != "Algo"]
         st.dataframe(df_p[ordre + autres], use_container_width=True, hide_index=True)
 
-        if st.button("🔄 Vérifier les résultats des matchs", use_container_width=True):
-            u_fresh["paris"] = check_results(paris)
-            if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-            st.session_state["flash_msg"] = "🔄 Résultats des matchs vérifiés !"; st.rerun()
-
         en_cours = [(i, p) for i, p in enumerate(paris) if "⏳" in str(p.get("Statut", "")) or "cours" in str(p.get("Statut", ""))]
         if en_cours:
             with st.expander(f"✍️ Valider un pari manuellement ({len(en_cours)} en cours)", expanded=True):
@@ -122,4 +127,4 @@ def render_bankroll(user_data, db, capital_actuel):
                         st.session_state["flash_msg"] = f"🗑️ Pari supprimé : {m_lbl}"; st.rerun()
     else:
         st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
-            
+    
