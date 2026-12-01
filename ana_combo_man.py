@@ -1,12 +1,35 @@
 import streamlit as st
 from datetime import datetime
 from database import save_db
-from moteur import CHAMPIONNATS, fetch_matches
-from ana_core import pick_opt
+from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
+from ana_core import pick_opt, eval_match
+
+_CODE_TO_FD = {next(iter(v)): v for v in CHAMPIONNATS.values()}
+
+def _best_ai_pick(db, fd_tup, eq1, eq2, cote_user, pick_code):
+    v4c = get_v4_params(db, fd_tup)
+    df, _ = fetch_matches(fd_tup)
+    if df.empty:
+        return None
+    dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
+    cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5"),
+          (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, "🤖 V4"),
+          (float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, "⚛️ V6"),
+          (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, "👑 V7")]
+    _, best_m = max(cb)
+    t1, tn, t2, _, _, _ = eval_match(best_m, df, eq1, eq2, cote_user, 3.30, 3.30, dg, qc, ac, v4c)
+    probs = {"1": t1, "N": tn, "2": t2}
+    fav_k = max(probs, key=probs.get)
+    fav_lbl = f"1 ({eq1})" if fav_k == "1" else ("N (Nul)" if fav_k == "N" else f"2 ({eq2})")
+    p_user = max(1.0, probs.get(pick_code, 33.3))
+    juste = round(100.0 / p_user, 2)
+    edge = round(((cote_user / juste) - 1.0) * 100.0, 1)
+    avis = "💎 Value" if edge >= 8.0 else ("✅ Favori IA" if fav_k == pick_code else "⚠️ Outsider")
+    return {"mot": best_m, "fav": fav_lbl, "p_u": round(p_user, 1), "juste": juste, "edge": edge, "avis": avis}
 
 def render_combo_manual(db, user, u, cap):
     st.markdown("### 🎫 Créateur de Ticket Combiné Manuel")
-    st.caption("Compose librement un combiné de 2 à 6 matchs sans analyse IA.")
+    st.caption("Compose librement un combiné de 2 à 6 matchs et compare-le à l'IA.")
 
     lig = pick_opt("🏟️ Compétition", list(CHAMPIONNATS.keys()), "cm_lig", 0)
     fd = CHAMPIONNATS.get(lig)
@@ -23,7 +46,7 @@ def render_combo_manual(db, user, u, cap):
         st.warning("Choisis deux équipes différentes."); return
 
     c_ch, c_ct = st.columns([2, 1])
-    choix_map = {f"1 • {eq1}": f"Victoire {eq1} (1)", "N • Match Nul": "Match Nul (N)", f"2 • {eq2}": f"Victoire {eq2} (2)"}
+    choix_map = {f"1 • {eq1}": ("1", f"Victoire {eq1} (1)"), "N • Match Nul": ("N", "Match Nul (N)"), f"2 • {eq2}": ("2", f"Victoire {eq2} (2)")}
     sel_k = c_ch.selectbox("Issue choisie", list(choix_map.keys()), key="cm_issue")
     cote_in = c_ct.number_input("Cote", 1.01, 50.0, value=None, placeholder="1.85", step=0.05, key="cm_cote")
 
@@ -32,11 +55,13 @@ def render_combo_manual(db, user, u, cap):
         if not cote_in:
             st.warning("⚠️ Saisis la cote de ta sélection."); return
         match_lbl = f"{eq1} vs {eq2}"
+        p_code, p_lbl = choix_map[sel_k]
         legs[:] = [x for x in legs if x["match"] != match_lbl]
         if len(legs) >= 6:
             st.warning("Maximum 6 sélections par ticket combiné."); return
-        legs.append({"match": match_lbl, "lbl": choix_map[sel_k], "cote": round(float(cote_in), 2), "code": code_fd})
-        st.session_state["flash_msg"] = f"➕ Ajouté ({len(legs)}/6) : {match_lbl} → {choix_map[sel_k]} @ {float(cote_in):.2f}"
+        legs.append({"match": match_lbl, "eq1": eq1, "eq2": eq2, "p_code": p_code, "lbl": p_lbl, "cote": round(float(cote_in), 2), "code": code_fd})
+        st.session_state.pop("mcm_cmp", None)
+        st.session_state["flash_msg"] = f"➕ Ajouté ({len(legs)}/6) : {match_lbl} → {p_lbl} @ {float(cote_in):.2f}"
         st.rerun()
 
     if legs:
@@ -48,16 +73,38 @@ def render_combo_manual(db, user, u, cap):
             col_t, col_x = st.columns([5, 1])
             col_t.markdown(f"**{i+1}. {lg['match']}** • `{lg['lbl']}` @ **{lg['cote']:.2f}**")
             if col_x.button("✖️", key=f"mcm_del_{i}", use_container_width=True):
-                legs.pop(i); st.rerun()
+                legs.pop(i); st.session_state.pop("mcm_cmp", None); st.rerun()
 
         c_tot = round(c_tot, 2)
         def_m = min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap)))
         m_val = st.number_input("Mise du combiné (€)", 0.50, max(1.0, float(cap)), def_m, step=0.50, key="mcm_mise")
         st.info(f"📊 Cote totale : **{c_tot:.2f}** • Gain potentiel : **{round(m_val * c_tot, 2):.2f} €**")
 
+        if st.button("🤖 Comparer mon ticket avec l'IA Leader", use_container_width=True):
+            with st.spinner("Analyse comparative IA en cours..."):
+                rows, p_glob = [], 1.0
+                for lg in legs:
+                    fd_t = _CODE_TO_FD.get(lg["code"])
+                    res_ai = _best_ai_pick(db, fd_t, lg["eq1"], lg["eq2"], lg["cote"], lg["p_code"]) if fd_t else None
+                    if res_ai:
+                        p_glob *= (res_ai["p_u"] / 100.0)
+                        rows.append({"Match": lg["match"], "Toi 👤": f"{lg['p_code']} @{lg['cote']:.2f}", "IA 🤖": f"{res_ai['fav']} ({res_ai['mot']})", "Juste IA": f"{res_ai['juste']:.2f}", "Verdict": f"{res_ai['avis']} ({res_ai['edge']:+.0f}%)"})
+                st.session_state["mcm_cmp"] = {"rows": rows, "p_glob": round(p_glob * 100.0, 1), "c_tot": c_tot}
+
+        cmp_data = st.session_state.get("mcm_cmp")
+        if cmp_data and cmp_data.get("rows"):
+            import pandas as pd
+            st.dataframe(pd.DataFrame(cmp_data["rows"]), use_container_width=True, hide_index=True)
+            pg = cmp_data["p_glob"]
+            edge_g = round(((c_tot * (pg / 100.0)) - 1.0) * 100.0, 1)
+            if edge_g >= 5.0:
+                st.success(f"💎 **Consensus IA positif :** probabilité combinée estimée à **{pg:.1f}%** (Edge global **{edge_g:+.1f}%**).")
+            else:
+                st.warning(f"⚖️ **Avis IA prudent :** probabilité combinée estimée à **{pg:.1f}%** (Edge global **{edge_g:+.1f}%** vs cote **{c_tot:.2f}**).")
+
         b1, b2 = st.columns(2)
         if b1.button("🗑️ Vider le ticket", key="mcm_clr", use_container_width=True):
-            st.session_state["man_combo_legs"] = []; st.rerun()
+            st.session_state["man_combo_legs"] = []; st.session_state.pop("mcm_cmp", None); st.rerun()
         if len(legs) >= 2 and b2.button(f"📥 Valider ({m_val:.2f} €)", key="mcm_save", type="primary", use_container_width=True):
             codes = {x["code"] for x in legs}
             code_t = next(iter(codes)) if len(codes) == 1 else "MULTI"
@@ -71,7 +118,7 @@ def render_combo_manual(db, user, u, cap):
                 "Mise (€)": round(float(m_val), 2),
                 "Statut": "⏳ En cours"
             })
-            db[user] = u; save_db(db); st.session_state["man_combo_legs"] = []
+            db[user] = u; save_db(db); st.session_state["man_combo_legs"] = []; st.session_state.pop("mcm_cmp", None)
             st.session_state["flash_msg"] = f"✅ Ticket Combiné Manuel validé ({len(legs)} matchs • Cote {c_tot:.2f} • {m_val:.2f} €) !"
             st.rerun()
-      
+            
