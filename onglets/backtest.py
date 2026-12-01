@@ -41,7 +41,7 @@ def _split_dt(x: dict) -> tuple[str, str]:
     d_raw = str(x.get("date", "—"))
     if x.get("heure"): return d_raw, str(x.get("heure"))
     parts = d_raw.split(" ", 1)
-    return parts, (parts[1] if len(parts) > 1 else "04:30 UTC")
+    return parts[0], (parts[1] if len(parts) > 1 else "04:30 UTC")
 
 def render_backtest():
     st.subheader("📊 Backtest & Arène IA")
@@ -151,6 +151,4 @@ def render_backtest():
                                 j.update(pct=int(((i * 6 + mi) / (len(cibles) * 6)) * 85) + 11, msg=f"{nl} • {lb[mn]}")
                                 pm, _, cf, _, hm = simuler_df(dfw, cl_cap, marge, dnb, mn, cv, av, gv, 45, qv, axv)
                                 tp[mn], tg[mn] = tp[mn] + pm, tg[mn] + (cf - cl_cap); hs[mn].append(hm)
-                    if not j.get("stop"):
-                        ml = min((len(x) for l in hs.values() for x in l if len(x) > 0), default=0)
         
