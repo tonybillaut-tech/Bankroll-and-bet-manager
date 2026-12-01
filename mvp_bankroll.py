@@ -104,7 +104,7 @@ for _, mn, _ in pkgutil.iter_modules(["onglets"]):
         except Exception: pass
 
 nav = [("⚽ Analyse", "analyse", None), ("📊 Backtest", "backtest", None), ("📂 CSV", "donnees", None)] + extra
-labels, mods = [x[0] for x in nav], [x[1] for x in nav]
+labels, mods = [x for x in nav], [x for x in nav]
 st_tab = st.query_params.get("tab", "")
 if st.session_state.get("active_tab") not in labels: st.session_state["active_tab"] = labels[mods.index(st_tab)] if st_tab in mods else next(iter(labels))
 ci = labels.index(st.session_state["active_tab"]); _, cm, cfn = nav[ci]; _apply_theme(cm)
@@ -117,6 +117,9 @@ for rs in range(0, len(labels), 3):
             st.session_state["active_tab"], st.query_params["tab"] = lb, mods[rs + ic]; st.rerun()
 
 st.divider()
+if st.session_state.get("flash_msg"):
+    st.success(st.session_state.pop("flash_msg"))
+
 if cm == "analyse": render_analyse(user, db, cap, is_pro)
 elif cm == "backtest": render_backtest()
 elif cm == "donnees": render_donnees()
@@ -126,7 +129,7 @@ elif cfn:
 
 st.divider()
 cp, cn = st.columns(2)
-if ci > 0 and cp.button(f"◀ {labels[cur_idx-1 if 'cur_idx' in locals() else ci-1]}", key="nav_prev", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci-1], mods[ci-1]; st.rerun()
+if ci > 0 and cp.button(f"◀ {labels[ci-1]}", key="nav_prev", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci-1], mods[ci-1]; st.rerun()
 if ci < len(labels) - 1 and cn.button(f"{labels[ci+1]} ▶", key="nav_next", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci+1], mods[ci+1]; st.rerun()
 render_footer()
-                                                      
+                
