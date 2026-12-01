@@ -22,6 +22,12 @@ def count_recent_losses(paris: list) -> int:
         elif "✅" in st_p or "Gagné" in st_p: break
     return streak
 
+def _fmt_source(val) -> str:
+    s = str(val or "").strip()
+    if "Manuel" in s or "Humain" in s: return "👤 Humain"
+    if not s or s in ("—", "-", "None", "nan"): return "🤖 IA"
+    return s
+
 def render_bankroll(user_data, db, capital_actuel):
     st.subheader("💰 Gestion de Bankroll")
     fresh_db = load_db() or db
@@ -72,11 +78,22 @@ def render_bankroll(user_data, db, capital_actuel):
         if "Code" in df_p.columns:
             df_p["Ligue"] = df_p["Code"].map(_CODE_TO_FLAG).fillna(df_p["Code"])
             df_p = df_p.drop(columns=["Code"])
-        if "Moteur" not in df_p.columns:
-            df_p["Moteur"] = df_p.get("Algo", "—")
-        df_p["Moteur"] = df_p["Moteur"].fillna("—")
+        raw_m = df_p["Moteur"] if "Moteur" in df_p.columns else (df_p["Algo"] if "Algo" in df_p.columns else pd.Series(["—"] * len(df_p)))
+        df_p["Moteur"] = raw_m.map(_fmt_source)
+
+        f_opts = ["📋 Tout", "🤖 IA", "👤 Humain"]
+        if st.session_state.get("bk_src_flt") not in f_opts: st.session_state["bk_src_flt"] = "📋 Tout"
+        fcols = st.columns(3)
+        for fi, fl in enumerate(f_opts):
+            if fcols[fi].button(fl, key=f"bkf_{fi}", type="primary" if st.session_state["bk_src_flt"] == fl else "secondary", use_container_width=True):
+                st.session_state["bk_src_flt"] = fl; st.rerun()
+
+        flt = st.session_state["bk_src_flt"]
+        if flt == "🤖 IA": df_p = df_p[df_p["Moteur"] != "👤 Humain"]
+        elif flt == "👤 Humain": df_p = df_p[df_p["Moteur"] == "👤 Humain"]
+
         ordre = [c for c in ("Statut", "Ligue", "Match", "Pronostic", "Cote", "Mise (€)", "Moteur", "Date") if c in df_p.columns]
-        autres = [c for c in df_p.columns if c not in ordre]
+        autres = [c for c in df_p.columns if c not in ordre and c != "Algo"]
         st.dataframe(df_p[ordre + autres], use_container_width=True, hide_index=True)
 
         if st.button("🔄 Vérifier les résultats des matchs", use_container_width=True):
@@ -105,4 +122,4 @@ def render_bankroll(user_data, db, capital_actuel):
                         st.rerun()
     else:
         st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
-        
+                                          
