@@ -13,6 +13,15 @@ def _get_uid(db):
                 return v_users[v.strip().lower()]
     return st.session_state.get("user_id", "")
 
+def count_recent_losses(paris: list) -> int:
+    streak = 0
+    for p in reversed(paris or []):
+        if not isinstance(p, dict): continue
+        st_p = str(p.get("Statut", ""))
+        if "❌" in st_p or "Perdu" in st_p: streak += 1
+        elif "✅" in st_p or "Gagné" in st_p: break
+    return streak
+
 def render_bankroll(user_data, db, capital_actuel):
     st.subheader("💰 Gestion de Bankroll")
     fresh_db = load_db() or db
@@ -35,6 +44,21 @@ def render_bankroll(user_data, db, capital_actuel):
     c1, c2 = st.columns(2)
     c1.metric("📈 Si gain(s)", f"{round(capital_actuel + gains_potentiels, 2):.2f} €", delta=f"+{gains_potentiels:.2f} €" if mises_en_cours > 0 else "Aucun pari en cours")
     c2.metric("📉 Si perte(s)", f"{round(capital_actuel, 2):.2f} €", delta=f"-{mises_en_cours:.2f} € engagés" if mises_en_cours > 0 else "0.00 € en jeu", delta_color="inverse" if mises_en_cours > 0 else "off")
+
+    pertes_suite = count_recent_losses(paris)
+    dd_default = bool(st.session_state.get("anti_drawdown", u_fresh.get("anti_drawdown", False)))
+    dd_on = st.toggle("🛡️ Bouclier Anti-Drawdown (mise ÷ 2 après 3 pertes d'affilée)", value=dd_default, key="tgl_anti_dd")
+    if dd_on != dd_default:
+        st.session_state["anti_drawdown"] = dd_on
+        u_fresh["anti_drawdown"] = dd_on
+        if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
+    st.session_state["dd_factor"] = 0.5 if (dd_on and pertes_suite >= 3) else 1.0
+
+    if dd_on:
+        if pertes_suite >= 3:
+            st.warning(f"🛡️ **Bouclier actif ({pertes_suite} pertes consécutives)** : les mises conseillées dans `⚽ Analyse` sont automatiquement réduites de **50 %** jusqu'à la prochaine victoire.")
+        else:
+            st.caption(f"🛡️ Bouclier armé • Série actuelle : **{pertes_suite} / 3** perte(s) consécutive(s) (mises normales à 100 %).")
 
     with st.expander("⚙️ Modifier le montant de la Bankroll", expanded=False):
         nouveau_solde = st.number_input("Nouveau solde de Bankroll (€)", 1.0, 100000.0, float(capital_actuel), step=5.0, key="in_bk_act")
@@ -81,4 +105,4 @@ def render_bankroll(user_data, db, capital_actuel):
                         st.rerun()
     else:
         st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
-                             
+        
