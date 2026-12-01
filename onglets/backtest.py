@@ -37,6 +37,12 @@ def _fmt_top(txt: str) -> str:
             return f"{flag}{s[len(code):]}"
     return s
 
+def _split_dt(x: dict) -> tuple[str, str]:
+    d_raw = str(x.get("date", "—"))
+    if x.get("heure"): return d_raw, str(x.get("heure"))
+    parts = d_raw.split(" ", 1)
+    return parts, (parts[1] if len(parts) > 1 else "04:30 UTC")
+
 def render_backtest():
     st.subheader("📊 Backtest & Arène IA")
     db, tasks = load_db(), _bg()
@@ -64,16 +70,34 @@ def render_backtest():
         t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
         with st.expander("🧬 Journal des Auto-Trains Nocturnes (04h30)", expanded=False):
             if isinstance(t_logs, list) and t_logs:
-                df_logs = pd.DataFrame([{
-                    "Date": str(x.get("date", "—")),
-                    "Durée": str(x.get("duree", "—")),
-                    "Records": int(x.get("records", 0)),
-                    "🦖 V5": f"{float(x.get('v5', 0)):+.1f}%",
-                    "⚛️ V6": f"{float(x.get('v6', 0)):+.1f}%",
-                    "👑 V7": f"{float(x.get('v7', 0)):+.1f}%",
-                    "Top Ligue": _fmt_top(x.get("top", "—"))
-                } for x in t_logs])
-                st.dataframe(df_logs, use_container_width=True, hide_index=True)
+                simple_rows = []
+                for x in t_logs:
+                    dt_s, hr_s = _split_dt(x)
+                    simple_rows.append({"Date": dt_s, "Heure": hr_s, "Durée": str(x.get("duree", "—"))})
+                st.dataframe(pd.DataFrame(simple_rows), use_container_width=True, hide_index=True)
+
+                if st.button("📋 Rapport complet du dernier cycle", key="btn_rep_at", use_container_width=True):
+                    st.session_state["show_at_rep"] = not st.session_state.get("show_at_rep", False)
+                if st.session_state.get("show_at_rep", False):
+                    cur = next(iter(t_logs))
+                    dt_c, hr_c = _split_dt(cur)
+                    v5_v, v6_v, v7_v = float(cur.get("v5", 0)), float(cur.get("v6", 0)), float(cur.get("v7", 0))
+                    if len(t_logs) > 1:
+                        prv = t_logs[1]
+                        d_tot = round((v5_v - float(prv.get("v5", 0))) + (v6_v - float(prv.get("v6", 0))) + (v7_v - float(prv.get("v7", 0))), 1)
+                        delta_s = f"{d_tot:+.1f}% vs précédent" if abs(d_tot) >= 0.05 else "Stable (=)"
+                    else:
+                        delta_s = "Cycle de référence"
+                    st.info(
+                        f"**📋 Rapport Auto-Train — {dt_c} à {hr_c}**\n\n"
+                        f"• **Ligues évaluées :** {cur.get('ligues', f'{len(CHAMPIONNATS)}/{len(CHAMPIONNATS)}')}\n"
+                        f"• **Nouveaux records génétiques :** {int(cur.get('records', 0))}\n"
+                        f"• **Variation globale (Δ) :** {delta_s}\n"
+                        f"• **Moyennes IA :** 🦖 V5 **{v5_v:+.1f}%** • ⚛️ V6 **{v6_v:+.1f}%** • 👑 V7 **{v7_v:+.1f}%**\n"
+                        f"• **Meilleure performance :** {_fmt_top(cur.get('top', '—'))}"
+                    )
+                    if isinstance(cur.get("notes"), list) and cur["notes"]:
+                        st.caption("🏆 Ligues améliorées : " + " • ".join(_fmt_top(n) for n in cur["notes"]))
             else:
                 st.caption("⏳ Les prochains entraînements automatiques (chaque nuit à 04h30) s'afficheront ici dès la fin du prochain cycle.")
         return
@@ -129,17 +153,4 @@ def render_backtest():
                                 tp[mn], tg[mn] = tp[mn] + pm, tg[mn] + (cf - cl_cap); hs[mn].append(hm)
                     if not j.get("stop"):
                         ml = min((len(x) for l in hs.values() for x in l if len(x) > 0), default=0)
-                        j.update(res={k: (lb[k], round(cap_i + tg[k], 2), round((tg[k] / cap_i) * 100, 1), tp[k]) for k in km}, c={lb[k]: [round(sum(z), 2) for z in zip(*[x[-ml:] for x in hs[k] if len(x) >= ml])] for k in km if ml > 0})
-            finally: j.update(run=False, pct=100, msg="✅ Terminé !")
-        threading.Thread(target=_w, daemon=True).start(); st.rerun()
-
-    if isinstance(job, dict) and job.get("res"):
-        if not job.get("notified"):
-            job["notified"] = True
-            st.toast(f"✅ {'Entraînement' if kind == 'tr' else 'Duel IA'} terminé sur {lig} !", icon="🏆")
-        if kind == "tr": st.success(f"✅ **{lig}** : entraînement terminé et enregistré !")
-        else:
-            for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
-                for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
-            if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-                                                                                            
+        
