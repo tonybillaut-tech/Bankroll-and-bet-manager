@@ -26,7 +26,7 @@ def _manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd):
         if st.button(f"📥 Enregistrer ce pari ({m_val:.2f} €)", key=f"man_btn_{eq1}_{eq2}", use_container_width=True):
             lbl_m, cote_m = opts[ch]
             u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
-            db[user] = u; save_db(db); st.toast("✅ Pari humain enregistré !"); st.rerun()
+            db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari humain enregistré : {lbl_m} @ {cote_m:.2f} ({m_val:.2f} €)"; st.rerun()
 
 def render_analyse(*args):
     db = load_db()
@@ -77,7 +77,7 @@ def render_analyse(*args):
             if cb1.button("🗑️ Vider", key="cb_clr", use_container_width=True): st.session_state["combo_legs"] = []; st.rerun()
             if len(legs) >= 2 and cb2.button(f"📥 Enregistrer ({m_cb:.2f} €)", key="cb_save", type="primary", use_container_width=True):
                 u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": next(iter(legs)).get("code", code_fd), "Moteur": "🎫 Combiné", "Match": " + ".join(x["match"] for x in legs), "Pronostic": " | ".join(x["lbl"] for x in legs), "Cote": c_tot, "Mise (€)": m_cb, "Statut": "⏳ En cours"})
-                db[user] = u; save_db(db); st.session_state["combo_legs"] = []; st.rerun()
+                db[user] = u; save_db(db); st.session_state["combo_legs"] = []; st.session_state["flash_msg"] = f"✅ Ticket Combiné enregistré ({m_cb:.2f} €) !"; st.rerun()
 
     eq1, eq2 = pick_opt("🏠 Domicile", eqs, "a_eq1", 0), pick_opt("✈️ Extérieur", eqs, "a_eq2", 1)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
@@ -114,9 +114,7 @@ def render_analyse(*args):
                 if ab1.button("➕ Combiné", key=f"cb_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), res.get("code", "")); st.rerun()
                 if ab2.button(f"📥 Enregistrer ({mise:.2f} €)", key=f"sv_{lbl}", use_container_width=True):
                     u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
-                    db[user] = u; save_db(db); st.toast("✅ Pari ajouté !"); st.rerun()
+                    db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari enregistré : {lbl} @ {c_re:.2f} ({mise:.2f} €)"; st.rerun()
         if not found: st.warning("🛡️ **Aucun Value Bet détecté.**")
         _manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, res.get("code", code_fd))
-        if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
-        gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
-        
+            
