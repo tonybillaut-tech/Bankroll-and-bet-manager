@@ -48,7 +48,7 @@ def render_combo_manual(db, user, u, cap):
     eq2 = pick_opt("✈️ Extérieur", eqs, "cm_eq2", 1)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
 
-    c_ch, c_ct = st.columns()
+    c_ch, c_ct = st.columns([2, 1])
     choix_map = {f"1 • {eq1}": ("1", f"Victoire {eq1} (1)"), "N • Match Nul": ("N", "Match Nul (N)"), f"2 • {eq2}": ("2", f"Victoire {eq2} (2)")}
     sel_k = c_ch.selectbox("Issue choisie", list(choix_map.keys()), key="cm_issue")
     cote_in = c_ct.number_input("Cote", 1.01, 50.0, value=None, placeholder="1.85", step=0.05, key="cm_cote")
@@ -72,8 +72,8 @@ def render_combo_manual(db, user, u, cap):
         for i, lg in enumerate(legs):
             c_tot *= lg["cote"]
             can_dnb = lg["p_code"] in ("1", "2")
-            cols = st.columns() if can_dnb else st.columns()
-            cols.markdown(f"**{i+1}. {lg['match']}** • `{lg['lbl']}` @ **{lg['cote']:.2f}**")
+            cols = st.columns([4, 2, 1]) if can_dnb else st.columns([5, 1])
+            cols[0].markdown(f"**{i+1}. {lg['match']}** • `{lg['lbl']}` @ **{lg['cote']:.2f}**")
             if can_dnb:
                 dnb_lbl = "✅ DNB" if lg.get("dnb") else "🔄 DNB"
                 if cols[1].button(dnb_lbl, key=f"mcm_dnb_{i}", type="primary" if lg.get("dnb") else "secondary", use_container_width=True):
@@ -87,7 +87,7 @@ def render_combo_manual(db, user, u, cap):
                 legs.pop(i); st.session_state.pop("mcm_cmp", None); st.session_state.pop("mcm_dnb_edit", None); st.rerun()
 
             if st.session_state.get("mcm_dnb_edit") == i:
-                dc1, dc2 = st.columns()
+                dc1, dc2 = st.columns([2, 1])
                 c_dnb_new = dc1.number_input("Cote DNB bookmaker", 1.01, 50.0, value=max(1.01, round(lg["base_cote"] * 0.72, 2)), step=0.05, key=f"mcm_dnb_in_{i}")
                 if dc2.button("OK", key=f"mcm_dnb_ok_{i}", type="primary", use_container_width=True):
                     eq_n = lg["eq1"] if lg["p_code"] == "1" else lg["eq2"]
@@ -140,3 +140,4 @@ def render_combo_manual(db, user, u, cap):
             db[user] = u; save_db(db); st.session_state["man_combo_legs"] = []; st.session_state.pop("mcm_cmp", None); st.session_state.pop("mcm_dnb_edit", None)
             st.session_state["flash_msg"] = f"✅ Ticket Combiné Manuel validé ({len(legs)} matchs • Cote {c_tot:.2f} • {m_val:.2f} €) !"
             st.rerun()
+    
