@@ -1,129 +1,91 @@
 import streamlit as st
-import importlib, pkgutil, inspect, hashlib, hmac
-from database import load_db, save_db, hash_pin
-from moteur import get_cap
-from onglets.analyse import render_analyse
-from onglets.backtest import render_backtest
-from onglets.donnees import render_donnees
+import pandas as pd
+import math
+from datetime import datetime
+from database import save_db
+from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
+from ana_core import pick_opt, eval_match, add_combo
+from ana_refine import render_refine
 
-st.set_page_config(page_title="SmartStake — Value Bet & Bankroll IA", page_icon="⚽", layout="centered")
-is_android = st.query_params.get("platform", "") == "android"
+_TIER = {"FL1": 1, "PL": 1, "PD": 1, "SA": 1, "BL1": 1, "PPL": 1, "DED": 1, "BJL": 1, "TSL": 1, "SPL": 1, "GSL": 1, "BSA": 1, "CL": 1, "FL2": 2, "ELC": 2, "SD": 2, "SB": 2, "BL2": 2, "EL1": 3}
 
-def make_token(u: str, ph: str) -> str:
-    sec = st.secrets.get("SUPABASE_KEY", "smartstake_secret_2026").encode("utf-8")
-    return hmac.new(sec, f"{u.lower()}:{ph}".encode("utf-8"), hashlib.sha256).hexdigest()
+def _cup_adj(t1, tn, t2, l1, l2, gap):
+    if gap == 0: return t1, tn, t2, l1, l2
+    f = 1.20 ** abs(gap)
+    l1, l2 = (l1 / f, l2 * f) if gap > 0 else (l1 * f, l2 / f)
+    p1 = sum((math.exp(-l1)*(l1**i)/math.factorial(i))*(math.exp(-l2)*(l2**j)/math.factorial(j)) for i in range(6) for j in range(i))
+    pn = sum((math.exp(-l1)*(l1**i)/math.factorial(i))*(math.exp(-l2)*(l2**i)/math.factorial(i)) for i in range(6))
+    p2 = max(0.01, 1.0 - p1 - pn)
+    t1, tn, t2 = t1*0.45 + p1*55.0, tn*0.45 + pn*55.0, t2*0.45 + p2*55.0
+    s = max(1.0, t1 + tn + t2)
+    return round(t1*100/s, 1), round(tn*100/s, 1), round(t2*100/s, 1), round(l1, 2), round(l2, 2)
 
-def render_footer():
-    st.divider()
-    st.caption("🔞 **Réservé aux +18 ans.** Outil d'aide à la décision mathématique : aucun gain garanti. Aide : **09 74 75 13 13** ou [joueurs-info-service.fr](https://joueurs-info-service.fr)")
+def render_cup(db, user, u, cap, is_pro, essai, dd_m):
+    all_l = list(CHAMPIONNATS.keys())
+    l1_n, l2_n = pick_opt("🏠 Ligue Domicile", all_l, "a_cup_l1", 0), pick_opt("✈️ Ligue Extérieur", all_l, "a_cup_l2", 0)
+    fd1, fd2 = CHAMPIONNATS.get(l1_n), CHAMPIONNATS.get(l2_n)
+    c1_f, c2_f = next(iter(fd1)), next(iter(fd2))
+    gap = _TIER.get(c1_f, 1) - _TIER.get(c2_f, 1)
+    v4c = get_v4_params(db, fd1 if gap <= 0 else fd2)
+    with st.spinner("Chargement des deux ligues..."):
+        df1, e1 = fetch_matches(fd1)
+        df2, e2 = (df1, e1) if fd1 == fd2 else fetch_matches(fd2)
+    if df1.empty or df2.empty: st.error(f"⚠️ Flux indisponible ({e1 or e2})."); return
+    cb_c = ["HomeTeam", "AwayTeam", "FTHG", "FTAG", "FTR"]
+    df = pd.concat([df1[cb_c], df2[cb_c]], ignore_index=True).drop_duplicates()
+    eqs1, eqs2 = sorted(set(df1["HomeTeam"]).union(df1["AwayTeam"])), sorted(set(df2["HomeTeam"]).union(df2["AwayTeam"]))
+    if gap != 0: st.info(f"⚖️ **Écart hiérarchique (D{_TIER.get(c1_f,1)} vs D{_TIER.get(c2_f,1)})** : ajustement de niveau actif.")
 
-_TH = {
-    "analyse": ("radial-gradient(circle at 50% 0%,#0d3b29 0%,#091c16 42%,#0b0f14 100%)", "#10b981", "rgba(16,185,129,0.28)"),
-    "backtest": ("radial-gradient(circle at 50% 0%,#13254c 0%,#0b1429 45%,#0b0f14 100%)", "#3b82f6", "rgba(59,130,246,0.30)"),
-    "donnees": ("radial-gradient(circle at 50% 0%,#0e3342 0%,#091a24 45%,#0b0f14 100%)", "#06b6d4", "rgba(6,182,212,0.28)"),
-    "bankroll": ("radial-gradient(circle at 50% 0%,#113038 0%,#0b1a20 45%,#0b0f14 100%)", "#14b8a6", "rgba(20,184,166,0.28)"),
-    "stats": ("radial-gradient(circle at 50% 0%,#24194a 0%,#120e26 45%,#0b0f14 100%)", "#8b5cf6", "rgba(139,92,246,0.30)"),
-    "vip": ("radial-gradient(circle at 50% 0%,#3d2b0b 0%,#1d1508 45%,#0b0f14 100%)", "#f59e0b", "rgba(245,158,11,0.35)"),
-    "guide": ("radial-gradient(circle at 50% 0%,#1b283b 0%,#101722 45%,#0b0f14 100%)", "#60a5fa", "rgba(96,165,250,0.28)"),
-}
+    dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
+    lv7, lv6 = ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
+    moteurs = [lv7, lv6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
+    cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, "🤖 V4 Méta-IA")]
+    if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7)])
+    _, best_m = max(cb)
+    sig = f"cup:{c1_f}:{c2_f}"
+    if st.session_state.get("_ana_last_lig") != sig or st.session_state.get("ana_moteur") not in moteurs: st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = sig, best_m
+    algo = st.radio(f"Moteur (🏆 Leader : {best_m})", moteurs, key="ana_moteur", horizontal=True)
 
-def _apply_theme(mk: str):
-    k = "bankroll" if ("bank" in mk or "hist" in mk) else ("stats" if "stat" in mk else ("vip" if ("vip" in mk or "abo" in mk) else ("guide" if ("info" in mk or "guide" in mk) else mk)))
-    bg, acc, brd = _TH.get(k, _TH["analyse"])
-    st.markdown(f"""<style>
-    .stApp {{ background:{bg}!important; background-attachment:fixed!important; color:#f1f5f9!important; }}
-    .stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp p,.stApp label,.stApp li,.stApp span {{ color:#f1f5f9!important; }}
-    .stApp small,.stApp [data-testid="stCaptionContainer"] p {{ color:#cbd5e1!important; }}
-    .block-container {{ padding-top:1.2rem; padding-bottom:2rem; }}
-    div[data-testid="stMetric"] {{ background:rgba(17,24,39,0.88)!important; backdrop-filter:blur(8px); padding:8px 10px!important; border-radius:12px; border:1px solid {brd}!important; }}
-    div[data-testid="stMetricValue"] {{ font-size:1.2rem!important; color:#fff!important; }}
-    div[data-testid="stMetricLabel"] p {{ font-size:0.78rem!important; color:#cbd5e1!important; }}
-    div[data-testid="stExpander"] {{ background:rgba(17,24,39,0.84)!important; border-radius:12px!important; border:1px solid {brd}!important; }}
-    button[kind="primary"] {{ background:linear-gradient(135deg,{acc},#0f172a 190%)!important; color:#fff!important; border:1px solid {brd}!important; }}
-    button[kind="secondary"] {{ background:rgba(30,41,59,0.88)!important; color:#f8fafc!important; border:1px solid {brd}!important; }}
-    input,textarea {{ background-color:#1e293b!important; color:#f8fafc!important; }}
-    div[data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap!important; gap:0.35rem!important; }}
-    div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width:0!important; flex:1 1 0!important; }}
-    div[data-testid="stHorizontalBlock"] button {{ padding:0.45rem 0.25rem!important; font-size:0.84rem!important; border-radius:10px!important; }}
-    </style>""", unsafe_allow_html=True)
+    eq1, eq2 = pick_opt("🏠 Domicile", eqs1, "a_cup_e1", 0), pick_opt("✈️ Extérieur", eqs2, "a_cup_e2", 1 if eqs1 == eqs2 else 0)
+    if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
+    k1, kn, k2 = st.columns(3)
+    c1_b, cn_b, c2_b = k1.number_input("Cote 1", 1.01, 50.0, value=None, placeholder="2.10", step=0.05), kn.number_input("Cote N", 1.01, 50.0, value=None, placeholder="3.30", step=0.05), k2.number_input("Cote 2", 1.01, 50.0, value=None, placeholder="3.40", step=0.05)
+    dnb, r_pct = st.toggle("🔄 Remboursé si Nul (DNB)", False), st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
 
-_apply_theme("analyse")
-st.title("⚽ SmartStake")
-st.caption("v13.0 • V2, V3, V4, 🦖 V5 Darwin, ⚛️ V6 Quant & 👑 V7 Apex")
+    if st.button("🚀 Analyser le match de Coupe", type="primary", use_container_width=True):
+        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes."); return
+        if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
+        if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
+        if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
+        t1, tn, t2, l1, l2, _ = eval_match(algo, df, eq1, eq2, c1_b, cn_b, c2_b, dg, qc, ac, v4c)
+        t1, tn, t2, l1, l2 = _cup_adj(t1, tn, t2, l1, l2, gap)
+        st.session_state["last_cup"] = {"eq1": eq1, "eq2": eq2, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "r": r_pct}
 
-db = load_db()
-if "user" not in st.session_state: st.session_state["user"] = ""
-if not st.session_state["user"]:
-    su, st_k = st.query_params.get("u", ""), st.query_params.get("t", "")
-    if su and st_k and isinstance(db, dict):
-        m = next((k for k in db if k != "_v4_meta" and k.lower() == su.lower()), None)
-        if m and hmac.compare_digest(st_k, make_token(m, str(db[m].get("pin_hash", "")))): st.session_state["user"] = m
-
-if not st.session_state["user"]:
-    t1, t2 = st.tabs(["🔐 Connexion", "📝 Créer un compte"])
-    with t1:
-        ui, pi = st.text_input("Identifiant", key="login_u").strip(), st.text_input("Code PIN", type="password", key="login_p").strip()
-        stay = st.checkbox("🔒 Rester connecté", value=True)
-        if st.button("Se connecter", type="primary", use_container_width=True):
-            mu = next((k for k in db if k != "_v4_meta" and k.lower() == ui.lower()), None)
-            if mu and (not db[mu].get("pin_hash") or db[mu].get("pin_hash") == hash_pin(pi)):
-                st.session_state["user"] = mu
-                if stay: st.query_params["u"], st.query_params["t"] = mu, make_token(mu, str(db[mu].get("pin_hash", "")))
-                st.rerun()
-            else: st.error("Identifiant ou PIN incorrect.")
-    with t2:
-        nu, np_i, cd = st.text_input("Identifiant", key="reg_u").strip(), st.text_input("Code PIN (4-8 car.)", type="password", key="reg_p").strip(), st.number_input("Capital (€)", 5.0, 50000.0, 20.0, step=5.0)
-        if st.button("Créer mon compte", type="primary", use_container_width=True):
-            if len(nu) < 3 or nu == "_v4_meta" or any(k.lower() == nu.lower() for k in db) or len(np_i) < 4: st.warning("Vérifie l'identifiant (≥3 car.) et le PIN (≥4 car.).")
-            else:
-                ph = hash_pin(np_i); db[nu] = {"capital_depart": float(cd), "paris": [], "is_pro": False, "essai": 0, "pin_hash": ph}; save_db(db)
-                st.session_state["user"] = nu; st.query_params["u"], st.query_params["t"] = nu, make_token(nu, ph); st.rerun()
-    render_footer(); st.stop()
-
-user = st.session_state["user"]; st.session_state["user_id"] = user
-ud = db.get(user, {"capital_depart": 20.0, "paris": [], "is_pro": False, "essai": 0})
-cap, is_pro, ef = get_cap(ud), bool(ud.get("is_pro", False)), int(ud.get("essai") or 0)
-c1, c2, c3 = st.columns(3)
-c1.markdown(f"👤 **{user}** {'👑 `VIP PRO`' if is_pro else f'🆓 `Essai ({ef}/10)`'}"); c2.markdown(f"💰 Capital : **{cap:.2f} €**")
-if c3.button("🚪 Quitter", use_container_width=True):
-    st.session_state["user"] = st.session_state["user_id"] = ""
-    for qp in ("u", "t", "tab"):
-        if qp in st.query_params: del st.query_params[qp]
-    st.rerun()
-
-extra = []
-for _, mn, _ in pkgutil.iter_modules(["onglets"]):
-    if mn not in ("analyse", "backtest", "donnees", "bt_core"):
-        try:
-            mod = importlib.import_module(f"onglets.{mn}")
-            fn = next((v for k, v in inspect.getmembers(mod, inspect.isfunction) if k.startswith("render_")), None)
-            if fn: extra.append(("📜 Bankroll" if ("bank" in mn or "hist" in mn) else ("📈 Stats" if "stat" in mn else ("💎 VIP" if ("vip" in mn or "abo" in mn) else ("📘 Guide" if ("info" in mn or "guide" in mn) else f"📌 {mn.capitalize()}"))), mn, fn))
-        except Exception: pass
-
-nav = [("⚽ Analyse", "analyse", None), ("📊 Backtest", "backtest", None), ("📂 CSV", "donnees", None)] + extra
-lbls, mods = [x[0] for x in nav], [x[1] for x in nav]
-st_tab = st.query_params.get("tab", "")
-if st.session_state.get("active_tab") not in lbls: st.session_state["active_tab"] = lbls[mods.index(st_tab)] if st_tab in mods else next(iter(lbls))
-ci = lbls.index(st.session_state["active_tab"]); _, cm, cfn = nav[ci]; _apply_theme(cm)
-
-for rs in range(0, len(lbls), 3):
-    cols = st.columns(3)
-    for ic in range(min(3, len(lbls) - rs)):
-        lb = lbls[rs + ic]
-        if cols[ic].button(lb, key=f"nav_{rs+ic}", type="primary" if st.session_state["active_tab"] == lb else "secondary", use_container_width=True):
-            st.session_state["active_tab"], st.query_params["tab"] = lb, mods[rs + ic]; st.rerun()
-
-st.divider()
-if cm == "analyse": render_analyse(user, db, cap, is_pro)
-elif cm == "backtest": render_backtest()
-elif cm == "donnees": render_donnees()
-elif cfn:
-    np_ = len(inspect.signature(cfn).parameters)
-    _ = cfn() if np_ == 0 else (cfn(db, user) if np_ == 2 else (cfn(ud, db, cap) if np_ == 3 else cfn(db, user, is_pro, is_android)))
-
-st.divider()
-cp, cn = st.columns(2)
-if ci > 0 and cp.button(f"◀ {lbls[ci-1]}", key="nav_prev", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = lbls[ci-1], mods[ci-1]; st.rerun()
-if ci < len(lbls) - 1 and cn.button(f"{lbls[ci+1]} ▶", key="nav_next", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = lbls[ci+1], mods[ci+1]; st.rerun()
-render_footer()
-        
+    res = st.session_state.get("last_cup")
+    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
+        t1, tn, t2, l1, l2, c1_b, cn_b, c2_b, dnb, r_pct = res["t1"], res["tn"], res["t2"], res["l1"], res["l2"], res["c1"], res["cn"], res["c2"], res["dnb"], res["r"]
+        m1, mn, m2 = st.columns(3)
+        m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste {100/max(1.0, t1):.2f}")
+        mn.metric("🤝 Nul", f"{tn:.1f}%", f"Juste {100/max(1.0, tn):.2f}")
+        m2.metric(f"✈️ {eq2}", f"{t2:.1f}%", f"Juste {100/max(1.0, t2):.2f}")
+        tot = max(1.0, t1 + tn + t2)
+        cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1_b*(cn_b-1)/cn_b), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2_b*(cn_b-1)/cn_b)] if dnb else [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1_b), ("Match Nul (N)", tot/max(1.0, tn), cn_b), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2_b)]
+        found = False
+        for lbl, c_th, c_re in cands:
+            edge = ((c_re / c_th) - 1.0) * 100.0
+            if edge >= 8.0 and c_re >= 1.50:
+                found = True
+                mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m, 2)
+                st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
+                ab1, ab2 = st.columns(2)
+                if ab1.button("➕ Combiné", key=f"cbc_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), "CUP"); st.rerun()
+                if ab2.button(f"📥 Enregistrer ({mise:.2f} €)", key=f"svc_{lbl}", use_container_width=True):
+                    u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
+                    db[user] = u; save_db(db); st.toast("✅ Pari Coupe ajouté !"); st.rerun()
+        if not found: st.warning("🛡️ **Aucun Value Bet détecté.**")
+        if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
+        gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
+        top_p, top_s = next(iter(gs))
+        with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
+            for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
+                
