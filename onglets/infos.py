@@ -41,7 +41,14 @@ def render_infos():
           * **🛑 Contradiction frontale :** l'analyse classique et la spécialisation votent en sens opposé → **abstention conseillée (`0 €`)**.
         """)
 
-    with st.expander("5️⃣ Lire l'Arène IA (`📊 Backtest`, `🏆 Top 10` & Auto-Train Nocturne)"):
+    with st.expander("5️⃣ Mode Coupe Nationale (`🏆 Multi-divisions`)"):
+        st.markdown("""
+        * Active l'interrupteur **`🏆 Mode Coupe`** en haut de **`⚽ Analyse`** pour étudier un match opposant deux équipes de championnats différents (*Coupe de France*, *FA Cup*, *DFB-Pokal*, *Copa del Rey*, *Coppa Italia*...).
+        * **Correction hiérarchique automatique :** SmartStake détecte l'écart de division (`D1`, `D2`, `D3`) et ajuste la puissance offensive et défensive (`±20 %` par palier) pour éviter de surestimer un club de division inférieure.
+        * **Réflexes Coupe :** saisis toujours les cotes sur les **90 minutes réglementaires** (hors prolongations), puis valide manuellement l'issue du match dans **`📜 Bankroll`**.
+        """)
+
+    with st.expander("6️⃣ Lire l'Arène IA (`📊 Backtest`, `🏆 Top 10` & Auto-Train Nocturne)"):
         st.markdown("""
         * **Le ROI (%) :** un ROI de **`+15 %`** signifie que pour `100 €` misés au total sur la saison simulée, l'IA a généré **`+15 €` de bénéfice net**.
         * **Évolution nocturne autonome (`04h30`) :** chaque nuit, nos algorithmes ré-évaluent les **19 championnats** et ne conservent que les nouveaux records génétiques. Tu peux consulter l'historique et le rapport complet dans **`🏆 Top 10 > 🧬 Journal des Auto-Trains`**.
@@ -51,7 +58,7 @@ def render_infos():
           * **`🏆 Top 10` :** classement officiel des **19 championnats** et podium global des IA.
         """)
 
-    with st.expander("6️⃣ Gestion de Bankroll, Bouclier Anti-Drawdown & Kelly"):
+    with st.expander("7️⃣ Gestion de Bankroll, Bouclier Anti-Drawdown & Kelly"):
         st.markdown("""
         * **Critère de Kelly fractionné :** SmartStake calcule automatiquement une micro-mise proportionnelle à ton capital et à ton avantage (`0,5 %` à `3 %` de la bankroll) pour résister aux séries perdantes normales.
         * **🛡️ Bouclier Anti-Drawdown (optionnel dans `📜 Bankroll`) :** activable et désactivable en un tap. Lorsqu'il est armé et que tu subis **3 pertes consécutives**, il réduit automatiquement les mises conseillées de **50 %** jusqu'à ta prochaine victoire.
