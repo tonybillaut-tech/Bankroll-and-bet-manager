@@ -1,4 +1,5 @@
 import os, io, time, requests
+from datetime import datetime
 import pandas as pd
 from algo_v4 import calc_v4_meta
 from algo_v5 import run_evolution, predict_with_genome, extract_features_row
@@ -83,11 +84,15 @@ def eval_darwin(df, genome, elo_dict):
     return paris, round(((cap - 100.0) / max(1.0, mise_tot)) * 100, 1)
 
 if __name__ == "__main__":
+    t0 = time.time()
     db = load_db()
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
         db["_v4_meta"] = {}
 
     grille = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
+    records = 0
+    v5_list, v6_list, v7_list = [], [], []
+    best_league_txt, best_league_roi = "—", -999.0
 
     for fd, csv in LIGUES.items():
         df, real = fetch_data(fd, csv)
@@ -128,6 +133,7 @@ if __name__ == "__main__":
                     final_v5_roi = round(float(roi_v5), 1)
                     final_v5_p = int(p_v5)
                     tag = "Nouveau record"
+                    records += 1
 
                 old_q_roi = old_cfg.get("quant_roi")
                 if old_q_roi is not None and float(old_q_roi) > float(broiq) and old_cfg.get("quant_params"):
@@ -138,6 +144,7 @@ if __name__ == "__main__":
                     final_q_cfg = bq_cfg
                     final_q_roi = round(float(broiq), 1)
                     final_q_p = int(bpq)
+                    records += 1
 
                 seed_ax = old_cfg.get("apex_params")
                 bax_cfg, broiax, bpax = evolve_apex(df, darwin_genes=final_genes, quant_params=final_q_cfg, seed_apex=seed_ax, n_iter=65)
@@ -150,6 +157,15 @@ if __name__ == "__main__":
                     final_ax_cfg = bax_cfg
                     final_ax_roi = round(float(broiax), 1)
                     final_ax_p = int(bpax)
+                    records += 1
+
+                v5_list.append(final_v5_roi)
+                v6_list.append(final_q_roi)
+                v7_list.append(final_ax_roi)
+                top_l = max([(final_v5_roi, "🦖 V5"), (final_q_roi, "⚛️ V6"), (final_ax_roi, "👑 V7")])
+                if top_l > best_league_roi:
+                    best_league_roi = top_l
+                    best_league_txt = f"{fd} ({top_l[1]} {top_l:+.1f}%)"
 
                 db["_v4_meta"][fd] = {
                     "C": float(bc), "alpha": round(float(ba), 2), "trained": True,
@@ -162,5 +178,21 @@ if __name__ == "__main__":
         if not real:
             time.sleep(6.1)
 
-    r = requests.patch(f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta", headers=_sb_headers(), json={"v4_meta": db["_v4_meta"]}, timeout=15)
+    logs = db["_v4_meta"].get("_train_logs")
+    if not isinstance(logs, list):
+        logs = []
+    dur_min = round((time.time() - t0) / 60.0, 1)
+    logs.insert(0, {
+        "date": datetime.utcnow().strftime("%d/%m %H:%M UTC"),
+        "duree": f"{dur_min} min",
+        "records": int(records),
+        "v5": round(sum(v5_list) / max(1, len(v5_list)), 1),
+        "v6": round(sum(v6_list) / max(1, len(v6_list)), 1),
+        "v7": round(sum(v7_list) / max(1, len(v7_list)), 1),
+        "top": best_league_txt
+    })
+    db["_v4_meta"]["_train_logs"] = logs[:20]
+
+    r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": db["_v4_meta"]}, timeout=15)
     print("Sauvegarde Supabase:", r.status_code)
+                
