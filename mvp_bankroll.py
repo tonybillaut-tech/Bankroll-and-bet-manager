@@ -23,29 +23,39 @@ def render_footer():
         "[Règles de confidentialité](https://github.com)"
     )
 
-st.markdown("""<style>
-.block-container { padding-top: 1.2rem; padding-bottom: 2rem; }
-div[data-testid="stMetric"] { background: #161b22; padding: 6px 8px !important; border-radius: 10px; border: 1px solid #2b313a; }
-div[data-testid="stMetricValue"] { font-size: 1.2rem !important; }
-div[data-testid="stMetricLabel"] p { font-size: 0.78rem !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-div[data-testid="stMetricDelta"] { font-size: 0.74rem !important; }
-div[data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 0.35rem !important; }
-div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 0 !important; }
-div[data-testid="stHorizontalBlock"] button { padding: 0.45rem 0.25rem !important; font-size: 0.84rem !important; }
-</style>""", unsafe_allow_html=True)
+_THEMES = {
+    "analyse": ("radial-gradient(circle at 50% 0%, #0d3b29 0%, #091c16 42%, #0b0f14 100%)", "#10b981", "rgba(16,185,129,0.22)"),
+    "backtest": ("radial-gradient(circle at 50% 0%, #13254c 0%, #0b1429 45%, #0b0f14 100%)", "#3b82f6", "rgba(59,130,246,0.25)"),
+    "donnees": ("radial-gradient(circle at 50% 0%, #0e3342 0%, #091a24 45%, #0b0f14 100%)", "#06b6d4", "rgba(6,182,212,0.22)"),
+    "bankroll": ("radial-gradient(circle at 50% 0%, #113038 0%, #0b1a20 45%, #0b0f14 100%)", "#14b8a6", "rgba(20,184,166,0.22)"),
+    "stats": ("radial-gradient(circle at 50% 0%, #24194a 0%, #120e26 45%, #0b0f14 100%)", "#8b5cf6", "rgba(139,92,246,0.25)"),
+    "vip": ("radial-gradient(circle at 50% 0%, #3d2b0b 0%, #1d1508 45%, #0b0f14 100%)", "#f59e0b", "rgba(245,158,11,0.32)"),
+    "guide": ("radial-gradient(circle at 50% 0%, #1b283b 0%, #101722 45%, #0b0f14 100%)", "#60a5fa", "rgba(96,165,250,0.22)"),
+}
 
+def _apply_theme(mod_key: str):
+    k = "bankroll" if ("bank" in mod_key or "hist" in mod_key) else ("stats" if "stat" in mod_key else ("vip" if ("vip" in mod_key or "abo" in mod_key) else ("guide" if ("info" in mod_key or "guide" in mod_key) else mod_key)))
+    bg, acc, brd = _THEMES.get(k, _THEMES["analyse"])
+    st.markdown(f"""<style>
+    .stApp {{ background: {bg} !important; background-attachment: fixed !important; }}
+    .block-container {{ padding-top: 1.2rem; padding-bottom: 2rem; }}
+    div[data-testid="stMetric"] {{ background: rgba(22, 27, 34, 0.78) !important; backdrop-filter: blur(8px); padding: 8px 10px !important; border-radius: 12px; border: 1px solid {brd} !important; box-shadow: 0 4px 14px rgba(0,0,0,0.25); }}
+    div[data-testid="stMetricValue"] {{ font-size: 1.2rem !important; }}
+    div[data-testid="stMetricLabel"] p {{ font-size: 0.78rem !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+    div[data-testid="stMetricDelta"] {{ font-size: 0.74rem !important; }}
+    div[data-testid="stExpander"] {{ background: rgba(22, 27, 34, 0.72) !important; backdrop-filter: blur(6px); border-radius: 12px !important; border: 1px solid {brd} !important; }}
+    button[kind="primary"] {{ background: linear-gradient(135deg, {acc}, #0f172a 190%) !important; border: 1px solid {brd} !important; box-shadow: 0 3px 12px {brd}; font-weight: 600 !important; }}
+    div[data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 0.35rem !important; }}
+    div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width: 0 !important; flex: 1 1 0 !important; }}
+    div[data-testid="stHorizontalBlock"] button {{ padding: 0.45rem 0.25rem !important; font-size: 0.84rem !important; border-radius: 10px !important; }}
+    </style>""", unsafe_allow_html=True)
+
+_apply_theme("analyse")
 st.title("⚽ SmartStake")
 st.caption("v13.0 • V2, V3, V4, 🦖 V5 Darwin, ⚛️ V6 Quant & 👑 V7 Apex")
 
 db = load_db()
 if "user" not in st.session_state: st.session_state["user"] = ""
-
-if not st.session_state["user"]:
-    saved_u, saved_tok = st.query_params.get("u", ""), st.query_params.get("t", "")
-    if saved_u and saved_tok and isinstance(db, dict):
-        matched = next((k for k in db.keys() if k != "_v4_meta" and k.lower() == saved_u.lower()), None)
-        if matched and hmac.compare_digest(saved_tok, make_token(matched, str(db[matched].get("pin_hash", "")))):
-            st.session_state["user"] = matched
 
 if not st.session_state["user"]:
     tab_login, tab_reg = st.tabs(["🔐 Connexion", "📝 Créer un compte"])
@@ -112,6 +122,10 @@ saved_tab = st.query_params.get("tab", "")
 if "active_tab" not in st.session_state or st.session_state["active_tab"] not in labels:
     st.session_state["active_tab"] = labels[mods.index(saved_tab)] if saved_tab in mods else next(iter(labels))
 
+cur_idx = labels.index(st.session_state["active_tab"])
+_, cur_mod, cur_fn = nav_items[cur_idx]
+_apply_theme(cur_mod)
+
 for row_s in range(0, len(labels), 3):
     cols = st.columns(3)
     for ic in range(min(3, len(labels) - row_s)):
@@ -120,8 +134,6 @@ for row_s in range(0, len(labels), 3):
             st.session_state["active_tab"], st.query_params["tab"] = lbl, mods[row_s + ic]; st.rerun()
 
 st.divider()
-cur_idx = labels.index(st.session_state["active_tab"])
-_, cur_mod, cur_fn = nav_items[cur_idx]
 
 if cur_mod == "analyse": render_analyse(user, db, cap, is_pro)
 elif cur_mod == "backtest": render_backtest()
@@ -138,4 +150,3 @@ if cur_idx < len(labels) - 1 and cn.button(f"{labels[cur_idx + 1]} ▶", key="na
     st.session_state["active_tab"], st.query_params["tab"] = labels[cur_idx + 1], mods[cur_idx + 1]; st.rerun()
 
 render_footer()
-            
