@@ -4,9 +4,10 @@ import math
 from datetime import datetime
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
-from ana_core import pick_opt, eval_match, add_combo
+from ana_core import pick_opt, eval_match, add_combo, render_combo_box
 from ana_refine import render_refine
 from ana_cup import render_cup
+from ana_combo_man import render_combo_manual
 
 def _dd_factor(u: dict):
     dd_on = bool(st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)))
@@ -19,12 +20,12 @@ def _dd_factor(u: dict):
     return (0.5 if (dd_on and st_k >= 3) else 1.0), st_k
 
 def _manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd):
-    with st.expander("👤 Pari humain (miser librement sans Value Bet)", expanded=False):
+    with st.expander("👤 Pari humain simple (miser librement sans Value Bet)", expanded=False):
         opts = {f"Victoire {eq1} (1) @ {c1_b:.2f}": (f"Victoire {eq1} (1)", c1_b), f"Match Nul (N) @ {cn_b:.2f}": ("Match Nul (N)", cn_b), f"Victoire {eq2} (2) @ {c2_b:.2f}": (f"Victoire {eq2} (2)", c2_b)}
         ch = st.selectbox("Choix du pari", list(opts.keys()), key=f"man_ch_{eq1}_{eq2}")
-        m_val = st.number_input("Mise (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.50, key=f"man_m_{eq1}_{eq2}")
+        m_val = st.number_input("Mise simple (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.50, key=f"man_m_{eq1}_{eq2}")
+        lbl_m, cote_m = opts[ch]
         if st.button(f"📥 Enregistrer ce pari ({m_val:.2f} €)", key=f"man_btn_{eq1}_{eq2}", use_container_width=True):
-            lbl_m, cote_m = opts[ch]
             u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
             db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari humain enregistré : {lbl_m} @ {cote_m:.2f} ({m_val:.2f} €)"; st.rerun()
 
@@ -44,6 +45,11 @@ def render_analyse(*args):
 
     st.subheader("⚽ Analyse Prédictive & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
+
+    if st.toggle("🎫 Ticket Combiné Manuel (composition libre)", False, key="tgl_mcombo"):
+        render_combo_manual(db, user, u, cap); return
+
+    render_combo_box(db, user, u, cap, dd_m)
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions différentes)", False, key="tgl_cup"):
         render_cup(db, user, u, cap, is_pro, essai, dd_m); return
 
@@ -66,18 +72,6 @@ def render_analyse(*args):
     _, best_m = max(cb)
     if st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs: st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
     algo = st.radio(f"Moteur (🏆 Leader : {best_m})", moteurs, key="ana_moteur", horizontal=True)
-
-    legs = st.session_state.get("combo_legs", [])
-    if legs:
-        with st.expander(f"🎫 Ticket Combiné IA ({len(legs)}/4)", expanded=True):
-            c_tot, p_tot = 1.0, 1.0
-            for lg in legs: c_tot *= lg["cote"]; p_tot *= lg["prob"]; st.write(f"• **{lg['match']}** — `{lg['lbl']}` @ **{lg['cote']:.2f}**")
-            c_tot, m_cb = round(c_tot, 2), round(min(cap * 0.015, ((cap * 0.02) * (c_tot / 3.0)) / max(0.2, c_tot - 1.0)) * dd_m, 2)
-            cb1, cb2 = st.columns(2)
-            if cb1.button("🗑️ Vider", key="cb_clr", use_container_width=True): st.session_state["combo_legs"] = []; st.rerun()
-            if len(legs) >= 2 and cb2.button(f"📥 Enregistrer ({m_cb:.2f} €)", key="cb_save", type="primary", use_container_width=True):
-                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": next(iter(legs)).get("code", code_fd), "Moteur": "🎫 Combiné", "Match": " + ".join(x["match"] for x in legs), "Pronostic": " | ".join(x["lbl"] for x in legs), "Cote": c_tot, "Mise (€)": m_cb, "Statut": "⏳ En cours"})
-                db[user] = u; save_db(db); st.session_state["combo_legs"] = []; st.session_state["flash_msg"] = f"✅ Ticket Combiné enregistré ({m_cb:.2f} €) !"; st.rerun()
 
     eq1, eq2 = pick_opt("🏠 Domicile", eqs, "a_eq1", 0), pick_opt("✈️ Extérieur", eqs, "a_eq2", 1)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
@@ -111,10 +105,15 @@ def render_analyse(*args):
                 mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m, 2)
                 st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
                 ab1, ab2 = st.columns(2)
-                if ab1.button("➕ Combiné", key=f"cb_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), res.get("code", "")); st.rerun()
-                if ab2.button(f"📥 Enregistrer ({mise:.2f} €)", key=f"sv_{lbl}", use_container_width=True):
+                if ab1.button("➕ Combiné IA", key=f"cb_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), res.get("code", ""), "🤖 IA"); st.rerun()
+                if ab2.button(f"📥 Simple ({mise:.2f} €)", key=f"sv_{lbl}", use_container_width=True):
                     u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
                     db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari enregistré : {lbl} @ {c_re:.2f} ({mise:.2f} €)"; st.rerun()
         if not found: st.warning("🛡️ **Aucun Value Bet détecté.**")
         _manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, res.get("code", code_fd))
-            
+        if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
+        gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
+        top_p, top_s = next(iter(gs))
+        with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
+            for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
+                                        
