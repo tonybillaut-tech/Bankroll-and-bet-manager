@@ -51,6 +51,22 @@ def render_backtest():
         podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k in ("🤖 V4", "🦖 V5", "⚛️ V6", "👑 V7")], reverse=True)[:3]
         for col, med, (val, nom) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium): col.metric(f"{med} {nom}", f"{val:+.1f}%")
         st.dataframe(df_top, use_container_width=True, hide_index=True)
+
+        t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
+        with st.expander("🧬 Journal des Auto-Trains Nocturnes (04h30)", expanded=False):
+            if isinstance(t_logs, list) and t_logs:
+                df_logs = pd.DataFrame([{
+                    "Date": str(x.get("date", "—")),
+                    "Durée": str(x.get("duree", "—")),
+                    "Records": int(x.get("records", 0)),
+                    "🦖 V5": f"{float(x.get('v5', 0)):+.1f}%",
+                    "⚛️ V6": f"{float(x.get('v6', 0)):+.1f}%",
+                    "👑 V7": f"{float(x.get('v7', 0)):+.1f}%",
+                    "Top Ligue": str(x.get("top", "—"))
+                } for x in t_logs])
+                st.dataframe(df_logs, use_container_width=True, hide_index=True)
+            else:
+                st.caption("⏳ Les prochains entraînements automatiques (chaque nuit à 04h30) s'afficheront ici dès la fin du prochain cycle.")
         return
 
     cdf = st.session_state.get("custom_df")
@@ -87,7 +103,7 @@ def render_backtest():
                         dfw = scdf if is_c else fetch_odds_df(cl)
                         if len(dfw) >= 65 and not j.get("stop"): b = entrainer_ligue(sdb, "CUSTOM_CSV" if is_c else next(iter(cl)), dfw, cap_i, marge, dnb, bar=_JobBar(j, int((i / len(cibles)) * 95), int(95 / len(cibles))))
                     if not j.get("stop"):
-                        if not is_c: requests.patch(f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq._v4_meta", headers=_sb_headers(), json={"v4_meta": sdb["_v4_meta"]}, timeout=10)
+                        if not is_c: requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": sdb["_v4_meta"]}, timeout=10)
                         j["res"] = {"ok": True} if is_all else b
                 else:
                     km, lb = ("V2", "V3", "V4", "V5", "V6", "V7"), {"V2": "⚡ V2", "V3": "🧬 V3", "V4": "🤖 V4", "V5": "🦖 V5", "V6": "⚛️ V6", "V7": "👑 V7"}
@@ -117,4 +133,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-            
+    
