@@ -1,4 +1,6 @@
 import streamlit as st
+from datetime import datetime
+from database import save_db
 from moteur import calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin
 from quant import predict_v6_quant
 from apex import predict_v7_apex
@@ -33,12 +35,47 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     if "V2" in algo: return (*calc_v2(df, eq1, eq2), "")
     return (*calc_v5_darwin(df, eq1, eq2, cloud_genome=dg), "")
 
-def add_combo(match_s, lbl_s, cote_s, prob_s, code_s):
+def add_combo(match_s, lbl_s, cote_s, prob_s, code_s, src_s="🤖 IA"):
     legs = st.session_state.setdefault("combo_legs", [])
     legs[:] = [x for x in legs if x["match"] != match_s]
-    if len(legs) < 4:
-        legs.append({"match": match_s, "lbl": lbl_s, "cote": round(float(cote_s), 2), "prob": float(prob_s), "code": code_s})
-        st.toast(f"🎫 Ajouté au Combiné ({len(legs)}/4)")
+    if len(legs) < 5:
+        legs.append({"match": match_s, "lbl": lbl_s, "cote": round(float(cote_s), 2), "prob": float(prob_s), "code": code_s, "src": src_s})
+        st.session_state["flash_msg"] = f"🎫 Sélection ajoutée au Ticket Combiné ({len(legs)}/5) : {match_s} → {lbl_s} @ {float(cote_s):.2f}"
+
+def render_combo_box(db, user, u, cap, dd_m):
+    legs = st.session_state.get("combo_legs", [])
+    if not legs: return
+    with st.expander(f"🎫 Ticket Combiné ({len(legs)}/5 sélections)", expanded=True):
+        c_tot = 1.0
+        for idx, lg in enumerate(legs):
+            c_tot *= lg["cote"]
+            r1, r2 = st.columns([5, 1])
+            r1.markdown(f"**{idx+1}. {lg['match']}** • `{lg['lbl']}` @ **{lg['cote']:.2f}**")
+            if r2.button("✖️", key=f"cb_del_{idx}", use_container_width=True):
+                legs.pop(idx); st.rerun()
+        c_tot = round(c_tot, 2)
+        kelly_def = min(max(0.50, round(cap * 0.015 * dd_m, 2)), max(0.50, float(cap)))
+        st.caption(f"Cote totale : **{c_tot:.2f}** • Conseil Kelly : **{kelly_def:.2f} €**")
+        m_cb = st.number_input("Mise Combiné (€)", 0.50, max(1.0, float(cap)), kelly_def, step=0.50, key="cb_mise_in")
+        st.caption(f"Gain potentiel : **{round(m_cb * c_tot, 2):.2f} €**")
+        b1, b2 = st.columns(2)
+        if b1.button("🗑️ Tout vider", key="cb_clr_all", use_container_width=True):
+            st.session_state["combo_legs"] = []; st.rerun()
+        if len(legs) >= 2 and b2.button(f"📥 Valider ({m_cb:.2f} €)", key="cb_save_all", type="primary", use_container_width=True):
+            is_h = all("Humain" in str(x.get("src", "")) for x in legs)
+            u.setdefault("paris", []).append({
+                "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
+                "Code": next(iter(legs)).get("code", "CUP"),
+                "Moteur": "👤 Humain" if is_h else "🎫 Combiné",
+                "Match": " + ".join(x["match"] for x in legs),
+                "Pronostic": " | ".join(x["lbl"] for x in legs),
+                "Cote": c_tot,
+                "Mise (€)": round(float(m_cb), 2),
+                "Statut": "⏳ En cours"
+            })
+            db[user] = u; save_db(db); st.session_state["combo_legs"] = []
+            st.session_state["flash_msg"] = f"✅ Ticket Combiné validé ({len(legs)} matchs • Cote {c_tot:.2f} • {m_cb:.2f} €) !"
+            st.rerun()
 
 def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
@@ -58,4 +95,3 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
         vbs = [(round(((cr / ct) - 1.0) * 100.0, 1), lbl, round(ct, 2), cr) for lbl, ct, cr in cands if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50]
         out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": max(vbs, default=None)})
     return out
-        
