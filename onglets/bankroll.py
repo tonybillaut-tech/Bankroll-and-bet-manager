@@ -71,7 +71,7 @@ def render_bankroll(user_data, db, capital_actuel):
         if st.button("💾 Mettre à jour ma Bankroll", type="primary", use_container_width=True):
             u_fresh["capital_depart"] = max(0.0, round(cap_depart + (float(nouveau_solde) - float(capital_actuel)), 2))
             if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-            st.rerun()
+            st.session_state["flash_msg"] = f"💾 Bankroll mise à jour à {float(nouveau_solde):.2f} €"; st.rerun()
 
     if paris:
         df_p = pd.DataFrame(paris)
@@ -99,7 +99,7 @@ def render_bankroll(user_data, db, capital_actuel):
         if st.button("🔄 Vérifier les résultats des matchs", use_container_width=True):
             u_fresh["paris"] = check_results(paris)
             if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-            st.rerun()
+            st.session_state["flash_msg"] = "🔄 Résultats des matchs vérifiés !"; st.rerun()
 
         en_cours = [(i, p) for i, p in enumerate(paris) if "⏳" in str(p.get("Statut", "")) or "cours" in str(p.get("Statut", ""))]
         if en_cours:
@@ -114,12 +114,12 @@ def render_bankroll(user_data, db, capital_actuel):
                             paris[idx_p]["Statut"] = st_val
                             u_fresh["paris"] = paris
                             if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-                            st.rerun()
+                            st.session_state["flash_msg"] = f"📌 Pari validé : {m_lbl} → {st_val}"; st.rerun()
                     if b4.button("🗑️ Suppr.", key=f"del_{idx_p}", use_container_width=True):
                         paris.pop(idx_p)
                         u_fresh["paris"] = paris
                         if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-                        st.rerun()
+                        st.session_state["flash_msg"] = f"🗑️ Pari supprimé : {m_lbl}"; st.rerun()
     else:
         st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
-                                          
+            
