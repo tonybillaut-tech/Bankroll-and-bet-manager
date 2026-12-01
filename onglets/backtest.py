@@ -9,6 +9,8 @@ try:
 except ImportError:
     from bt_core import LIGUES_EU, fetch_odds_df, simuler_df, entrainer_ligue
 
+_CODE_TO_FLAG = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.items()}
+
 @st.cache_resource
 def _bg(): return {}
 
@@ -27,6 +29,13 @@ def _pick(t, opts, k):
             if st.button(op, key=f"b_{k}_{i}", type="primary" if st.session_state[k] == op else "secondary", use_container_width=True):
                 st.session_state[k] = op; st.rerun()
     return st.session_state[k]
+
+def _fmt_top(txt: str) -> str:
+    s = str(txt or "—")
+    for code, flag in _CODE_TO_FLAG.items():
+        if s.startswith(f"{code} "):
+            return f"{flag}{s[len(code):]}"
+    return s
 
 def render_backtest():
     st.subheader("📊 Backtest & Arène IA")
@@ -62,7 +71,7 @@ def render_backtest():
                     "🦖 V5": f"{float(x.get('v5', 0)):+.1f}%",
                     "⚛️ V6": f"{float(x.get('v6', 0)):+.1f}%",
                     "👑 V7": f"{float(x.get('v7', 0)):+.1f}%",
-                    "Top Ligue": str(x.get("top", "—"))
+                    "Top Ligue": _fmt_top(x.get("top", "—"))
                 } for x in t_logs])
                 st.dataframe(df_logs, use_container_width=True, hide_index=True)
             else:
@@ -133,4 +142,4 @@ def render_backtest():
             for grp in (("V7", "V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(3), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-    
+                                                                                            
