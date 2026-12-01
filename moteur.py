@@ -33,6 +33,17 @@ CHAMPIONNATS = {
     "🇪🇺 Ligue des Champions": ("CL", "CL")
 }
 
+def _fix_txt(val) -> str:
+    s = str(val or "").strip()
+    for enc in ("cp1252", "latin-1"):
+        try:
+            fixed = s.encode(enc).decode("utf-8")
+            if fixed != s:
+                return fixed
+        except Exception:
+            pass
+    return s
+
 def get_cap(user_data: dict) -> float:
     if not isinstance(user_data, dict):
         return 20.0
@@ -74,7 +85,7 @@ def save_v4_params(db: dict, league_code, C_val: float, alpha_val: float, roi_bt
     except Exception as e:
         st.error(f"Erreur réseau Supabase : {e}")
 
-@st.cache_data(ttl=1800, max_entries=1, show_spinner=False)
+@st.cache_data(ttl=1800, max_entries=2, show_spinner=False)
 def _fetch_matches_cached(codes):
     fd_code, csv_code = codes
     err_api = ""
@@ -88,8 +99,8 @@ def _fetch_matches_cached(codes):
                 hg, ag = ft.get("home"), ft.get("away")
                 if hg is not None and ag is not None:
                     rows.append({
-                        "HomeTeam": m["homeTeam"].get("shortName") or m["homeTeam"]["name"],
-                        "AwayTeam": m["awayTeam"].get("shortName") or m["awayTeam"]["name"],
+                        "HomeTeam": _fix_txt(m["homeTeam"].get("shortName") or m["homeTeam"]["name"]),
+                        "AwayTeam": _fix_txt(m["awayTeam"].get("shortName") or m["awayTeam"]["name"]),
                         "FTHG": int(hg), "FTAG": int(ag),
                         "FTR": "H" if hg > ag else ("A" if ag > hg else "D")
                     })
@@ -106,20 +117,28 @@ def _fetch_matches_cached(codes):
                 u_csv = "".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"])
                 rc = requests.get(u_csv, headers={"User-Agent": "Mozilla/5.0"}, timeout=12, verify=False)
                 if rc.status_code == 200:
-                    df = pd.read_csv(io.StringIO(rc.text)).dropna(subset=['HomeTeam', 'AwayTeam', 'FTR'])
+                    try:
+                        txt = rc.content.decode("utf-8")
+                    except UnicodeDecodeError:
+                        txt = rc.content.decode("cp1252", errors="replace")
+                    df = pd.read_csv(io.StringIO(txt)).dropna(subset=['HomeTeam', 'AwayTeam', 'FTR'])
                     if len(df) >= 20:
+                        df["HomeTeam"] = df["HomeTeam"].map(_fix_txt)
+                        df["AwayTeam"] = df["AwayTeam"].map(_fix_txt)
                         return df.reset_index(drop=True), ""
             except Exception:
                 pass
     return pd.DataFrame(), err_api
 
 def fetch_matches(codes):
-    prev = st.session_state.get("_cached_league_codes")
-    if prev is not None and prev != codes:
-        _fetch_matches_cached.clear()
-        gc.collect()
-    st.session_state["_cached_league_codes"] = codes
+    hist = st.session_state.setdefault("_cached_league_list", [])
+    if codes not in hist:
+        if len(hist) >= 2:
+            _fetch_matches_cached.clear()
+            hist.clear()
+            gc.collect()
+        hist.append(codes)
     return _fetch_matches_cached(codes)
 
 from tracker import poisson_score, check_results
-        
+    
