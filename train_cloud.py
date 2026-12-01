@@ -162,10 +162,10 @@ if __name__ == "__main__":
                 v5_list.append(final_v5_roi)
                 v6_list.append(final_q_roi)
                 v7_list.append(final_ax_roi)
-                top_l = max([(final_v5_roi, "🦖 V5"), (final_q_roi, "⚛️ V6"), (final_ax_roi, "👑 V7")])
-                if top_l > best_league_roi:
-                    best_league_roi = top_l
-                    best_league_txt = f"{fd} ({top_l[1]} {top_l:+.1f}%)"
+                top_score, top_name = max([(final_v5_roi, "🦖 V5"), (final_q_roi, "⚛️ V6"), (final_ax_roi, "👑 V7")])
+                if top_score > best_league_roi:
+                    best_league_roi = top_score
+                    best_league_txt = f"{fd} ({top_name} {top_score:+.1f}%)"
 
                 db["_v4_meta"][fd] = {
                     "C": float(bc), "alpha": round(float(ba), 2), "trained": True,
@@ -195,4 +195,4 @@ if __name__ == "__main__":
 
     r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": db["_v4_meta"]}, timeout=15)
     print("Sauvegarde Supabase:", r.status_code)
-                
+    
