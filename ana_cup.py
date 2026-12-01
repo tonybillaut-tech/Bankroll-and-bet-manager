@@ -5,6 +5,7 @@ from datetime import datetime
 from database import save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
 from ana_core import pick_opt, eval_match, add_combo
+from ana_refine import render_refine
 
 _TIER = {"FL1": 1, "PL": 1, "PD": 1, "SA": 1, "BL1": 1, "PPL": 1, "DED": 1, "BJL": 1, "TSL": 1, "SPL": 1, "GSL": 1, "BSA": 1, "CL": 1, "FL2": 2, "ELC": 2, "SD": 2, "SB": 2, "BL2": 2, "EL1": 3}
 
@@ -82,8 +83,9 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
                     u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
                     db[user] = u; save_db(db); st.toast("✅ Pari Coupe ajouté !"); st.rerun()
         if not found: st.warning("🛡️ **Aucun Value Bet détecté.**")
+        if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
         gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
         top_p, top_s = next(iter(gs))
         with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
             for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
-      
+                
