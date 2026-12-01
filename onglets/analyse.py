@@ -8,6 +8,7 @@ from ana_core import pick_opt, eval_match, add_combo, render_combo_box
 from ana_refine import render_refine
 from ana_cup import render_cup
 from ana_combo_man import render_combo_manual
+from ana_combo_ia import render_combo_ia
 
 def _dd_factor(u: dict):
     dd_on = bool(st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)))
@@ -46,7 +47,12 @@ def render_analyse(*args):
     st.subheader("⚽ Analyse Prédictive & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
 
-    if st.toggle("🎫 Ticket Combiné Manuel (composition libre)", False, key="tgl_mcombo"):
+    t_ia, t_man = st.columns(2)
+    mode_cia = t_ia.toggle("🤖 Combiné IA", False, key="tgl_iacombo")
+    mode_cman = t_man.toggle("👤 Combiné Manuel", False, key="tgl_mcombo")
+    if mode_cia:
+        render_combo_ia(db, user, u, cap, dd_m); return
+    if mode_cman:
         render_combo_manual(db, user, u, cap); return
 
     render_combo_box(db, user, u, cap, dd_m)
@@ -116,4 +122,4 @@ def render_analyse(*args):
         top_p, top_s = next(iter(gs))
         with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
             for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
-                                        
+            
