@@ -90,13 +90,15 @@ if __name__ == "__main__":
         db["_v4_meta"] = {}
 
     grille = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
-    records = 0
+    records = ligues_ok = 0
     v5_list, v6_list, v7_list = [], [], []
     best_league_txt, best_league_roi = "—", -999.0
+    details_ligues = []
 
     for fd, csv in LIGUES.items():
         df, real = fetch_data(fd, csv)
         if len(df) >= 65:
+            ligues_ok += 1
             old_cfg = db["_v4_meta"].get(fd, {})
             best_score, best_res = -9999.0, None
             for c_try, a_try in grille:
@@ -117,46 +119,29 @@ if __name__ == "__main__":
                 bc, ba, bp, broi = best_res
                 old_v4_roi = old_cfg.get("roi_bt")
                 if old_v4_roi is not None and float(old_v4_roi) > float(broi) and old_cfg.get("trained"):
-                    bc = old_cfg.get("C", bc)
-                    ba = old_cfg.get("alpha", ba)
-                    bp = old_cfg.get("paris_bt", bp)
-                    broi = float(old_v4_roi)
+                    bc, ba, bp, broi = old_cfg.get("C", bc), old_cfg.get("alpha", ba), old_cfg.get("paris_bt", bp), float(old_v4_roi)
 
                 old_v5_roi = old_cfg.get("darwin_roi")
                 if old_v5_roi is not None and float(old_v5_roi) > float(roi_v5) and old_cfg.get("darwin_genes"):
-                    final_genes = old_cfg.get("darwin_genes")
-                    final_v5_roi = float(old_v5_roi)
-                    final_v5_p = old_cfg.get("darwin_paris", p_v5)
-                    tag = "Champion conserve"
+                    final_genes, final_v5_roi, final_v5_p, tag = old_cfg.get("darwin_genes"), float(old_v5_roi), old_cfg.get("darwin_paris", p_v5), "Champion conserve"
                 else:
-                    final_genes = [round(float(g), 4) for g in best_genome]
-                    final_v5_roi = round(float(roi_v5), 1)
-                    final_v5_p = int(p_v5)
-                    tag = "Nouveau record"
+                    final_genes, final_v5_roi, final_v5_p, tag = [round(float(g), 4) for g in best_genome], round(float(roi_v5), 1), int(p_v5), "Nouveau record"
                     records += 1
 
                 old_q_roi = old_cfg.get("quant_roi")
                 if old_q_roi is not None and float(old_q_roi) > float(broiq) and old_cfg.get("quant_params"):
-                    final_q_cfg = old_cfg.get("quant_params")
-                    final_q_roi = float(old_q_roi)
-                    final_q_p = old_cfg.get("quant_paris", bpq)
+                    final_q_cfg, final_q_roi, final_q_p = old_cfg.get("quant_params"), float(old_q_roi), old_cfg.get("quant_paris", bpq)
                 else:
-                    final_q_cfg = bq_cfg
-                    final_q_roi = round(float(broiq), 1)
-                    final_q_p = int(bpq)
+                    final_q_cfg, final_q_roi, final_q_p = bq_cfg, round(float(broiq), 1), int(bpq)
                     records += 1
 
                 seed_ax = old_cfg.get("apex_params")
                 bax_cfg, broiax, bpax = evolve_apex(df, darwin_genes=final_genes, quant_params=final_q_cfg, seed_apex=seed_ax, n_iter=65)
                 old_ax_roi = old_cfg.get("apex_roi")
                 if old_ax_roi is not None and float(old_ax_roi) > float(broiax) and old_cfg.get("apex_params"):
-                    final_ax_cfg = old_cfg.get("apex_params")
-                    final_ax_roi = float(old_ax_roi)
-                    final_ax_p = old_cfg.get("apex_paris", bpax)
+                    final_ax_cfg, final_ax_roi, final_ax_p = old_cfg.get("apex_params"), float(old_ax_roi), old_cfg.get("apex_paris", bpax)
                 else:
-                    final_ax_cfg = bax_cfg
-                    final_ax_roi = round(float(broiax), 1)
-                    final_ax_p = int(bpax)
+                    final_ax_cfg, final_ax_roi, final_ax_p = bax_cfg, round(float(broiax), 1), int(bpax)
                     records += 1
 
                 v5_list.append(final_v5_roi)
@@ -166,6 +151,8 @@ if __name__ == "__main__":
                 if top_score > best_league_roi:
                     best_league_roi = top_score
                     best_league_txt = f"{fd} ({top_name} {top_score:+.1f}%)"
+                if tag == "Nouveau record":
+                    details_ligues.append(f"{fd}: 🦖{final_v5_roi:+.1f}% / ⚛️{final_q_roi:+.1f}% / 👑{final_ax_roi:+.1f}%")
 
                 db["_v4_meta"][fd] = {
                     "C": float(bc), "alpha": round(float(ba), 2), "trained": True,
@@ -181,15 +168,19 @@ if __name__ == "__main__":
     logs = db["_v4_meta"].get("_train_logs")
     if not isinstance(logs, list):
         logs = []
+    now_utc = datetime.utcnow()
     dur_min = round((time.time() - t0) / 60.0, 1)
     logs.insert(0, {
-        "date": datetime.utcnow().strftime("%d/%m %H:%M UTC"),
+        "date": now_utc.strftime("%d/%m/%Y"),
+        "heure": now_utc.strftime("%H:%M UTC"),
         "duree": f"{dur_min} min",
+        "ligues": f"{ligues_ok}/{len(LIGUES)}",
         "records": int(records),
         "v5": round(sum(v5_list) / max(1, len(v5_list)), 1),
         "v6": round(sum(v6_list) / max(1, len(v6_list)), 1),
         "v7": round(sum(v7_list) / max(1, len(v7_list)), 1),
-        "top": best_league_txt
+        "top": best_league_txt,
+        "notes": details_ligues[:8]
     })
     db["_v4_meta"]["_train_logs"] = logs[:20]
 
