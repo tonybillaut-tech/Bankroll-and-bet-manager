@@ -129,7 +129,14 @@ def render_backtest():
     if isinstance(job, dict) and job.get("res"):
         if kind == "tr": st.success(f"✅ **{lig}** : entraînement terminé et enregistré !")
         else:
-            for grp in (("V8", "V7"), ("V5", "V6"), ("V2", "V3", "V4")):
-                for col, k in zip(st.columns(len(grp)), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
-            if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-            
+            all_k = ("V8", "V7", "V5", "V6", "V4", "V3", "V2")
+            lbl_m = {k: job["res"][k][0] for k in all_k}
+            inv_m = {v: k for k, v in lbl_m.items()}
+            fc1, fc2 = st.columns(2)
+            ia_a = inv_m[fc1.selectbox("🥊 Adversaire 1", list(lbl_m.values()), index=2, key="du_ia_a")]
+            ia_b = inv_m[fc2.selectbox("🥊 Adversaire 2", list(lbl_m.values()), index=0, key="du_ia_b")]
+            ta, ca, ra, pa = job["res"][ia_a]
+            tb, cb_v, rb, pb = job["res"][ia_b]
+            diff_e = round(cb_v - ca, 2)
+            win_txt = f"{tb} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{ta} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité parfaite")
+                                            
