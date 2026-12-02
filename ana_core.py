@@ -4,6 +4,7 @@ from database import save_db
 from moteur import calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin
 from quant import predict_v6_quant
 from apex import predict_v7_apex
+from oracle import predict_v8_oracle
 
 def pick_opt(titre, opts, key, idx=0):
     if key not in st.session_state or st.session_state[key] not in opts:
@@ -19,6 +20,10 @@ def pick_opt(titre, opts, key, idx=0):
     return st.session_state[key]
 
 def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
+    if "V8" in algo:
+        oc = predict_v8_oracle(df, eq1, eq2, c1=c1, cn=cn, c2=c2, v4c=v4c)
+        if oc:
+            return oc["p1"]*100.0, oc["pn"]*100.0, oc["p2"]*100.0, oc["lam_h"], oc["lam_a"], f"🌌 Oracle • Accord 4 IA : {oc['agree']}%{oc['sharp_tag']}"
     if "V7" in algo:
         ax = predict_v7_apex(df, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac)
         if ax:
@@ -63,35 +68,12 @@ def render_combo_box(db, user, u, cap, dd_m):
             st.session_state["combo_legs"] = []; st.rerun()
         if len(legs) >= 2 and b2.button("📝 Brouillon", key="cb_br_all", use_container_width=True):
             is_h = all("Humain" in str(x.get("src", "")) for x in legs)
-            u.setdefault("paris", []).append({
-                "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
-                "Code": next(iter(legs)).get("code", "CUP"),
-                "Moteur": "👤 Humain" if is_h else "🎫 Combiné",
-                "Match": " + ".join(x["match"] for x in legs),
-                "Pronostic": " | ".join(x["lbl"] for x in legs),
-                "Cote": c_tot,
-                "Cote_init": c_tot,
-                "Mise (€)": round(float(m_cb), 2),
-                "Statut": "📝 Brouillon"
-            })
-            db[user] = u; save_db(db); st.session_state["combo_legs"] = []
-            st.session_state["flash_msg"] = f"📝 Combiné sauvegardé en brouillon (Cote {c_tot:.2f}) !"
-            st.rerun()
+            u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": next(iter(legs)).get("code", "CUP"), "Moteur": "👤 Humain" if is_h else "🎫 Combiné", "Match": " + ".join(x["match"] for x in legs), "Pronostic": " | ".join(x["lbl"] for x in legs), "Cote": c_tot, "Cote_init": c_tot, "Mise (€)": round(float(m_cb), 2), "Statut": "📝 Brouillon"})
+            db[user] = u; save_db(db); st.session_state["combo_legs"] = []; st.session_state["flash_msg"] = f"📝 Combiné sauvegardé en brouillon (Cote {c_tot:.2f}) !"; st.rerun()
         if len(legs) >= 2 and b3.button(f"📥 ({m_cb:.2f} €)", key="cb_save_all", type="primary", use_container_width=True):
             is_h = all("Humain" in str(x.get("src", "")) for x in legs)
-            u.setdefault("paris", []).append({
-                "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
-                "Code": next(iter(legs)).get("code", "CUP"),
-                "Moteur": "👤 Humain" if is_h else "🎫 Combiné",
-                "Match": " + ".join(x["match"] for x in legs),
-                "Pronostic": " | ".join(x["lbl"] for x in legs),
-                "Cote": c_tot,
-                "Mise (€)": round(float(m_cb), 2),
-                "Statut": "⏳ En cours"
-            })
-            db[user] = u; save_db(db); st.session_state["combo_legs"] = []
-            st.session_state["flash_msg"] = f"✅ Ticket Combiné validé ({len(legs)} matchs • Cote {c_tot:.2f} • {m_cb:.2f} €) !"
-            st.rerun()
+            u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": next(iter(legs)).get("code", "CUP"), "Moteur": "👤 Humain" if is_h else "🎫 Combiné", "Match": " + ".join(x["match"] for x in legs), "Pronostic": " | ".join(x["lbl"] for x in legs), "Cote": c_tot, "Mise (€)": round(float(m_cb), 2), "Statut": "⏳ En cours"})
+            db[user] = u; save_db(db); st.session_state["combo_legs"] = []; st.session_state["flash_msg"] = f"✅ Ticket Combiné validé ({len(legs)} matchs • Cote {c_tot:.2f} • {m_cb:.2f} €) !"; st.rerun()
 
 def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
@@ -99,7 +81,8 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
     r5 = float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0
     r6 = float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -997.0
     r7 = float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -996.0
-    top3 = sorted([(r4, "🤖 V4"), (r5, "🦖 V5"), (r6, "⚛️ V6"), (r7, "👑 V7")], reverse=True)[:3]
+    r8 = float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -995.0
+    top3 = sorted([(r4, "🤖 V4"), (r5, "🦖 V5"), (r6, "⚛️ V6"), (r7, "👑 V7"), (r8, "🌌 V8")], reverse=True)[:3]
     out = []
     for roi_m, name_m in top3:
         t1, tn, t2, _, _, _ = eval_match(name_m, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c)
@@ -111,4 +94,4 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
         vbs = [(round(((cr / ct) - 1.0) * 100.0, 1), lbl, round(ct, 2), cr) for lbl, ct, cr in cands if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50]
         out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": max(vbs, default=None)})
     return out
-    
+                        
