@@ -66,19 +66,25 @@ def render_bankroll(user_data, db, capital_actuel):
         else:
             st.caption(f"🛡️ Bouclier armé • Série actuelle : **{pertes_suite} / 3** perte(s) consécutive(s) (mises normales à 100 %).")
 
-    r_def = float(st.session_state.get("risque_max", u_fresh.get("risque_max") or 5.0))
-    r_val = st.slider("🎯 Risque max par pari (%)", 1.0, 10.0, r_def, step=0.5, key="sl_bk_risk")
-    if r_val != r_def:
-        st.session_state["risque_max"] = r_val
-        u_fresh["risque_max"] = r_val
-        if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-
-    with st.expander("⚙️ Modifier le montant de la Bankroll", expanded=False):
-        nouveau_solde = st.number_input("Nouveau solde de Bankroll (€)", 1.0, 100000.0, float(capital_actuel), step=5.0, key="in_bk_act")
-        if st.button("💾 Mettre à jour ma Bankroll", type="primary", use_container_width=True):
-            u_fresh["capital_depart"] = max(0.0, round(cap_depart + (float(nouveau_solde) - float(capital_actuel)), 2))
+    r_cur = float(st.session_state.get("risque_max", u_fresh.get("risque_max") or 5.0))
+    st.caption(f"🎯 Profil de risque Kelly actif : **{r_cur:.1f} %** max par pari")
+    rc1, rc2, rc3 = st.columns(3)
+    for col_r, lbl_r, val_r in ((rc1, "🛡️ Prudent (2%)", 2.0), (rc2, "⚖️ Équilibré (5%)", 5.0), (rc3, "🔥 Offensif (8%)", 8.0)):
+        if col_r.button(lbl_r, key=f"rk_p_{int(val_r)}", type="primary" if abs(r_cur - val_r) < 0.1 else "secondary", use_container_width=True):
+            st.session_state["risque_max"] = val_r
+            u_fresh["risque_max"] = val_r
             if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-            st.session_state["flash_msg"] = f"💾 Bankroll mise à jour à {float(nouveau_solde):.2f} €"; st.rerun()
+            st.rerun()
+
+    with st.expander("⚙️ Modifier la Bankroll ou le Risque précis", expanded=False):
+        nouveau_solde = st.number_input("Nouveau solde de Bankroll (€)", 1.0, 100000.0, float(capital_actuel), step=5.0, key="in_bk_act")
+        r_custom = st.number_input("Risque max personnalisé (%)", 1.0, 10.0, r_cur, step=0.5, key="in_bk_rsk")
+        if st.button("💾 Enregistrer ces paramètres", type="primary", use_container_width=True):
+            u_fresh["capital_depart"] = max(0.0, round(cap_depart + (float(nouveau_solde) - float(capital_actuel)), 2))
+            u_fresh["risque_max"] = float(r_custom)
+            st.session_state["risque_max"] = float(r_custom)
+            if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
+            st.session_state["flash_msg"] = f"💾 Paramètres enregistrés ({float(nouveau_solde):.2f} € • Risque {float(r_custom):.1f} %)"; st.rerun()
 
     if paris:
         df_p = pd.DataFrame(paris)
@@ -124,4 +130,4 @@ def render_bankroll(user_data, db, capital_actuel):
                         st.session_state["flash_msg"] = f"🗑️ Pari supprimé : {m_lbl}"; st.rerun()
     else:
         st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
-        
+            
