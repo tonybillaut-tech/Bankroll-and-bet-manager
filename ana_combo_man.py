@@ -142,23 +142,30 @@ def render_combo_manual(db, user, u, cap):
             else:
                 st.warning(f"⚖️ **Avis IA prudent :** probabilité combinée estimée à **{pg:.1f}%** (Edge global **{edge_g:+.1f}%** vs cote **{c_tot:.2f}**).")
 
-        b1, b2 = st.columns(2)
-        if b1.button("🗑️ Vider le ticket", key="mcm_clr", use_container_width=True):
+        b1, b2, b3 = st.columns(3)
+        if b1.button("🗑️ Vider", key="mcm_clr", use_container_width=True):
             st.session_state["man_combo_legs"] = []; st.session_state.pop("mcm_cmp", None); st.session_state.pop("mcm_dnb_edit", None); st.rerun()
-        if len(legs) >= 2 and b2.button(f"📥 Valider ({m_val:.2f} €)", key="mcm_save", type="primary", use_container_width=True):
+        if len(legs) >= 2 and b2.button("📝 Brouillon", key="mcm_br", use_container_width=True):
             codes = {x["code"] for x in legs}
-            code_t = next(iter(codes)) if len(codes) == 1 else "MULTI"
             u.setdefault("paris", []).append({
                 "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
-                "Code": code_t,
+                "Code": next(iter(codes)) if len(codes) == 1 else "MULTI",
                 "Moteur": "👤 Humain",
                 "Match": " + ".join(x["match"] for x in legs),
                 "Pronostic": " | ".join(x["lbl"] for x in legs),
                 "Cote": c_tot,
+                "Cote_init": c_tot,
                 "Mise (€)": round(float(m_val), 2),
-                "Statut": "⏳ En cours"
+                "Statut": "📝 Brouillon"
             })
             db[user] = u; save_db(db); st.session_state["man_combo_legs"] = []; st.session_state.pop("mcm_cmp", None); st.session_state.pop("mcm_dnb_edit", None)
-            st.session_state["flash_msg"] = f"✅ Ticket Combiné Manuel validé ({len(legs)} matchs • Cote {c_tot:.2f} • {m_val:.2f} €) !"
+            st.session_state["flash_msg"] = f"📝 Ticket Combiné Manuel en brouillon (Cote {c_tot:.2f}) !"
             st.rerun()
+        if len(legs) >= 2 and b3.button(f"📥 ({m_val:.2f} €)", key="mcm_save", type="primary", use_container_width=True):
+            codes = {x["code"] for x in legs}
+            u.setdefault("paris", []).append({
+                "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
+                "Code": next(iter(codes)) if len(codes) == 1 else "MULTI",
+                "Moteur": "👤 Humain",
+                "Match": " + ".join(x["match"] for x in legs),
     
