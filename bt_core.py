@@ -28,74 +28,66 @@ def fetch_odds_df(codes):
     df, _ = fetch_matches(codes)
     return df.reset_index(drop=True)
 
-def simuler_df(df, cap_init, marge_pct, dnb, algo="V3", C_val=0.5, alpha=0.80, darwin_genes=None, step_v4=30, quant_params=None, apex_params=None, oracle_params=None):
-    cap, mise_tot, paris, gagnes, hist = cap_init, 0.0, 0, 0, []
-    has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df.columns)
-    mult, start_idx = 1.0 + (marge_pct / 100.0), 60 if algo in ("V4", "V5", "V6", "V7", "V8") else (25 if algo == "V3" else 15)
-    df_work = prepare_quant_df(df) if algo in ("V6", "V7", "V8") else df
-    meta_v8 = {"C": C_val, "alpha": alpha, "darwin_genes": darwin_genes, "quant_params": quant_params, "apex_params": apex_params, "oracle_params": oracle_params}
-    for i in range(start_idx, len(df_work)):
-        row = df_work.iloc[i]
-        c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
-        if algo == "V8":
-            oc = predict_v8_oracle(df_work.iloc[max(0, i - 85):i], row["HomeTeam"], row["AwayTeam"], c1=c1_o, cn=cn_o, c2=c2_o, v4c=meta_v8)
-            t3v, t3n, t3d = (max(0.01, oc["p1"]*100), max(0.01, oc["pn"]*100), max(0.01, oc["p2"]*100)) if oc else calc_v5_darwin(df_work.iloc[:max(60, (i//50)*50)], row["HomeTeam"], row["AwayTeam"], cloud_genome=darwin_genes)[:3]
-        elif algo == "V7":
-            ax = predict_v7_apex(df_work.iloc[max(0, i - 85):i], row["HomeTeam"], row["AwayTeam"], darwin_genes=darwin_genes, quant_params=quant_params, apex_params=apex_params)
-            t3v, t3n, t3d = (max(0.01, ax["p1"]*100), max(0.01, ax["pn"]*100), max(0.01, ax["p2"]*100)) if ax else calc_v5_darwin(df_work.iloc[:max(60, (i//50)*50)], row["HomeTeam"], row["AwayTeam"], cloud_genome=darwin_genes)[:3]
-        elif algo == "V6":
-            qr = predict_v6_quant(df_work.iloc[max(0, i - 85):i], row["HomeTeam"], row["AwayTeam"], cloud_params=quant_params)
-            t3v, t3n, t3d = (max(0.01, qr["p1"]*100), max(0.01, qr["pn"]*100), max(0.01, qr["p2"]*100)) if qr else calc_v3_dixon_coles(df_work.iloc[:i], row["HomeTeam"], row["AwayTeam"])[:3]
-        elif algo == "V5": t3v, t3n, t3d = calc_v5_darwin(df_work.iloc[:max(60, (i // 50) * 50)], row["HomeTeam"], row["AwayTeam"], cloud_genome=darwin_genes)[:3]
-        elif algo == "V4": t3v, t3n, t3d = calc_v4_meta(df_work.iloc[:max(60, (i // step_v4) * step_v4)], row["HomeTeam"], row["AwayTeam"], C_val=C_val, alpha=alpha)[:3]
-        elif algo == "V3": t3v, t3n, t3d = calc_v3_dixon_coles(df_work.iloc[:max(25, (i // 15) * 15)], row["HomeTeam"], row["AwayTeam"])[:3]
-        else: t3v, t3n, t3d = calc_v2(df_work.iloc[:i], row["HomeTeam"], row["AwayTeam"])[:3]
-        tot = max(1.0, t3v + t3n + t3d)
-        cands = [("H", (1 + t3d / t3v) if dnb else tot / t3v, (c1_o * (cn_o - 1) / cn_o) if dnb else c1_o), ("A", (1 + t3v / t3d) if dnb else tot / t3d, (c2_o * (cn_o - 1) / cn_o) if dnb else c2_o)]
-        cmin, cmax = (1.90, 3.50) if dnb else (2.00, 5.00)
-        for side, ct, cr in cands:
-            if cr > (ct * mult) and cmin <= cr <= cmax and cap > 1.0:
-                mise = min(cap, ((cap * 0.05) * (cr / 2.0)) / (cr - 1.0))
-                paris, mise_tot = paris + 1, mise_tot + mise
-                cap += mise * (cr - 1.0) if row["FTR"] == side else (0.0 if (dnb and row["FTR"] == "D") else -mise)
-                gagnes += 1 if (row["FTR"] == side or (dnb and row["FTR"] == "D")) else 0
-                break
-        hist.append(round(cap, 2))
-    return paris, round(gagnes * 100 / max(1, paris), 1), round(cap, 2), round(((cap - cap_init) / max(1.0, mise_tot)) * 100, 1), hist
+def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg):
+    df_w = prepare_quant_df(df.tail(160).reset_index(drop=True))
+    has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df_w.columns)
+    mult = 1.0 + (marge_pct / 100.0)
+    cmin, cmax = (1.90, 3.50) if dnb else (2.00, 5.00)
+    caps = {a: float(cap_init) for a in algos}
+    mises = {a: 0.0 for a in algos}
+    paris = {a: 0 for a in algos}
+    hists = {a: [] for a in algos}
+    need_v4 = any(a in algos for a in ("V4", "V8"))
+    need_v5 = any(a in algos for a in ("V5", "V7", "V8"))
+    need_v6 = any(a in algos for a in ("V6", "V7", "V8"))
+    need_v7 = any(a in algos for a in ("V7", "V8"))
 
-def entrainer_ligue(db, key, df, cap_init, marge_pct, dnb, bar=None):
-    old_cfg, best_score, best_res = db.setdefault("_v4_meta", {}).get(key, {}), -9999.0, None
-    for idx, (c_try, a_try) in enumerate(((0.3, 0.78), (0.8, 0.85), (1.5, 0.90))):
-        if bar: bar.progress(10 + idx * 7, text=f"🤖 Calibrage V4 ({idx + 1}/3)...")
-        p_t, _, _, roi_t, _ = simuler_df(df, cap_init, marge_pct, dnb, "V4", c_try, a_try, step_v4=65)
-        sc = roi_t if p_t >= 8 else (roi_t - 50.0)
-        if sc > best_score: best_score, best_res = sc, (c_try, a_try, p_t, roi_t)
-    if bar: bar.progress(35, text="🦖 Évolution V5 Darwin...")
-    best_genome, _ = run_evolution(df.tail(180).reset_index(drop=True), n_pop=24, n_gen=10, seed_genome=old_cfg.get("darwin_genes"))
-    p_v5, _, cap_v5, roi_v5, hist_v5 = simuler_df(df, cap_init, marge_pct, dnb, "V5", darwin_genes=best_genome)
-    if bar: bar.progress(52, text="⚛️ Évolution V6 Quant...")
-    q_cfg, _, _ = evolve_quant(df, seed_params=old_cfg.get("quant_params"), n_iter=20)
-    pq, _, _, roiq, _ = simuler_df(df, cap_init, marge_pct, dnb, "V6", quant_params=q_cfg)
-    if not best_res: return None
-    bc, ba, bp, broi = best_res
-    if old_cfg.get("roi_bt") is not None and float(old_cfg["roi_bt"]) > float(broi) and old_cfg.get("trained"):
-        bc, ba, bp, broi = old_cfg.get("C", bc), old_cfg.get("alpha", ba), old_cfg.get("paris_bt", bp), float(old_cfg["roi_bt"])
-    kept_old = bool(old_cfg.get("darwin_roi") is not None and float(old_cfg["darwin_roi"]) > float(roi_v5) and old_cfg.get("darwin_genes"))
-    genes_s = old_cfg["darwin_genes"] if kept_old else [round(float(g), 4) for g in best_genome]
-    roi5_s, p5_s = (float(old_cfg["darwin_roi"]), old_cfg.get("darwin_paris", p_v5)) if kept_old else (round(float(roi_v5), 1), int(p_v5))
-    kept_q = bool(old_cfg.get("quant_roi") is not None and float(old_cfg["quant_roi"]) > float(roiq) and old_cfg.get("quant_params"))
-    q_s, roiq_s, pq_s = (old_cfg["quant_params"], float(old_cfg["quant_roi"]), old_cfg.get("quant_paris", pq)) if kept_q else (q_cfg, round(float(roiq), 1), int(pq))
-    if bar: bar.progress(68, text="👑 Évolution V7 Apex...")
-    ax_cfg, _, _ = evolve_apex(df, darwin_genes=genes_s, quant_params=q_s, seed_apex=old_cfg.get("apex_params"), n_iter=18)
-    pax, _, _, roiax, _ = simuler_df(df, cap_init, marge_pct, dnb, "V7", darwin_genes=genes_s, quant_params=q_s, apex_params=ax_cfg)
-    kept_ax = bool(old_cfg.get("apex_roi") is not None and float(old_cfg["apex_roi"]) > float(roiax) and old_cfg.get("apex_params"))
-    ax_s, roiax_s, pax_s = (old_cfg["apex_params"], float(old_cfg["apex_roi"]), old_cfg.get("apex_paris", pax)) if kept_ax else (ax_cfg, round(float(roiax), 1), int(pax))
-    if bar: bar.progress(84, text="🌌 Évolution V8 Oracle...")
-    meta_t = {"C": float(bc), "alpha": round(float(ba), 2), "darwin_genes": genes_s, "quant_params": q_s, "apex_params": ax_s}
-    or_cfg, _, _ = evolve_oracle(df, v4c=meta_t, seed_oracle=old_cfg.get("oracle_params"), n_iter=18)
-    por, _, _, roior, _ = simuler_df(df, cap_init, marge_pct, dnb, "V8", C_val=float(bc), alpha=round(float(ba), 2), darwin_genes=genes_s, quant_params=q_s, apex_params=ax_s, oracle_params=or_cfg)
-    kept_or = bool(old_cfg.get("oracle_roi") is not None and float(old_cfg["oracle_roi"]) > float(roior) and old_cfg.get("oracle_params"))
-    or_s, roior_s, por_s = (old_cfg["oracle_params"], float(old_cfg["oracle_roi"]), old_cfg.get("oracle_paris", por)) if kept_or else (or_cfg, round(float(roior), 1), int(por))
-    db["_v4_meta"][key] = {"C": float(bc), "alpha": round(float(ba), 2), "trained": True, "roi_bt": round(float(broi), 1), "paris_bt": int(bp), "darwin_genes": genes_s, "darwin_roi": roi5_s, "darwin_paris": p5_s, "quant_params": q_s, "quant_roi": roiq_s, "quant_paris": pq_s, "apex_params": ax_s, "apex_roi": roiax_s, "apex_paris": pax_s, "oracle_params": or_s, "oracle_roi": roior_s, "oracle_paris": por_s}
-    return {"roi_v4": broi, "p_v4": bp, "roi_v5": roi5_s, "p_v5": p5_s, "cap_v5": cap_v5, "hist_v5": hist_v5, "kept_old": kept_old, "try_v5": roi_v5, "roi_v6": roiq_s, "p_v6": pq_s, "roi_v7": roiax_s, "p_v7": pax_s, "roi_v8": roior_s, "p_v8": por_s}
-            
+    for i in range(60, len(df_w)):
+        row = df_w.iloc[i]
+        h, aw, ftr = row["HomeTeam"], row["AwayTeam"], row["FTR"]
+        c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
+        sub_l, sub_s = df_w.iloc[:max(60, (i // 45) * 45)], df_w.iloc[max(0, i - 75):i]
+        p4 = calc_v4_meta(sub_l, h, aw, C_val=cfg.get("C", 0.5), alpha=cfg.get("alpha", 0.8)) if need_v4 else None
+        p5 = calc_v5_darwin(sub_l, h, aw, cloud_genome=cfg.get("darwin_genes")) if need_v5 else None
+        q6 = predict_v6_quant(sub_s, h, aw, c1=c1_o, cn=cn_o, c2=c2_o, cloud_params=cfg.get("quant_params")) if need_v6 else None
+        ax7 = predict_v7_apex(sub_s, h, aw, darwin_genes=cfg.get("darwin_genes"), quant_params=cfg.get("quant_params"), apex_params=cfg.get("apex_params"), pre_v5=p5, pre_v6=q6) if need_v7 else None
+
+        for a in algos:
+            if a == "V8":
+                s4, s5 = max(1.0, sum(p4[:3])), max(1.0, sum(p5[:3]))
+                v4_t = (p4[0]/s4, p4[1]/s4, p4[2]/s4, float(p4[3]), float(p4[4]))
+                v5_t = (p5[0]/s5, p5[1]/s5, p5[2]/s5, float(p5[3]), float(p5[4]))
+                v6_t = (q6["p1"], q6["pn"], q6["p2"], q6["lam_h"], q6["lam_a"]) if q6 else v5_t
+                v7_t = (ax7["p1"], ax7["pn"], ax7["p2"], ax7["lam_h"], ax7["lam_a"]) if ax7 else v5_t
+                oc = predict_v8_oracle(sub_s, h, aw, c1=c1_o, cn=cn_o, c2=c2_o, v4c=cfg, pre=(v4_t, v5_t, v6_t, v7_t))
+                t3v, t3n, t3d = (max(0.01, oc["p1"]*100), max(0.01, oc["pn"]*100), max(0.01, oc["p2"]*100)) if oc else p5[:3]
+            elif a == "V7": t3v, t3n, t3d = (max(0.01, ax7["p1"]*100), max(0.01, ax7["pn"]*100), max(0.01, ax7["p2"]*100)) if ax7 else p5[:3]
+            elif a == "V6": t3v, t3n, t3d = (max(0.01, q6["p1"]*100), max(0.01, q6["pn"]*100), max(0.01, q6["p2"]*100)) if q6 else p5[:3]
+            elif a == "V5": t3v, t3n, t3d = p5[:3]
+            elif a == "V4": t3v, t3n, t3d = p4[:3]
+            elif a == "V3": t3v, t3n, t3d = calc_v3_dixon_coles(df_w.iloc[:max(25, (i // 20) * 20)], h, aw)[:3]
+            else: t3v, t3n, t3d = calc_v2(df_w.iloc[:i], h, aw)[:3]
+
+            tot = max(1.0, t3v + t3n + t3d)
+            cands = [("H", (1 + t3d / t3v) if dnb else tot / t3v, (c1_o * (cn_o - 1) / cn_o) if dnb else c1_o), ("A", (1 + t3v / t3d) if dnb else tot / t3d, (c2_o * (cn_o - 1) / cn_o) if dnb else c2_o)]
+            for side, ct, cr in cands:
+                if cr > (ct * mult) and cmin <= cr <= cmax and caps[a] > 1.0:
+                    m = min(caps[a], ((caps[a] * 0.05) * (cr / 2.0)) / (cr - 1.0))
+                    paris[a] += 1; mises[a] += m
+                    caps[a] += m * (cr - 1.0) if ftr == side else (0.0 if (dnb and ftr == "D") else -m)
+                    break
+            hists[a].append(round(caps[a], 2))
+
+    return {a: (round(caps[a], 2), round(((caps[a] - cap_init) / max(1.0, mises[a])) * 100.0, 1), paris[a], hists[a]) for a in algos}
+
+def entrainer_csv(db, df, cap_init, marge_pct, dnb):
+    old_cfg = db.setdefault("_v4_meta", {}).get("CUSTOM_CSV", {})
+    best_genome, _ = run_evolution(df.tail(160).reset_index(drop=True), n_pop=20, n_gen=8, seed_genome=old_cfg.get("darwin_genes"))
+    genes_s = [round(float(g), 4) for g in best_genome]
+    q_cfg, _, _ = evolve_quant(df, seed_params=old_cfg.get("quant_params"), n_iter=15)
+    ax_cfg, _, _ = evolve_apex(df, darwin_genes=genes_s, quant_params=q_cfg, seed_apex=old_cfg.get("apex_params"), n_iter=12)
+    meta_t = {"C": 0.5, "alpha": 0.8, "darwin_genes": genes_s, "quant_params": q_cfg, "apex_params": ax_cfg}
+    or_cfg, _, _ = evolve_oracle(df, v4c=meta_t, seed_oracle=old_cfg.get("oracle_params"), n_iter=12)
+    res = simuler_duel_rapide(df, cap_init, marge_pct, dnb, ("V4", "V5", "V6", "V7", "V8"), {**meta_t, "oracle_params": or_cfg})
+    db["_v4_meta"]["CUSTOM_CSV"] = {**meta_t, "oracle_params": or_cfg, "trained": True, "roi_bt": res["V4"][1], "darwin_roi": res["V5"][1], "quant_roi": res["V6"][1], "apex_roi": res["V7"][1], "oracle_roi": res["V8"][1]}
+        
