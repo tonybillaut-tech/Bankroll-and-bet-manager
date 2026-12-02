@@ -9,7 +9,10 @@ def render_infos():
         1. **Choisis ton championnat et ton match** dans **`⚽ Analyse`** parmi **19 compétitions** (*🇫🇷 Ligue 1 & 2*, *🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League*, *🇮🇹 Serie A & B*, *🇹🇷 Süper Lig*, *🇧🇪 Jupiler Pro League*, *🇪🇺 Ligue des Champions*...).
         2. **Saisis les 3 cotes (`1 / N / 2`)** affichées chez ton bookmaker agréé (Unibet, Betclic, Winamax...).
         3. **Laisse l'IA Leader agir :** SmartStake sélectionne **automatiquement** l'algorithme le plus performant sur cette ligue (`🦖 V5`, `⚛️ V6` ou `👑 V7`).
-        4. **Suis le verdict :** si un **`💎 VALUE BET`** vert apparaît, tu peux l'enregistrer en un tap (ou l'ajouter à un **🎫 Ticket Combiné**). Si aucun avantage n'est détecté, **ne parie pas** — ou utilise l'accordéon **`👤 Pari humain`** si tu souhaites miser librement.
+        4. **Agis selon ton plan :**
+           * **`📥 Valider` :** enregistre immédiatement le pari en **`⏳ En cours`**.
+           * **`📝 Brouillon` :** sauvegarde le pari sans toucher à ta bankroll pour surveiller l'évolution de la cote dans **`📜 Bankroll`**.
+           * **`👤 Pari humain` :** permet de miser librement sur `1`, `N` ou `2` même sans Value Bet.
         """)
 
     with st.expander("2️⃣ Qu'est-ce qu'un Value Bet et la Juste Cote ?"):
@@ -45,30 +48,21 @@ def render_infos():
         st.markdown("""
         * Active l'interrupteur **`🏆 Mode Coupe`** en haut de **`⚽ Analyse`** pour étudier un match opposant deux équipes de championnats différents (*Coupe de France*, *FA Cup*, *DFB-Pokal*, *Copa del Rey*, *Coppa Italia*...).
         * **Correction hiérarchique automatique :** SmartStake détecte l'écart de division (`D1`, `D2`, `D3`) et ajuste la puissance offensive et défensive (`±20 %` par palier) pour éviter de surestimer un club de division inférieure.
-        * **Réflexes Coupe :** saisis toujours les cotes sur les **90 minutes réglementaires** (hors prolongations), puis valide manuellement l'issue du match dans **`📜 Bankroll`**.
+        * **Réflexes Coupe :** saisis toujours les cotes sur les **90 minutes réglementaires** (hors prolongations).
         """)
 
-    with st.expander("6️⃣ Tickets Combinés (`🎫`) & Duel `🤖 IA vs 👤 Humain`"):
+    with st.expander("6️⃣ Tickets Combinés (`🤖 IA` vs `👤 Manuel`) & Suivi Séparé"):
         st.markdown("""
-        * **Ticket Combiné IA (`🎫`) :** ajoute jusqu'à **5 Value Bets** via **`➕ Combiné IA`** depuis tes analyses, retire une sélection d'un clic sur **`✖️`** et valide ta mise.
-        * **Ticket Combiné Manuel (`🎫`) :** active l'interrupteur **`🎫 Ticket Combiné Manuel`** tout en haut de **`⚽ Analyse`** pour composer librement un combiné de **2 à 6 matchs** sans analyse préalable, sécuriser une sélection en **`🔄 DNB`**, et lancer **`🤖 Comparer mon ticket avec l'IA Leader`** avant de valider.
-        * **Suivi 100 % séparé :** dans **`📜 Bankroll`** (filtre `📋 Tout | 🤖 IA | 👤 Humain`) comme dans **`📈 Stats`**, tes paris humains et tes paris IA disposent de **deux courbes et deux bilans totalement indépendants**.
+        * **`🤖 Combiné IA` :** assemble jusqu'à **5 sélections** validées par les algorithmes IA (depuis tes analyses ou via le créateur dédié).
+        * **`👤 Combiné Manuel` :** compose librement un ticket de **2 à 6 matchs** avec l'estimation IA en direct sur chaque issue, l'option **`🔄 DNB`** à la carte et le bouton **`🤖 Comparer mon ticket avec l'IA Leader`**.
+        * **Duel `🤖 IA vs 👤 Humain` :** dans **`📜 Bankroll`** (filtre `📋 Tout | 🤖 IA | 👤 Humain`) et dans **`📈 Stats`**, tes paris humains et tes paris IA ont **deux courbes et deux bilans indépendants**.
         """)
 
-    with st.expander("7️⃣ Lire l'Arène IA (`📊 Backtest`, `🏆 Top 10` & Auto-Train Nocturne)"):
+    with st.expander("7️⃣ Bankroll, Profils de Risque, Brouillons & Anti-Drawdown"):
         st.markdown("""
-        * **Le ROI (%) :** un ROI de **`+15 %`** signifie que pour `100 €` misés au total sur la saison simulée, l'IA a généré **`+15 €` de bénéfice net**.
-        * **Évolution nocturne autonome (`04h30`) :** chaque nuit, nos algorithmes ré-évaluent les **19 championnats** et ne conservent que les nouveaux records génétiques. Tu peux consulter l'historique et le rapport complet dans **`🏆 Top 10 > 🧬 Journal des Auto-Trains`**.
-        * **Modes disponibles :**
-          * **`⚔️ Duel IA` :** compare les 6 courbes de bankroll sur l'historique de la saison.
-          * **`🧠 Entraîner` :** calibre les gènes des IA sur une ligue ou un fichier personnalisé (`📂 CSV`).
-          * **`🏆 Top 10` :** classement officiel des **19 championnats** et podium global des IA.
-        """)
-
-    with st.expander("8️⃣ Gestion de Bankroll, Bouclier Anti-Drawdown & Kelly"):
-        st.markdown("""
-        * **Critère de Kelly fractionné :** SmartStake calcule automatiquement une micro-mise proportionnelle à ton capital et à ton avantage (`0,5 %` à `3 %` de la bankroll) pour résister aux séries perdantes normales.
-        * **🛡️ Bouclier Anti-Drawdown (optionnel dans `📜 Bankroll`) :** activable et désactivable en un tap. Lorsqu'il est armé et que tu subis **3 pertes consécutives**, il réduit automatiquement les mises conseillées de **50 %** jusqu'à ta prochaine victoire.
-        * **Transparence & Discipline :** les performances affichées proviennent de simulations historiques (*backtests*) et ne garantissent jamais les gains futurs. Ne mise jamais d'argent que tu ne peux pas te permettre de perdre.
+        * **Profils de risque Kelly (`📜 Bankroll`) :** choisis en un tap ton niveau d'exposition (**`🛡️ 2 %`** Prudent, **`⚖️ 5 %`** Équilibré ou **`🔥 8 %`** Offensif) sans risque de déréglage accidentel sur mobile.
+        * **📝 Mode Brouillon (`Suivi des cotes`) :** disponible dans tous les modes de jeu. Permet de préparer un pari, de mettre à jour sa cote dans **`📜 Bankroll`** (`Δ` affiché) et de le valider en **`⏳ En cours`** au moment où tu places réellement ta mise.
+        * **🛡️ Bouclier Anti-Drawdown (`📜 Bankroll`) :** lorsqu'il est armé et que tu subis **3 pertes consécutives**, il réduit automatiquement les mises conseillées de **50 %** jusqu'à ta prochaine victoire.
+        * **Transparence & Discipline :** les simulations (*backtests*) ne garantissent jamais les gains futurs. Ne mise jamais d'argent que tu ne peux pas te permettre de perdre.
         """)
         
