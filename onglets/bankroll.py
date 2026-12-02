@@ -67,9 +67,9 @@ def render_bankroll(user_data, db, capital_actuel):
             st.caption(f"🛡️ Bouclier armé • Série actuelle : **{pertes_suite} / 3** perte(s) consécutive(s) (mises normales à 100 %).")
 
     r_cur = float(st.session_state.get("risque_max", u_fresh.get("risque_max") or 5.0))
-    st.caption(f"🎯 Profil de risque Kelly actif : **{r_cur:.1f} %** max par pari")
+    st.caption(f"🎯 Profil de risque Kelly : **{r_cur:.1f} %** *(Prudent 2% • Équilibré 5% • Offensif 8%)*")
     rc1, rc2, rc3 = st.columns(3)
-    for col_r, lbl_r, val_r in ((rc1, "🛡️ Prudent (2%)", 2.0), (rc2, "⚖️ Équilibré (5%)", 5.0), (rc3, "🔥 Offensif (8%)", 8.0)):
+    for col_r, lbl_r, val_r in ((rc1, "🛡️ 2 %", 2.0), (rc2, "⚖️ 5 %", 5.0), (rc3, "🔥 8 %", 8.0)):
         if col_r.button(lbl_r, key=f"rk_p_{int(val_r)}", type="primary" if abs(r_cur - val_r) < 0.1 else "secondary", use_container_width=True):
             st.session_state["risque_max"] = val_r
             u_fresh["risque_max"] = val_r
@@ -130,4 +130,4 @@ def render_bankroll(user_data, db, capital_actuel):
                         st.session_state["flash_msg"] = f"🗑️ Pari supprimé : {m_lbl}"; st.rerun()
     else:
         st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
-            
+    
