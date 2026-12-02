@@ -42,6 +42,7 @@ def render_analyse(*args):
         elif isinstance(a, (int, float)) and not isinstance(a, bool): cap_arg = float(a)
     u = db.get(user, {}) if user else {}
     cap, is_pro, essai = (cap_arg if cap_arg is not None else get_cap(u)), bool(is_pro_f or u.get("is_pro", False)), int(u.get("essai", 0))
+    r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     dd_m, dd_s = _dd_factor(u)
 
     st.subheader("⚽ Analyse Prédictive & Value Bets")
@@ -83,7 +84,7 @@ def render_analyse(*args):
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
     k1, kn, k2 = st.columns(3)
     c1_b, cn_b, c2_b = k1.number_input("Cote 1", 1.01, 50.0, value=None, placeholder="2.10", step=0.05), kn.number_input("Cote N", 1.01, 50.0, value=None, placeholder="3.30", step=0.05), k2.number_input("Cote 2", 1.01, 50.0, value=None, placeholder="3.40", step=0.05)
-    dnb, r_pct = st.toggle("🔄 Remboursé si Nul (DNB)", False), st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
+    dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
 
     if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
         if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes."); return
@@ -95,7 +96,7 @@ def render_analyse(*args):
 
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
-        t1, tn, t2, l1, l2, c1_b, cn_b, c2_b, dnb, r_pct = res["t1"], res["tn"], res["t2"], res["l1"], res["l2"], res["c1"], res["cn"], res["c2"], res["dnb"], res["r"]
+        t1, tn, t2, l1, l2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["l1"], res["l2"], res["c1"], res["cn"], res["c2"], res["dnb"]
         if res.get("q_info"): st.caption(res["q_info"])
         m1, mn, m2 = st.columns(3)
         m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste {100/max(1.0, t1):.2f}")
@@ -122,4 +123,5 @@ def render_analyse(*args):
         top_p, top_s = next(iter(gs))
         with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
             for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
-            
+            st.caption(f"🛡️ Risque max actif : **{r_pct:.1f} %** *(réglable dans 📜 Bankroll)*")
+                     
