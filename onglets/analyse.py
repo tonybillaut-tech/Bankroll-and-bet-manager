@@ -21,18 +21,18 @@ def _dd_factor(u: dict):
     return (0.5 if (dd_on and st_k >= 3) else 1.0), st_k
 
 def _manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd):
-    with st.expander("👤 Pari humain simple (miser librement ou sauvegarder en brouillon)", expanded=False):
-        opts = {f"Victoire {eq1} (1) @ {c1_b:.2f}": (f"Victoire {eq1} (1)", c1_b), f"Match Nul (N) @ {cn_b:.2f}": ("Match Nul (N)", cn_b), f"Victoire {eq2} (2) @ {c2_b:.2f}": (f"Victoire {eq2} (2)", c2_b)}
-        ch = st.selectbox("Choix du pari", list(opts.keys()), key=f"man_ch_{eq1}_{eq2}")
-        m_val = st.number_input("Mise simple (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.50, key=f"man_m_{eq1}_{eq2}")
+    with st.expander("👤 Pari humain simple (miser ou brouillon)", expanded=False):
+        opts = {f"1 • {eq1} @{c1_b:.2f}": (f"Victoire {eq1} (1)", c1_b), f"N • Nul @{cn_b:.2f}": ("Match Nul (N)", cn_b), f"2 • {eq2} @{c2_b:.2f}": (f"Victoire {eq2} (2)", c2_b)}
+        ch = st.selectbox("Choix", list(opts.keys()), key=f"m_ch_{eq1}_{eq2}")
+        m_val = st.number_input("Mise (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.50, key=f"m_v_{eq1}_{eq2}")
         lbl_m, cote_m = opts[ch]
         b1, b2 = st.columns(2)
-        if b1.button("📝 Brouillon", key=f"man_br_{eq1}_{eq2}", use_container_width=True):
+        if b1.button("📝 Brouillon", key=f"m_br_{eq1}_{eq2}", use_container_width=True):
             u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Cote_init": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "📝 Brouillon"})
-            db[user] = u; save_db(db); st.session_state["flash_msg"] = f"📝 Brouillon sauvegardé : {lbl_m} @ {cote_m:.2f}"; st.rerun()
-        if b2.button(f"📥 Valider ({m_val:.2f} €)", key=f"man_btn_{eq1}_{eq2}", use_container_width=True):
+            db[user] = u; save_db(db); st.session_state["flash_msg"] = f"📝 Brouillon : {lbl_m} @ {cote_m:.2f}"; st.rerun()
+        if b2.button(f"📥 Valider ({m_val:.2f} €)", key=f"m_ok_{eq1}_{eq2}", use_container_width=True):
             u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
-            db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari humain enregistré : {lbl_m} @ {cote_m:.2f} ({m_val:.2f} €)"; st.rerun()
+            db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari humain : {lbl_m} @ {cote_m:.2f}"; st.rerun()
 
 def render_analyse(*args):
     db = load_db()
@@ -53,16 +53,11 @@ def render_analyse(*args):
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
 
     t_ia, t_man = st.columns(2)
-    mode_cia = t_ia.toggle("🤖 Combiné IA", False, key="tgl_iacombo")
-    mode_cman = t_man.toggle("👤 Combiné Manuel", False, key="tgl_mcombo")
-    if mode_cia:
-        render_combo_ia(db, user, u, cap, dd_m); return
-    if mode_cman:
-        render_combo_manual(db, user, u, cap); return
+    if t_ia.toggle("🤖 Combiné IA", False, key="tgl_iacombo"): render_combo_ia(db, user, u, cap, dd_m); return
+    if t_man.toggle("👤 Combiné Manuel", False, key="tgl_mcombo"): render_combo_manual(db, user, u, cap); return
 
     render_combo_box(db, user, u, cap, dd_m)
-    if st.toggle("🏆 Mode Coupe (2 championnats / divisions différentes)", False, key="tgl_cup"):
-        render_cup(db, user, u, cap, is_pro, essai, dd_m); return
+    if st.toggle("🏆 Mode Coupe (2 championnats / divisions)", False, key="tgl_cup"): render_cup(db, user, u, cap, is_pro, essai, dd_m); return
 
     cdf = st.session_state.get("custom_df")
     ligue = pick_opt("🏟️ Compétition", (["📂 Ligue Perso (CSV)"] if isinstance(cdf, pd.DataFrame) and len(cdf) >= 10 else []) + list(CHAMPIONNATS.keys()), "a_lig")
@@ -70,7 +65,7 @@ def render_analyse(*args):
     else:
         fd = CHAMPIONNATS.get(ligue)
         code_fd, v4c = next(iter(fd)), get_v4_params(db, fd)
-        with st.spinner("Chargement des matchs..."): df, err = fetch_matches(fd)
+        with st.spinner("Chargement..."): df, err = fetch_matches(fd)
         if df.empty: st.error(f"⚠️ Flux indisponible ({err})."); return
         st.caption(f"✅ **{len(df)} matchs**{' • 🦖 Darwin' if v4c.get('darwin_genes') else ''}{' • ⚛️ Quant' if v4c.get('quant_params') else ''}{' • 👑 Apex' if v4c.get('apex_params') else ''}")
 
@@ -96,7 +91,7 @@ def render_analyse(*args):
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, c1_b, cn_b, c2_b, dg, qc, ac, v4c)
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "r": r_pct, "q_info": q_info}
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "q_info": q_info}
 
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
@@ -119,6 +114,8 @@ def render_analyse(*args):
                 if ab1.button("➕ Combiné", key=f"cb_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), res.get("code", ""), "🤖 IA"); st.rerun()
                 if ab2.button("📝 Brouillon", key=f"br_{lbl}", use_container_width=True):
                     u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Mise (€)": mise, "Statut": "📝 Brouillon"})
-                    db[user] = u; save_db(db); st.session_state["flash_msg"] = f"📝 Brouillon sauvegardé : {lbl} @ {c_re:.2f}"; st.rerun()
+                    db[user] = u; save_db(db); st.session_state["flash_msg"] = f"📝 Brouillon : {lbl} @ {c_re:.2f}"; st.rerun()
                 if ab3.button(f"📥 ({mise:.2f} €)", key=f"sv_{lbl}", type="primary", use_container_width=True):
-                                              
+                    u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
+                    db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari : {lbl} @ {c_re:.2f} ({mise:.2f} €)"; st.rerun()
+              
