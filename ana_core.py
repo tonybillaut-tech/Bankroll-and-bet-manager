@@ -49,7 +49,7 @@ def render_combo_box(db, user, u, cap, dd_m):
         c_tot = 1.0
         for idx, lg in enumerate(legs):
             c_tot *= lg["cote"]
-            r1, r2 = st.columns([5, 1])
+            r1, r2 = st.columns((5, 1))
             r1.markdown(f"**{idx+1}. {lg['match']}** • `{lg['lbl']}` @ **{lg['cote']:.2f}**")
             if r2.button("✖️", key=f"cb_del_{idx}", use_container_width=True):
                 legs.pop(idx); st.rerun()
@@ -58,10 +58,26 @@ def render_combo_box(db, user, u, cap, dd_m):
         st.caption(f"Cote totale : **{c_tot:.2f}** • Conseil Kelly : **{kelly_def:.2f} €**")
         m_cb = st.number_input("Mise Combiné (€)", 0.50, max(1.0, float(cap)), kelly_def, step=0.50, key="cb_mise_in")
         st.caption(f"Gain potentiel : **{round(m_cb * c_tot, 2):.2f} €**")
-        b1, b2 = st.columns(2)
-        if b1.button("🗑️ Tout vider", key="cb_clr_all", use_container_width=True):
+        b1, b2, b3 = st.columns(3)
+        if b1.button("🗑️ Vider", key="cb_clr_all", use_container_width=True):
             st.session_state["combo_legs"] = []; st.rerun()
-        if len(legs) >= 2 and b2.button(f"📥 Valider ({m_cb:.2f} €)", key="cb_save_all", type="primary", use_container_width=True):
+        if len(legs) >= 2 and b2.button("📝 Brouillon", key="cb_br_all", use_container_width=True):
+            is_h = all("Humain" in str(x.get("src", "")) for x in legs)
+            u.setdefault("paris", []).append({
+                "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
+                "Code": next(iter(legs)).get("code", "CUP"),
+                "Moteur": "👤 Humain" if is_h else "🎫 Combiné",
+                "Match": " + ".join(x["match"] for x in legs),
+                "Pronostic": " | ".join(x["lbl"] for x in legs),
+                "Cote": c_tot,
+                "Cote_init": c_tot,
+                "Mise (€)": round(float(m_cb), 2),
+                "Statut": "📝 Brouillon"
+            })
+            db[user] = u; save_db(db); st.session_state["combo_legs"] = []
+            st.session_state["flash_msg"] = f"📝 Combiné sauvegardé en brouillon (Cote {c_tot:.2f}) !"
+            st.rerun()
+        if len(legs) >= 2 and b3.button(f"📥 ({m_cb:.2f} €)", key="cb_save_all", type="primary", use_container_width=True):
             is_h = all("Humain" in str(x.get("src", "")) for x in legs)
             u.setdefault("paris", []).append({
                 "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
@@ -95,3 +111,4 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
         vbs = [(round(((cr / ct) - 1.0) * 100.0, 1), lbl, round(ct, 2), cr) for lbl, ct, cr in cands if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50]
         out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": max(vbs, default=None)})
     return out
+    
