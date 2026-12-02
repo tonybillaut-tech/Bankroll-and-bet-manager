@@ -56,6 +56,7 @@ def render_backtest():
             rows.append({"Ligue": n, "Leader": lead, "🤖 V4": v4, "🦖 V5": v5, "⚛️ V6": v6, "👑 V7": v7, "🌌 V8": v8})
         df_top = pd.DataFrame(rows).sort_values("🌌 V8", ascending=False, na_position="last")
         podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k in ("🤖 V4", "🦖 V5", "⚛️ V6", "👑 V7", "🌌 V8")], reverse=True)[:3]
+        st.write("")
         for col, med, (val, nom) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium): col.metric(f"{med} {nom}", f"{val:+.1f}%")
         st.dataframe(df_top, use_container_width=True, hide_index=True)
 
@@ -131,4 +132,4 @@ def render_backtest():
             for grp in (("V8", "V7"), ("V5", "V6"), ("V2", "V3", "V4")):
                 for col, k in zip(st.columns(len(grp)), grp): t, cf, rf, np_ = job["res"][k]; col.metric(t, f"{cf:.2f} €", delta=f"{rf:+.1f}% ({np_}p)")
             if job.get("c"): st.line_chart(pd.DataFrame(job["c"]))
-                            
+            
