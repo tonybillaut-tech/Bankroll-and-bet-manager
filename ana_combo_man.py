@@ -47,8 +47,11 @@ def render_combo_manual(db, user, u, cap):
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
 
     mp = _match_probs(db, fd, eq1, eq2)
+    p1_s = f" ({mp['1']:.1f}%)" if mp else ""
+    pn_s = f" ({mp['N']:.1f}%)" if mp else ""
+    p2_s = f" ({mp['2']:.1f}%)" if mp else ""
     c_ch, c_ct = st.columns((2, 1))
-    choix_map = {f"1 • {eq1}{f' ({mp[\"1\"]:.1f}%)' if mp else ''}": ("1", f"Victoire {eq1} (1)"), f"N • Nul{f' ({mp[\"N\"]:.1f}%)' if mp else ''}": ("N", "Match Nul (N)"), f"2 • {eq2}{f' ({mp[\"2\"]:.1f}%)' if mp else ''}": ("2", f"Victoire {eq2} (2)")}
+    choix_map = {f"1 • {eq1}{p1_s}": ("1", f"Victoire {eq1} (1)"), f"N • Nul{pn_s}": ("N", "Match Nul (N)"), f"2 • {eq2}{p2_s}": ("2", f"Victoire {eq2} (2)")}
     sel_k = c_ch.selectbox("Issue" + (f" • IA {mp['mot']}" if mp else ""), list(choix_map.keys()), key="cm_issue")
     cote_in = c_ct.number_input("Cote", 1.01, 50.0, value=None, placeholder="1.85", step=0.05, key="cm_cote")
 
@@ -114,4 +117,4 @@ def render_combo_manual(db, user, u, cap):
             codes = {x["code"] for x in legs}
             u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": next(iter(codes)) if len(codes) == 1 else "MULTI", "Moteur": "👤 Humain", "Match": " + ".join(x["match"] for x in legs), "Pronostic": " | ".join(x["lbl"] for x in legs), "Cote": c_tot, "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
             db[user] = u; save_db(db); st.session_state["man_combo_legs"] = []; st.session_state.pop("mcm_cmp", None); st.session_state["flash_msg"] = f"✅ Combiné validé ({c_tot:.2f} • {m_val:.2f} €)"; st.rerun()
-    
+        
