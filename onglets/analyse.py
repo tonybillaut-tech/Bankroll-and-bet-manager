@@ -67,14 +67,16 @@ def render_analyse(*args):
         code_fd, v4c = next(iter(fd)), get_v4_params(db, fd)
         with st.spinner("Chargement..."): df, err = fetch_matches(fd)
         if df.empty: st.error(f"⚠️ Flux indisponible ({err})."); return
-        st.caption(f"✅ **{len(df)} matchs**{' • 🦖 Darwin' if v4c.get('darwin_genes') else ''}{' • ⚛️ Quant' if v4c.get('quant_params') else ''}{' • 👑 Apex' if v4c.get('apex_params') else ''}")
+        st.caption(f"✅ **{len(df)} matchs**{' • 🦖 Darwin' if v4c.get('darwin_genes') else ''}{' • ⚛️ Quant' if v4c.get('quant_params') else ''}{' • 👑 Apex' if v4c.get('apex_params') else ''}{' • 🌌 Oracle' if v4c.get('oracle_params') else ''}")
 
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
     eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
-    lv7, lv6 = ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
-    moteurs = [lv7, lv6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
+    lv8 = "🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"
+    lv7 = "👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"
+    lv6 = "⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)"
+    moteurs = [lv8, lv7, lv6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
     cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, "🤖 V4 Méta-IA")]
-    if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7)])
+    if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7), (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8)])
     _, best_m = max(cb)
     if st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs: st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
     algo = st.radio(f"Moteur (🏆 Leader : {best_m})", moteurs, key="ana_moteur", horizontal=True)
@@ -87,7 +89,7 @@ def render_analyse(*args):
 
     if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
         if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes."); return
-        if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
+        if any(x in algo for x in ("V6", "V7", "V8")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, c1_b, cn_b, c2_b, dg, qc, ac, v4c)
@@ -116,6 +118,4 @@ def render_analyse(*args):
                     u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Mise (€)": mise, "Statut": "📝 Brouillon"})
                     db[user] = u; save_db(db); st.session_state["flash_msg"] = f"📝 Brouillon : {lbl} @ {c_re:.2f}"; st.rerun()
                 if ab3.button(f"📥 ({mise:.2f} €)", key=f"sv_{lbl}", type="primary", use_container_width=True):
-                    u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
-                    db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari : {lbl} @ {c_re:.2f} ({mise:.2f} €)"; st.rerun()
-              
+            
