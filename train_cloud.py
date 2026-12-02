@@ -5,6 +5,7 @@ from algo_v4 import calc_v4_meta
 from algo_v5 import run_evolution, predict_with_genome, extract_features_row
 from quant import evolve_quant
 from apex import evolve_apex
+from oracle import evolve_oracle
 from database import load_db, SUPABASE_URL, _sb_headers
 
 FD_TOKEN = os.environ.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
@@ -54,12 +55,8 @@ def simuler_v4(df, C_val, alpha):
         for side, ct, cr in [("H", 1 + t3d / t3v, c1_o * (cn_o - 1) / cn_o), ("A", 1 + t3v / t3d, c2_o * (cn_o - 1) / cn_o)]:
             if cr > ct * 1.10 and 1.90 <= cr <= 3.50 and cap > 1.0:
                 mise = min(cap, ((cap * 0.05) * (cr / 2.0)) / (cr - 1.0))
-                paris += 1
-                mise_tot += mise
-                if row["FTR"] == side:
-                    cap += mise * (cr - 1.0)
-                elif row["FTR"] != "D":
-                    cap -= mise
+                paris += 1; mise_tot += mise
+                cap += mise * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -mise)
                 break
     return paris, round(((cap - 100.0) / max(1.0, mise_tot)) * 100, 1)
 
@@ -74,12 +71,8 @@ def eval_darwin(df, genome, elo_dict):
         for side, ct, cr in [("H", 1 + t3d / t3v, c1_o * (cn_o - 1) / cn_o), ("A", 1 + t3v / t3d, c2_o * (cn_o - 1) / cn_o)]:
             if cr > ct * 1.10 and 1.90 <= cr <= 3.50 and cap > 1.0:
                 mise = min(cap, ((cap * 0.05) * (cr / 2.0)) / (cr - 1.0))
-                paris += 1
-                mise_tot += mise
-                if row["FTR"] == side:
-                    cap += mise * (cr - 1.0)
-                elif row["FTR"] != "D":
-                    cap -= mise
+                paris += 1; mise_tot += mise
+                cap += mise * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -mise)
                 break
     return paris, round(((cap - 100.0) / max(1.0, mise_tot)) * 100, 1)
 
@@ -91,7 +84,7 @@ if __name__ == "__main__":
 
     grille = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
     records = ligues_ok = 0
-    v5_list, v6_list, v7_list = [], [], []
+    v5_list, v6_list, v7_list, v8_list = [], [], [], []
     best_league_txt, best_league_roi = "—", -999.0
     details_ligues = []
 
@@ -105,85 +98,69 @@ if __name__ == "__main__":
                 p_t, roi_t = simuler_v4(df, c_try, a_try)
                 score = roi_t if p_t >= 8 else (roi_t - 50.0)
                 if score > best_score:
-                    best_score = score
-                    best_res = (c_try, a_try, p_t, roi_t)
+                    best_score, best_res = score, (c_try, a_try, p_t, roi_t)
 
-            seed_g = old_cfg.get("darwin_genes")
-            best_genome, elo_dict = run_evolution(df.tail(220).reset_index(drop=True), n_pop=60, n_gen=35, seed_genome=seed_g)
+            best_genome, elo_dict = run_evolution(df.tail(220).reset_index(drop=True), n_pop=60, n_gen=35, seed_genome=old_cfg.get("darwin_genes"))
             p_v5, roi_v5 = eval_darwin(df, best_genome, elo_dict)
-
-            seed_q = old_cfg.get("quant_params")
-            bq_cfg, broiq, bpq = evolve_quant(df, seed_params=seed_q, n_iter=75)
+            bq_cfg, broiq, bpq = evolve_quant(df, seed_params=old_cfg.get("quant_params"), n_iter=75)
 
             if best_res:
                 bc, ba, bp, broi = best_res
-                old_v4_roi = old_cfg.get("roi_bt")
-                if old_v4_roi is not None and float(old_v4_roi) > float(broi) and old_cfg.get("trained"):
-                    bc, ba, bp, broi = old_cfg.get("C", bc), old_cfg.get("alpha", ba), old_cfg.get("paris_bt", bp), float(old_v4_roi)
+                if old_cfg.get("roi_bt") is not None and float(old_cfg["roi_bt"]) > float(broi) and old_cfg.get("trained"):
+                    bc, ba, bp, broi = old_cfg.get("C", bc), old_cfg.get("alpha", ba), old_cfg.get("paris_bt", bp), float(old_cfg["roi_bt"])
 
-                old_v5_roi = old_cfg.get("darwin_roi")
-                if old_v5_roi is not None and float(old_v5_roi) > float(roi_v5) and old_cfg.get("darwin_genes"):
-                    final_genes, final_v5_roi, final_v5_p, tag = old_cfg.get("darwin_genes"), float(old_v5_roi), old_cfg.get("darwin_paris", p_v5), "Champion conserve"
+                if old_cfg.get("darwin_roi") is not None and float(old_cfg["darwin_roi"]) > float(roi_v5) and old_cfg.get("darwin_genes"):
+                    final_genes, final_v5_roi, final_v5_p, tag = old_cfg["darwin_genes"], float(old_cfg["darwin_roi"]), old_cfg.get("darwin_paris", p_v5), "Champion conserve"
                 else:
                     final_genes, final_v5_roi, final_v5_p, tag = [round(float(g), 4) for g in best_genome], round(float(roi_v5), 1), int(p_v5), "Nouveau record"
                     records += 1
 
-                old_q_roi = old_cfg.get("quant_roi")
-                if old_q_roi is not None and float(old_q_roi) > float(broiq) and old_cfg.get("quant_params"):
-                    final_q_cfg, final_q_roi, final_q_p = old_cfg.get("quant_params"), float(old_q_roi), old_cfg.get("quant_paris", bpq)
+                if old_cfg.get("quant_roi") is not None and float(old_cfg["quant_roi"]) > float(broiq) and old_cfg.get("quant_params"):
+                    final_q_cfg, final_q_roi, final_q_p = old_cfg["quant_params"], float(old_cfg["quant_roi"]), old_cfg.get("quant_paris", bpq)
                 else:
                     final_q_cfg, final_q_roi, final_q_p = bq_cfg, round(float(broiq), 1), int(bpq)
                     records += 1
 
-                seed_ax = old_cfg.get("apex_params")
-                bax_cfg, broiax, bpax = evolve_apex(df, darwin_genes=final_genes, quant_params=final_q_cfg, seed_apex=seed_ax, n_iter=65)
-                old_ax_roi = old_cfg.get("apex_roi")
-                if old_ax_roi is not None and float(old_ax_roi) > float(broiax) and old_cfg.get("apex_params"):
-                    final_ax_cfg, final_ax_roi, final_ax_p = old_cfg.get("apex_params"), float(old_ax_roi), old_cfg.get("apex_paris", bpax)
+                bax_cfg, broiax, bpax = evolve_apex(df, darwin_genes=final_genes, quant_params=final_q_cfg, seed_apex=old_cfg.get("apex_params"), n_iter=65)
+                if old_cfg.get("apex_roi") is not None and float(old_cfg["apex_roi"]) > float(broiax) and old_cfg.get("apex_params"):
+                    final_ax_cfg, final_ax_roi, final_ax_p = old_cfg["apex_params"], float(old_cfg["apex_roi"]), old_cfg.get("apex_paris", bpax)
                 else:
                     final_ax_cfg, final_ax_roi, final_ax_p = bax_cfg, round(float(broiax), 1), int(bpax)
                     records += 1
 
-                v5_list.append(final_v5_roi)
-                v6_list.append(final_q_roi)
-                v7_list.append(final_ax_roi)
-                top_score, top_name = max([(final_v5_roi, "🦖 V5"), (final_q_roi, "⚛️ V6"), (final_ax_roi, "👑 V7")])
+                meta_tmp = {"C": float(bc), "alpha": round(float(ba), 2), "darwin_genes": final_genes, "quant_params": final_q_cfg, "apex_params": final_ax_cfg}
+                bor_cfg, broior, bpor = evolve_oracle(df, v4c=meta_tmp, seed_oracle=old_cfg.get("oracle_params"), n_iter=55)
+                if old_cfg.get("oracle_roi") is not None and float(old_cfg["oracle_roi"]) > float(broior) and old_cfg.get("oracle_params"):
+                    final_or_cfg, final_or_roi, final_or_p = old_cfg["oracle_params"], float(old_cfg["oracle_roi"]), old_cfg.get("oracle_paris", bpor)
+                else:
+                    final_or_cfg, final_or_roi, final_or_p = bor_cfg, round(float(broior), 1), int(bpor)
+                    records += 1
+
+                v5_list.append(final_v5_roi); v6_list.append(final_q_roi); v7_list.append(final_ax_roi); v8_list.append(final_or_roi)
+                top_score, top_name = max([(final_v5_roi, "🦖 V5"), (final_q_roi, "⚛️ V6"), (final_ax_roi, "👑 V7"), (final_or_roi, "🌌 V8")])
                 if top_score > best_league_roi:
                     best_league_roi = top_score
                     best_league_txt = f"{fd} ({top_name} {top_score:+.1f}%)"
                 if tag == "Nouveau record":
-                    details_ligues.append(f"{fd}: 🦖{final_v5_roi:+.1f}% / ⚛️{final_q_roi:+.1f}% / 👑{final_ax_roi:+.1f}%")
+                    details_ligues.append(f"{fd}: 🦖{final_v5_roi:+.1f}% / ⚛️{final_q_roi:+.1f}% / 👑{final_ax_roi:+.1f}% / 🌌{final_or_roi:+.1f}%")
 
                 db["_v4_meta"][fd] = {
                     "C": float(bc), "alpha": round(float(ba), 2), "trained": True,
                     "roi_bt": round(float(broi), 1), "paris_bt": int(bp),
                     "darwin_genes": final_genes, "darwin_roi": final_v5_roi, "darwin_paris": final_v5_p,
                     "quant_params": final_q_cfg, "quant_roi": final_q_roi, "quant_paris": final_q_p,
-                    "apex_params": final_ax_cfg, "apex_roi": final_ax_roi, "apex_paris": final_ax_p
+                    "apex_params": final_ax_cfg, "apex_roi": final_ax_roi, "apex_paris": final_ax_p,
+                    "oracle_params": final_or_cfg, "oracle_roi": final_or_roi, "oracle_paris": final_or_p
                 }
-                print(f"{fd}: V4={broi}% | V5={final_v5_roi}% ({tag}) | V6={final_q_roi}% | V7_Apex={final_ax_roi}%")
+                print(f"{fd}: V5={final_v5_roi}% | V6={final_q_roi}% | V7={final_ax_roi}% | V8_Oracle={final_or_roi}%")
         if not real:
             time.sleep(6.1)
 
     logs = db["_v4_meta"].get("_train_logs")
-    if not isinstance(logs, list):
-        logs = []
+    if not isinstance(logs, list): logs = []
     now_utc = datetime.utcnow()
-    dur_min = round((time.time() - t0) / 60.0, 1)
     logs.insert(0, {
-        "date": now_utc.strftime("%d/%m/%Y"),
-        "heure": now_utc.strftime("%H:%M UTC"),
-        "duree": f"{dur_min} min",
-        "ligues": f"{ligues_ok}/{len(LIGUES)}",
+        "date": now_utc.strftime("%d/%m/%Y"), "heure": now_utc.strftime("%H:%M UTC"),
+        "duree": f"{round((time.time() - t0) / 60.0, 1)} min", "ligues": f"{ligues_ok}/{len(LIGUES)}",
         "records": int(records),
-        "v5": round(sum(v5_list) / max(1, len(v5_list)), 1),
-        "v6": round(sum(v6_list) / max(1, len(v6_list)), 1),
-        "v7": round(sum(v7_list) / max(1, len(v7_list)), 1),
-        "top": best_league_txt,
-        "notes": details_ligues[:8]
-    })
-    db["_v4_meta"]["_train_logs"] = logs[:20]
-
-    r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": db["_v4_meta"]}, timeout=15)
-    print("Sauvegarde Supabase:", r.status_code)
-    
+        
