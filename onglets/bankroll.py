@@ -132,7 +132,7 @@ def render_bankroll(user_data, db, capital_actuel):
         elif flt == "👤 Humain": df_p = df_p[df_p["Moteur"] == "👤 Humain"]
 
         sc1, sc2 = st.columns(2)
-        tri = sc1.selectbox("🔽 Trier par", ["🕒 Plus récents", "🕰️ Plus anciens", "💰 Gains (élevés → faibles)", "📈 Cotes (élevées → faibles)", "📉 Cotes (faibles → élevées)", "💵 Mises (élevées → faibles)"], key="bk_sort")
+        tri = sc1.selectbox("🔽 Trier par", ["🕒 Récents", "🕰️ Anciens", "💰 Gains +", "📈 Cotes +", "📉 Cotes -", "💵 Mises +"], key="bk_sort")
         st_flt = sc2.selectbox("🎯 Statut", ["Tous", "⏳ En cours", "✅ Gagnés", "❌ Perdus", "📝 Brouillons"], key="bk_st_flt")
 
         if st_flt == "⏳ En cours": df_p = df_p[df_p["Statut"].astype(str).str.contains("⏳|cours")]
@@ -142,12 +142,12 @@ def render_bankroll(user_data, db, capital_actuel):
 
         df_p["_c_num"] = pd.to_numeric(df_p.get("Cote", 1.0), errors="coerce").fillna(1.0)
         df_p["_m_num"] = pd.to_numeric(df_p.get("Mise (€)", df_p.get("Mise", 0.0)), errors="coerce").fillna(0.0)
-        if tri == "🕒 Plus récents": df_p = df_p.sort_values("_ord", ascending=False)
-        elif tri == "🕰️ Plus anciens": df_p = df_p.sort_values("_ord", ascending=True)
-        elif tri == "💰 Gains (élevés → faibles)": df_p = df_p.sort_values("Gain (€)", ascending=False)
-        elif tri == "📈 Cotes (élevées → faibles)": df_p = df_p.sort_values("_c_num", ascending=False)
-        elif tri == "📉 Cotes (faibles → élevées)": df_p = df_p.sort_values("_c_num", ascending=True)
-        elif tri == "💵 Mises (élevées → faibles)": df_p = df_p.sort_values("_m_num", ascending=False)
+        if tri == "🕒 Récents": df_p = df_p.sort_values("_ord", ascending=False)
+        elif tri == "🕰️ Anciens": df_p = df_p.sort_values("_ord", ascending=True)
+        elif tri == "💰 Gains +": df_p = df_p.sort_values("Gain (€)", ascending=False)
+        elif tri == "📈 Cotes +": df_p = df_p.sort_values("_c_num", ascending=False)
+        elif tri == "📉 Cotes -": df_p = df_p.sort_values("_c_num", ascending=True)
+        elif tri == "💵 Mises +": df_p = df_p.sort_values("_m_num", ascending=False)
 
         df_p = df_p.drop(columns=["_ord", "_c_num", "_m_num"], errors="ignore")
         ordre = [c for c in ("Statut", "Ligue", "Match", "Pronostic", "Cote", "Mise (€)", "Gain (€)", "Moteur", "Date") if c in df_p.columns]
@@ -155,3 +155,6 @@ def render_bankroll(user_data, db, capital_actuel):
         df_show = df_p[ordre + autres].reset_index(drop=True)
         st.dataframe(df_show, key=f"df_bk_{flt}_{tri}_{st_flt}", use_container_width=True, hide_index=True)
 
+        en_cours = [(i, p) for i, p in enumerate(paris) if "⏳" in str(p.get("Statut", "")) or "cours" in str(p.get("Statut", ""))]
+        if en_cours:
+        
