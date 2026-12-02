@@ -28,8 +28,7 @@ def predict_v8_oracle(df, home_team, away_team, c1=None, cn=None, c2=None, v4c=N
         ax = predict_v7_apex(df, home_team, away_team, darwin_genes=meta.get("darwin_genes"), quant_params=meta.get("quant_params"), apex_params=meta.get("apex_params"), pre_v5=(t1_5, tn_5, t2_5, l1_5, l2_5), pre_v6=q)
         v7_p = (ax["p1"], ax["pn"], ax["p2"], ax["lam_h"], ax["lam_a"]) if ax else v5_p
 
-    ws = np.array([float(cfg.get("w4", 0.15)), float(cfg.get("w5", 0.35)), float(cfg.get("w6", 0.25)), float(cfg.get("w7", 0.25))], dtype=float)
-    ws = np.clip(ws, 0.05, 0.80)
+    ws = np.clip(np.array([float(cfg.get("w4", 0.15)), float(cfg.get("w5", 0.35)), float(cfg.get("w6", 0.25)), float(cfg.get("w7", 0.25))], dtype=float), 0.05, 0.80)
     ws = ws / ws.sum()
 
     mat = np.array([v4_p[:3], v5_p[:3], v6_p[:3], v7_p[:3]], dtype=float)
@@ -50,20 +49,16 @@ def predict_v8_oracle(df, home_team, away_team, c1=None, cn=None, c2=None, v4c=N
     lam_h = float(ws @ np.array([v4_p[3], v5_p[3], v6_p[3], v7_p[3]]))
     lam_a = float(ws @ np.array([v4_p[4], v5_p[4], v6_p[4], v7_p[4]]))
 
-    return {
-        "p1": round(float(p[0]), 4), "pn": round(float(p[1]), 4), "p2": round(float(p[2]), 4),
-        "lam_h": round(lam_h, 2), "lam_a": round(lam_a, 2),
-        "agree": int(round(agree * 100)), "sharp_tag": sharp_tag
-    }
+    return {"p1": round(float(p[0]), 4), "pn": round(float(p[1]), 4), "p2": round(float(p[2]), 4), "lam_h": round(lam_h, 2), "lam_a": round(lam_a, 2), "agree": int(round(agree * 100)), "sharp_tag": sharp_tag}
 
-def evolve_oracle(df, v4c=None, seed_oracle=None, n_iter=65):
+def evolve_oracle(df, v4c=None, seed_oracle=None, n_iter=55):
     d = prepare_quant_df(df)
     if d is None or len(d) < 65:
         return dict(_DEF_V8), -999.0, 0
     meta = v4c if isinstance(v4c, dict) else {}
     has_odds = {"B365H", "B365D", "B365A"}.issubset(d.columns)
 
-    cache = []
+    cache, err_m, draw_err, mkt_gain = [], np.zeros(4), 0.0, 0.0
     for i in range(60, len(d)):
         row = d.iloc[i]
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
@@ -78,6 +73,16 @@ def evolve_oracle(df, v4c=None, seed_oracle=None, n_iter=65):
         v6_p = (q["p1"], q["pn"], q["p2"], q["lam_h"], q["lam_a"]) if q else v5_p
         ax = predict_v7_apex(sub_short, row["HomeTeam"], row["AwayTeam"], darwin_genes=meta.get("darwin_genes"), quant_params=meta.get("quant_params"), apex_params=meta.get("apex_params"), pre_v5=(t1_5, tn_5, t2_5, l1_5, l2_5), pre_v6=q)
         v7_p = (ax["p1"], ax["pn"], ax["p2"], ax["lam_h"], ax["lam_a"]) if ax else v5_p
+
+        y = np.array([1.0, 0.0, 0.0]) if row["FTR"] == "H" else (np.array([0.0, 1.0, 0.0]) if row["FTR"] == "D" else np.array([0.0, 0.0, 1.0]))
+        preds = [np.array(v4_p[:3]), np.array(v5_p[:3]), np.array(v6_p[:3]), np.array(v7_p[:3])]
+        for m_i, pr in enumerate(preds):
+            err_m[m_i] += float(np.sum((pr - y) ** 2))
+        p_mean = sum(preds) / 4.0
+        draw_err += float(y[1] - p_mean[1])
+        imp = np.array([1.0 / c1_o, 1.0 / cn_o, 1.0 / c2_o])
+        imp = imp / imp.sum()
+        mkt_gain += float(np.sum((p_mean - y) ** 2) - np.sum((imp - y) ** 2))
         cache.append((row["FTR"], c1_o, cn_o, c2_o, (v4_p, v5_p, v6_p, v7_p)))
 
     bounds = {"w4": (0.05, 0.50), "w5": (0.10, 0.65), "w6": (0.10, 0.60), "w7": (0.10, 0.65), "draw_boost": (-0.04, 0.08), "sharp_w": (0.00, 0.30)}
@@ -105,11 +110,25 @@ def evolve_oracle(df, v4c=None, seed_oracle=None, n_iter=65):
     best_cfg = dict(seed_oracle) if isinstance(seed_oracle, dict) and all(k in seed_oracle for k in keys) else dict(_DEF_V8)
     best_sc, best_roi, best_p = _eval(best_cfg)
 
+    inv_err = 1.0 / np.maximum(0.05, err_m / max(1, len(cache)))
+    inv_err = inv_err / inv_err.sum()
+    directed = {
+        "w4": round(float(np.clip(inv_err[0], 0.05, 0.50)), 4),
+        "w5": round(float(np.clip(inv_err[1], 0.10, 0.65)), 4),
+        "w6": round(float(np.clip(inv_err[2], 0.10, 0.60)), 4),
+        "w7": round(float(np.clip(inv_err[3], 0.10, 0.65)), 4),
+        "draw_boost": round(float(np.clip(draw_err / max(1, len(cache)), -0.04, 0.08)), 4),
+        "sharp_w": round(float(np.clip(0.18 if mkt_gain > 0 else 0.06, 0.0, 0.30)), 4),
+    }
+    sc_d, roi_d, p_d = _eval(directed)
+    if sc_d > best_sc:
+        best_sc, best_cfg, best_roi, best_p = sc_d, directed, roi_d, p_d
+
     for step in range(n_iter):
-        scale = 0.50 if (step % 5 == 0) else (0.24 * (1.0 - step / max(1, n_iter)) + 0.03)
+        scale = 0.22 * (1.0 - step / max(1, n_iter)) + 0.02
         cand = {k: round(float(np.clip(best_cfg[k] + rng.normal(0.0, (bounds[k][1] - bounds[k][0]) * scale), bounds[k][0], bounds[k][1])), 4) for k in keys}
         sc_c, roi_c, p_c = _eval(cand)
         if sc_c > best_sc:
             best_sc, best_cfg, best_roi, best_p = sc_c, cand, roi_c, p_c
     return best_cfg, best_roi, best_p
-      
+        
