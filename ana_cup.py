@@ -21,6 +21,7 @@ def _cup_adj(t1, tn, t2, l1, l2, gap):
     return round(t1*100/s, 1), round(tn*100/s, 1), round(t2*100/s, 1), round(l1, 2), round(l2, 2)
 
 def render_cup(db, user, u, cap, is_pro, essai, dd_m):
+    r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     all_l = list(CHAMPIONNATS.keys())
     l1_n, l2_n = pick_opt("🏠 Ligue Domicile", all_l, "a_cup_l1", 0), pick_opt("✈️ Ligue Extérieur", all_l, "a_cup_l2", 0)
     fd1, fd2 = CHAMPIONNATS.get(l1_n), CHAMPIONNATS.get(l2_n)
@@ -50,7 +51,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
     k1, kn, k2 = st.columns(3)
     c1_b, cn_b, c2_b = k1.number_input("Cote 1", 1.01, 50.0, value=None, placeholder="2.10", step=0.05), kn.number_input("Cote N", 1.01, 50.0, value=None, placeholder="3.30", step=0.05), k2.number_input("Cote 2", 1.01, 50.0, value=None, placeholder="3.40", step=0.05)
-    dnb, r_pct = st.toggle("🔄 Remboursé si Nul (DNB)", False), st.slider("🛡️ Risque max (%)", 1.0, 10.0, 5.0, step=0.5)
+    dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
 
     if st.button("🚀 Analyser le match de Coupe", type="primary", use_container_width=True):
         if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes."); return
@@ -63,7 +64,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
 
     res = st.session_state.get("last_cup")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
-        t1, tn, t2, l1, l2, c1_b, cn_b, c2_b, dnb, r_pct = res["t1"], res["tn"], res["t2"], res["l1"], res["l2"], res["c1"], res["cn"], res["c2"], res["dnb"], res["r"]
+        t1, tn, t2, l1, l2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["l1"], res["l2"], res["c1"], res["cn"], res["c2"], res["dnb"]
         m1, mn, m2 = st.columns(3)
         m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste {100/max(1.0, t1):.2f}")
         mn.metric("🤝 Nul", f"{tn:.1f}%", f"Juste {100/max(1.0, tn):.2f}")
@@ -78,17 +79,17 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
                 mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m, 2)
                 st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
                 ab1, ab2 = st.columns(2)
-                if ab1.button("➕ Combiné", key=f"cbc_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), "CUP"); st.rerun()
-                if ab2.button(f"📥 Enregistrer ({mise:.2f} €)", key=f"svc_{lbl}", use_container_width=True):
+                if ab1.button("➕ Combiné IA", key=f"cbc_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), "CUP", "🤖 IA"); st.rerun()
+                if ab2.button(f"📥 Simple ({mise:.2f} €)", key=f"svc_{lbl}", use_container_width=True):
                     u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
                     db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari Coupe enregistré : {lbl} @ {c_re:.2f} ({mise:.2f} €)"; st.rerun()
         if not found: st.warning("🛡️ **Aucun Value Bet détecté.**")
-        with st.expander("👤 Pari humain (miser librement sans Value Bet)", expanded=False):
+        with st.expander("👤 Pari humain simple (miser librement sans Value Bet)", expanded=False):
             opts = {f"Victoire {eq1} (1) @ {c1_b:.2f}": (f"Victoire {eq1} (1)", c1_b), f"Match Nul (N) @ {cn_b:.2f}": ("Match Nul (N)", cn_b), f"Victoire {eq2} (2) @ {c2_b:.2f}": (f"Victoire {eq2} (2)", c2_b)}
             ch = st.selectbox("Choix du pari", list(opts.keys()), key=f"manc_ch_{eq1}_{eq2}")
-            m_val = st.number_input("Mise (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.50, key=f"manc_m_{eq1}_{eq2}")
+            m_val = st.number_input("Mise simple (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.50, key=f"manc_m_{eq1}_{eq2}")
+            lbl_m, cote_m = opts[ch]
             if st.button(f"📥 Enregistrer ce pari ({m_val:.2f} €)", key=f"manc_btn_{eq1}_{eq2}", use_container_width=True):
-                lbl_m, cote_m = opts[ch]
                 u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
                 db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari humain Coupe enregistré : {lbl_m} @ {cote_m:.2f} ({m_val:.2f} €)"; st.rerun()
         if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
@@ -96,4 +97,5 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         top_p, top_s = next(iter(gs))
         with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
             for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
+            st.caption(f"🛡️ Risque max actif : **{r_pct:.1f} %** *(réglable dans 📜 Bankroll)*")
     
