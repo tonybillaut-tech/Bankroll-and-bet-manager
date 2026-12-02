@@ -152,5 +152,6 @@ def render_bankroll(user_data, db, capital_actuel):
         df_p = df_p.drop(columns=["_ord", "_c_num", "_m_num"], errors="ignore")
         ordre = [c for c in ("Statut", "Ligue", "Match", "Pronostic", "Cote", "Mise (€)", "Gain (€)", "Moteur", "Date") if c in df_p.columns]
         autres = [c for c in df_p.columns if c not in ordre and c != "Algo"]
-        st.dataframe(df_p[ordre + autres], use_container_width=True, hide_index=True)
+        df_show = df_p[ordre + autres].reset_index(drop=True)
+        st.dataframe(df_show, key=f"df_bk_{flt}_{tri}_{st_flt}", use_container_width=True, hide_index=True)
 
