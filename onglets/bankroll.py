@@ -36,16 +36,6 @@ def render_bankroll(user_data, db, capital_actuel):
     cap_depart = float(u_fresh.get("capital_depart") or 20.0)
     paris = u_fresh.get("paris") if isinstance(u_fresh.get("paris"), list) else []
 
-    if not st.session_state.get("_oly_fixed"):
-        changed = False
-        for p in paris:
-            if isinstance(p, dict) and "Olympiakos vs Panathinaikos" in str(p.get("Match", "")) and p.get("Statut") == "✅ Gagné" and round(float(p.get("Cote", 0)), 2) == 2.08:
-                p["Statut"] = "⏳ En cours"
-                changed = True
-        st.session_state["_oly_fixed"] = True
-        if changed and uid:
-            u_fresh["paris"] = paris; fresh_db[uid] = u_fresh; save_db(fresh_db); st.rerun()
-
     gains_potentiels = mises_en_cours = 0.0
     for p in paris:
         st_p = str(p.get("Statut", ""))
@@ -75,6 +65,13 @@ def render_bankroll(user_data, db, capital_actuel):
             st.warning(f"🛡️ **Bouclier actif ({pertes_suite} pertes consécutives)** : les mises conseillées dans `⚽ Analyse` sont automatiquement réduites de **50 %** jusqu'à la prochaine victoire.")
         else:
             st.caption(f"🛡️ Bouclier armé • Série actuelle : **{pertes_suite} / 3** perte(s) consécutive(s) (mises normales à 100 %).")
+
+    r_def = float(st.session_state.get("risque_max", u_fresh.get("risque_max") or 5.0))
+    r_val = st.slider("🎯 Risque max par pari (%)", 1.0, 10.0, r_def, step=0.5, key="sl_bk_risk")
+    if r_val != r_def:
+        st.session_state["risque_max"] = r_val
+        u_fresh["risque_max"] = r_val
+        if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
 
     with st.expander("⚙️ Modifier le montant de la Bankroll", expanded=False):
         nouveau_solde = st.number_input("Nouveau solde de Bankroll (€)", 1.0, 100000.0, float(capital_actuel), step=5.0, key="in_bk_act")
@@ -127,4 +124,4 @@ def render_bankroll(user_data, db, capital_actuel):
                         st.session_state["flash_msg"] = f"🗑️ Pari supprimé : {m_lbl}"; st.rerun()
     else:
         st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
-    
+        
