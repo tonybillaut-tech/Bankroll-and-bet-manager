@@ -11,7 +11,7 @@ except ImportError:
 _TOUR_IA = (("🌌 V8 Oracle", "V8"), ("👑 V7 Apex", "V7"), ("⚛️ V6 Quant", "V6"), ("🦖 V5 Darwin", "V5"))
 
 def render_tournoi(db, jobs):
-    st.caption("🏆 Championnat sur **8 grandes ligues EU** (100 €/ligue) : **3 pts** 1er, **2 pts** 2e, **1 pt** 3e *(si rentable > 100 €)*.")
+    st.caption("🏆 **8 ligues EU** (base **100 €/ligue**) : **3 pts** 1er, **2 pts** 2e, **1 pt** 3e *(si bénéfice > 0 €)*.")
     tj = jobs.get("tournoi_ia")
     if isinstance(tj, dict) and tj.get("run"):
         pct = max(5, int(tj.get("pct", 5)))
@@ -41,9 +41,9 @@ def render_tournoi(db, jobs):
                                 pts[cd] += (3 - pos)
                                 if pos == 0: wins[cd] += 1
                         top_lbl = next(lb for lb, cd in _TOUR_IA if cd == rk[0][1])
-                        det.append({"Journée": nl, "Vainqueur": f"{top_lbl} ({rk[0][0]:.1f} €)"})
+                        det.append({"Journée": nl, "Vainqueur": f"{top_lbl} ({round(rk[0][0] - 100.0, 1):+.1f} €)"})
                 if not j.get("stop"):
-                    tbl = sorted([{"IA": lb, "Pts": pts[cd], "🏆": wins[cd], "Capital (€)": round(cap_t[cd], 2), "ROI (%)": round(((cap_t[cd] - 800.0) / 800.0) * 100, 1)} for lb, cd in _TOUR_IA], key=lambda x: (x["Pts"], x["Capital (€)"]), reverse=True)
+                    tbl = sorted([{"IA": lb, "Pts": pts[cd], "🏆": wins[cd], "Bilan (€)": round(cap_t[cd] - 800.0, 2), "ROI (%)": round(((cap_t[cd] - 800.0) / 800.0) * 100, 1)} for lb, cd in _TOUR_IA], key=lambda x: (x["Pts"], x["Bilan (€)"]), reverse=True)
                     for r_i, row_t in enumerate(tbl): row_t["Rang"] = ("🥇", "🥈", "🥉", "4e")[r_i]
                     res_obj = {"tbl": tbl, "det": det}
                     j["res"] = res_obj
@@ -56,8 +56,14 @@ def render_tournoi(db, jobs):
     if isinstance(tj, dict) and tj.get("err"): st.error(f"⚠️ Erreur Tournoi : {tj['err']}")
     tr = (tj.get("res") if isinstance(tj, dict) and tj.get("res") else (db.get("_v4_meta", {}).get("_last_tournoi") if isinstance(db, dict) else None))
     if isinstance(tr, dict) and tr.get("tbl"):
-        st.success(f"🏆 **Champion du Tournoi : {tr['tbl'][0]['IA']}** ({tr['tbl'][0]['Pts']} pts • {tr['tbl'][0]['Capital (€)']:.2f} €)")
-        st.dataframe(pd.DataFrame(tr["tbl"])[["Rang", "IA", "Pts", "🏆", "Capital (€)", "ROI (%)"]], use_container_width=True, hide_index=True)
-        with st.expander("📋 Détail des 8 journées (ligues)", expanded=False):
+        top_r = tr["tbl"][0]
+        g_val = float(top_r.get("Bilan (€)", top_r.get("Gain Net (€)", round(float(top_r.get("Capital (€)", 800.0)) - 800.0, 2))))
+        st.success(f"🏆 **Champion : {top_r['IA']}** • **{top_r['Pts']} pts** • Bilan : **{g_val:+.2f} €**")
+        df_s = pd.DataFrame(tr["tbl"])
+        if "Bilan (€)" not in df_s.columns:
+            src_c = "Gain Net (€)" if "Gain Net (€)" in df_s.columns else "Capital (€)"
+            df_s["Bilan (€)"] = df_s[src_c] if src_c == "Gain Net (€)" else (df_s[src_c] - 800.0).round(2)
+        st.dataframe(df_s[["Rang", "IA", "Pts", "🏆", "Bilan (€)", "ROI (%)"]], use_container_width=True, hide_index=True)
+        with st.expander("📋 Détail des 8 journées", expanded=False):
             st.dataframe(pd.DataFrame(tr["det"]), use_container_width=True, hide_index=True)
-    
+            
