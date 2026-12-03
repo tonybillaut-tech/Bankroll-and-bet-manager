@@ -11,6 +11,7 @@ from algo_v5 import calc_v5_darwin
 
 urllib3.disable_warnings()
 FD_TOKEN = st.secrets.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
+_HDRS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36", "Accept": "text/csv,text/plain,*/*", "Referer": "https://football-data.co.uk"}
 
 CHAMPIONNATS = {
     "🇫🇷 Ligue 1": ("FL1", "F1"), "🇫🇷 Ligue 2": ("FL2", "F2"),
@@ -51,7 +52,7 @@ def _fix_txt(val) -> str:
 
 def _parse_csv_df(txt: str) -> pd.DataFrame:
     df = pd.read_csv(io.StringIO(txt))
-    ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR", "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A"}
+    ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR", "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A", "AvgH": "B365H", "AvgD": "B365D", "AvgA": "B365A", "MaxH": "B365H", "MaxD": "B365D", "MaxA": "B365A"}
     df = df.rename(columns={k: v for k, v in ren.items() if k in df.columns and v not in df.columns})
     if not {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns): return pd.DataFrame()
     df = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"])
@@ -91,11 +92,23 @@ def _fetch_matches_cached(codes):
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
         try:
-            rc = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=12, verify=False)
+            rc = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=12, verify=False)
             if rc.status_code == 200:
                 df = _parse_csv_df(rc.content.decode("utf-8", errors="replace")).tail(380).reset_index(drop=True)
                 if len(df) >= 20: return df, ""
         except Exception as e: err_api = str(e)
+    elif csv_code and csv_code not in ("CL", "WC"):
+        dfs = []
+        for s in _saisons_auto():
+            try:
+                rc = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=12, verify=False)
+                if rc.status_code == 200:
+                    d_s = _parse_csv_df(rc.content.decode("cp1252", errors="replace"))
+                    if not d_s.empty: dfs.append(d_s)
+            except Exception: pass
+        if dfs:
+            df_all = pd.concat(dfs[::-1], ignore_index=True).tail(380).reset_index(drop=True)
+            if len(df_all) >= 20: return df_all, ""
 
     try:
         r = requests.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=12, verify=False)
@@ -109,15 +122,6 @@ def _fetch_matches_cached(codes):
             if rows: return pd.DataFrame(rows), ""
         else: err_api = f"HTTP {r.status_code}"
     except Exception as e: err_api = str(e)
-
-    if csv_code and not str(csv_code).startswith("NEW:") and csv_code not in ("CL", "WC"):
-        for s in _saisons_auto():
-            try:
-                rc = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=12, verify=False)
-                if rc.status_code == 200:
-                    df = _parse_csv_df(rc.content.decode("cp1252", errors="replace"))
-                    if len(df) >= 15: return df, ""
-            except Exception: pass
     return pd.DataFrame(), err_api
 
 def fetch_matches(codes):
@@ -128,4 +132,4 @@ def fetch_matches(codes):
     return _fetch_matches_cached(codes)
 
 from tracker import poisson_score, check_results
-    
+        
