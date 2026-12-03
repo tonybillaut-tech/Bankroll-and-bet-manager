@@ -2,13 +2,12 @@ import random
 import streamlit as st
 from datetime import datetime
 from database import load_db, save_db
-from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
-import bt_core
+from moteur import CHAMPIONNATS, get_v4_params
+from bt_core import fetch_odds_df, simuler_duel_rapide
 
-_SIM_FN = next(v for k, v in vars(bt_core).items() if callable(v) and k.startswith("sim"))
 L_EU = ["🇫🇷 Ligue 1", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", "🇪🇸 La Liga", "🇮🇹 Serie A", "🇩🇪 Bundesliga", "🇵🇹 Primeira Liga", "🇳🇱 Eredivisie", "🇧🇪 Jupiler Pro League"]
 L_MONDE = ["🇧🇷 Brasileirão", "🇦🇷 Argentine Primera", "🇺🇸 MLS", "🇯🇵 Japon J1 League", "🇲🇽 Mexique Liga MX", "🇸🇪 Suède Allsvenskan", "🇳🇴 Norvège Eliteserien", "🇵🇱 Pologne Ekstraklasa"]
-MOTEURS_T = [("🦖 V5", "🦖 V5 Darwin"), ("⚛️ V6", "⚛️ V6 Quant"), ("👑 V7", "👑 V7 Apex"), ("🌌 V8", "🌌 V8 Oracle")]
+MOTEURS_T = [("V5", "🦖 V5 Darwin"), ("V6", "⚛️ V6 Quant"), ("V7", "👑 V7 Apex"), ("V8", "🌌 V8 Oracle")]
 
 def _show_tournoi_res(tr):
     nb_j = len(tr.get("journees", [])) or 8
@@ -48,22 +47,20 @@ def render_tournoi(*args):
             prog.progress((idx + 0.5) / tot_j, text=f"Journée {idx+1}/{tot_j} : {lg}...")
             fd = CHAMPIONNATS.get(lg)
             if not fd: continue
-            dfw, _ = fetch_matches(fd)
+            dfw = fetch_odds_df(fd)
             if len(dfw) < 65: continue
             v4c = get_v4_params(db, fd)
-            res_j = []
-            for k, nom in MOTEURS_T:
-                c_f, roi_f, nb_p, _ = _SIM_FN(dfw, nom, t_dnb, v4c)
-                res_j.append((c_f, roi_f, nb_p, k))
+            sim_out = simuler_duel_rapide(dfw, 100.0, 10.0, t_dnb, ("V5", "V6", "V7", "V8"), v4c)
+            res_j = [(sim_out[k][0], sim_out[k][1], sim_out[k][2], k, nom.split()[0]) for k, nom in MOTEURS_T]
             res_j.sort(key=lambda x: (x[0], x[1]), reverse=True)
             pts_bar = [3, 2, 1, 0]
             ligne_j = []
-            for pos, (c_f, roi_f, nb_p, k) in enumerate(res_j):
+            for pos, (c_f, roi_f, nb_p, k, emo) in enumerate(res_j):
                 scores[k]["pts"] += pts_bar[pos]
                 scores[k]["cap"] = round(scores[k]["cap"] + c_f, 2)
                 scores[k]["rois"].append(roi_f)
                 scores[k]["paris"] += nb_p
-                ligne_j.append(f"{k} **{c_f:.1f}€** (+{pts_bar[pos]}pt)")
+                ligne_j.append(f"{emo} {k} **{c_f:.1f}€** (+{pts_bar[pos]}pt)")
             journees_txt.append(f"**J{idx+1} • {lg}** : " + " | ".join(ligne_j))
 
         prog.empty()
