@@ -143,4 +143,4 @@ if __name__ == "__main__":
                 if top_score > best_league_roi: best_league_roi, best_league_txt = top_score, f"{fd} ({top_name} {top_score:+.1f}%)"
                 if tag == "Nouveau record": details_ligues.append(f"{fd}: 🦖{final_v5_roi:+.1f}% / ⚛️{final_q_roi:+.1f}% / 👑{final_ax_roi:+.1f}% / 🌌{final_or_roi:+.1f}%")
 
-                                 
+                       
