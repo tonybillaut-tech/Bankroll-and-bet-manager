@@ -1,68 +1,12 @@
-import os, io, time, requests
+import time
 from datetime import datetime
-import pandas as pd
 from algo_v4 import calc_v4_meta
 from algo_v5 import run_evolution, predict_with_genome, extract_features_row
 from quant import evolve_quant
 from apex import evolve_apex
 from oracle import evolve_oracle
-from database import load_db, SUPABASE_URL, _sb_headers
-
-FD_TOKEN = os.environ.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
-_HDRS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36", "Accept": "text/csv,text/plain,*/*", "Referer": "https://football-data.co.uk"}
-LIGUES = {
-    "FL1": "F1", "FL2": "F2", "PL": "E0", "ELC": "E1", "EL1": "E2", "EL2": "E3", "ENL": "EC",
-    "PD": "SP1", "SD": "SP2", "SA": "I1", "SB": "I2", "BL1": "D1", "BL2": "D2",
-    "PPL": "P1", "DED": "N1", "BJL": "B1", "TSL": "T1", "SPL": "SC0", "SC1": "SC1", "GSL": "G1",
-    "ASL": "NEW:ARG", "ABL": "NEW:AUT", "BSA": "NEW:BRA", "CSL": "NEW:CHN", "DSU": "NEW:DNK",
-    "VEI": "NEW:FIN", "IRP": "NEW:IRL", "JJL": "NEW:JPN", "LMX": "NEW:MEX", "TIP": "NEW:NOR",
-    "PEK": "NEW:POL", "RL1": "NEW:ROU", "ALL": "NEW:SWE", "SSL": "NEW:SWZ", "MLS": "NEW:USA",
-    "CL": "CL", "WC": "WC"
-}
-
-def _saisons_auto():
-    now = datetime.now()
-    y = now.year % 100 if now.month >= 8 else (now.year - 1) % 100
-    return (f"{y:02d}{y+1:02d}", f"{y-1:02d}{y:02d}")
-
-def _prep_df(txt):
-    df = pd.read_csv(io.StringIO(txt))
-    ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR", "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A"}
-    df = df.rename(columns={k: v for k, v in ren.items() if k in df.columns and v not in df.columns})
-    req = [c for c in ("HomeTeam", "AwayTeam", "FTR", "B365H", "B365D", "B365A") if c in df.columns]
-    return df.dropna(subset=req).tail(180).reset_index(drop=True) if {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns) else pd.DataFrame()
-
-def fetch_data(fd_code, csv_code):
-    if str(csv_code).startswith("NEW:"):
-        cc = csv_code.split(":", 1)[1]
-        try:
-            r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=15)
-            if r.status_code == 200:
-                df = _prep_df(r.content.decode("utf-8", errors="replace"))
-                if len(df) >= 65: return df, True
-        except Exception as e: print(f"  err NEW {cc}: {e}", flush=True)
-    elif csv_code not in ("CL", "WC"):
-        dfs = []
-        for s in _saisons_auto():
-            try:
-                r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=15)
-                if r.status_code == 200:
-                    d_s = _prep_df(r.content.decode("cp1252", errors="replace"))
-                    if not d_s.empty: dfs.append(d_s)
-            except Exception as e: print(f"  err CSV {s}/{csv_code}: {e}", flush=True)
-        if dfs:
-            df_all = pd.concat(dfs[::-1], ignore_index=True).tail(180).reset_index(drop=True)
-            if len(df_all) >= 65: return df_all, True
-    r = requests.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=20)
-    rows = []
-    if r.status_code == 200:
-        for m in r.json().get("matches", []):
-            ft = m.get("score", {}).get("fullTime", {})
-            hg, ag = ft.get("home"), ft.get("away")
-            if hg is not None and ag is not None:
-                rows.append({"HomeTeam": m["homeTeam"].get("shortName") or m["homeTeam"]["name"], "AwayTeam": m["awayTeam"].get("shortName") or m["awayTeam"]["name"], "FTHG": int(hg), "FTAG": int(ag), "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
-    else: print(f"  API {fd_code} HTTP {r.status_code}", flush=True)
-    return pd.DataFrame(rows).tail(180).reset_index(drop=True), False
+from database import load_db
+from cloud_io import LIGUES, fetch_data, push_sb
 
 def simuler_v4(df, C_val, alpha):
     cap, mise_tot, paris = 100.0, 0.0, 0
@@ -95,55 +39,61 @@ def eval_darwin(df, genome, elo_dict):
                 break
     return paris, round(((cap - 100.0) / max(1.0, mise_tot)) * 100, 1)
 
-def _push_sb(meta_dict):
-    r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_dict}, timeout=35)
-    print(f"Supabase HTTP {r.status_code}", flush=True)
-    if r.status_code not in (200, 201, 204): raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
-
 if __name__ == "__main__":
     t0, db = time.time(), load_db()
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict): db["_v4_meta"] = {}
     grille = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
     records = ligues_ok = 0
-    v5_list, v6_list, v7_list, v8_list, details_ligues = [], [], [], [], []
-    best_league_txt, best_league_roi = "—", -999.0
+    v5_l, v6_l, v7_l, v8_l, det = [], [], [], [], []
+    top_txt, top_roi = "—", -999.0
 
     for idx_l, (fd, csv) in enumerate(LIGUES.items(), 1):
         print(f"⏳ [{idx_l}/{len(LIGUES)}] {fd}...", flush=True)
         df, real = fetch_data(fd, csv)
         if len(df) >= 65:
             ligues_ok += 1
-            old_cfg = db["_v4_meta"].get(fd, {})
-            best_score, best_res = -9999.0, None
-            for c_try, a_try in grille:
-                p_t, roi_t = simuler_v4(df, c_try, a_try)
-                sc = roi_t if p_t >= 8 else (roi_t - 50.0)
-                if sc > best_score: best_score, best_res = sc, (c_try, a_try, p_t, roi_t)
+            old = db["_v4_meta"].get(fd, {})
+            best_sc, best_r = -9999.0, None
+            for ct, at in grille:
+                pt, rt = simuler_v4(df, ct, at)
+                sc = rt if pt >= 8 else (rt - 50.0)
+                if sc > best_sc: best_sc, best_r = sc, (ct, at, pt, rt)
 
-            best_genome, elo_dict = run_evolution(df, n_pop=45, n_gen=25, seed_genome=old_cfg.get("darwin_genes"))
-            p_v5, roi_v5 = eval_darwin(df, best_genome, elo_dict)
-            bq_cfg, broiq, bpq = evolve_quant(df, seed_params=old_cfg.get("quant_params"), n_iter=55)
+            bg, elo = run_evolution(df, n_pop=45, n_gen=25, seed_genome=old.get("darwin_genes"))
+            pv5, rv5 = eval_darwin(df, bg, elo)
+            bqc, rqc, pqc = evolve_quant(df, seed_params=old.get("quant_params"), n_iter=55)
 
-            if best_res:
-                bc, ba, bp, broi = best_res
-                if old_cfg.get("roi_bt") is not None and float(old_cfg["roi_bt"]) > float(broi) and old_cfg.get("trained"):
-                    bc, ba, bp, broi = old_cfg.get("C", bc), old_cfg.get("alpha", ba), old_cfg.get("paris_bt", bp), float(old_cfg["roi_bt"])
-                if old_cfg.get("darwin_roi") is not None and float(old_cfg["darwin_roi"]) > float(roi_v5) and old_cfg.get("darwin_genes"):
-                    final_genes, final_v5_roi, final_v5_p, tag = old_cfg["darwin_genes"], float(old_cfg["darwin_roi"]), old_cfg.get("darwin_paris", p_v5), "Champion conserve"
-                else:
-                    final_genes, final_v5_roi, final_v5_p, tag = [round(float(g), 4) for g in best_genome], round(float(roi_v5), 1), int(p_v5), "Nouveau record"; records += 1
-                if old_cfg.get("quant_roi") is not None and float(old_cfg["quant_roi"]) > float(broiq) and old_cfg.get("quant_params"):
-                    final_q_cfg, final_q_roi, final_q_p = old_cfg["quant_params"], float(old_cfg["quant_roi"]), old_cfg.get("quant_paris", bpq)
-                else:
-                    final_q_cfg, final_q_roi, final_q_p = bq_cfg, round(float(broiq), 1), int(bpq); records += 1
+            bc, ba, bp, broi = best_r
+            if old.get("roi_bt") is not None and float(old["roi_bt"]) > float(broi) and old.get("trained"): bc, ba, bp, broi = old.get("C", bc), old.get("alpha", ba), old.get("paris_bt", bp), float(old["roi_bt"])
+            if old.get("darwin_roi") is not None and float(old["darwin_roi"]) > float(rv5) and old.get("darwin_genes"): fg, fv5, fp5, tag = old["darwin_genes"], float(old["darwin_roi"]), old.get("darwin_paris", pv5), "Keep"
+            else: fg, fv5, fp5, tag = [round(float(g), 4) for g in bg], round(float(rv5), 1), int(pv5), "New"; records += 1
+            if old.get("quant_roi") is not None and float(old["quant_roi"]) > float(rqc) and old.get("quant_params"): fq, fqr, fqp = old["quant_params"], float(old["quant_roi"]), old.get("quant_paris", pqc)
+            else: fq, fqr, fqp = bqc, round(float(rqc), 1), int(pqc); records += 1
 
-                bax_cfg, broiax, bpax = evolve_apex(df, darwin_genes=final_genes, quant_params=final_q_cfg, seed_apex=old_cfg.get("apex_params"), n_iter=45)
-                if old_cfg.get("apex_roi") is not None and float(old_cfg["apex_roi"]) > float(broiax) and old_cfg.get("apex_params"):
-                    final_ax_cfg, final_ax_roi, final_ax_p = old_cfg["apex_params"], float(old_cfg["apex_roi"]), old_cfg.get("apex_paris", bpax)
-                else:
-                    final_ax_cfg, final_ax_roi, final_ax_p = bax_cfg, round(float(broiax), 1), int(bpax); records += 1
+            bax, rax, pax = evolve_apex(df, darwin_genes=fg, quant_params=fq, seed_apex=old.get("apex_params"), n_iter=45)
+            if old.get("apex_roi") is not None and float(old["apex_roi"]) > float(rax) and old.get("apex_params"): fax, faxr, faxp = old["apex_params"], float(old["apex_roi"]), old.get("apex_paris", pax)
+            else: fax, faxr, faxp = bax, round(float(rax), 1), int(pax); records += 1
 
-                meta_tmp = {"C": float(bc), "alpha": round(float(ba), 2), "darwin_genes": final_genes, "quant_params": final_q_cfg, "apex_params": final_ax_cfg}
-                bor_cfg, broior, bpor = evolve_oracle(df, v4c=meta_tmp, seed_oracle=old_cfg.get("oracle_params"), n_iter=40)
-                if old_cfg.get("oracle_roi") is not None and float(old_cfg["oracle_roi"]) > float(broior) and old_cfg.get("oracle_params"):
-        
+            mt = {"C": float(bc), "alpha": round(float(ba), 2), "darwin_genes": fg, "quant_params": fq, "apex_params": fax}
+            bor, ror, por = evolve_oracle(df, v4c=mt, seed_oracle=old.get("oracle_params"), n_iter=40)
+            if old.get("oracle_roi") is not None and float(old["oracle_roi"]) > float(ror) and old.get("oracle_params"): for_, forr, forp = old["oracle_params"], float(old["oracle_roi"]), old.get("oracle_paris", por)
+            else: for_, forr, forp = bor, round(float(ror), 1), int(por); records += 1
+
+            v5_l.append(fv5); v6_l.append(fqr); v7_l.append(faxr); v8_l.append(forr)
+            ts, tn = max([(fv5, "🦖 V5"), (fqr, "⚛️ V6"), (faxr, "👑 V7"), (forr, "🌌 V8")])
+            if ts > top_roi: top_roi, top_txt = ts, f"{fd} ({tn} {ts:+.1f}%)"
+            if tag == "New": det.append(f"{fd}: 🦖{fv5:+.1f}% / ⚛️{fqr:+.1f}% / 👑{faxr:+.1f}% / 🌌{forr:+.1f}%")
+            db["_v4_meta"][fd] = {"C": float(bc), "alpha": round(float(ba), 2), "trained": True, "roi_bt": round(float(broi), 1), "paris_bt": int(bp), "darwin_genes": fg, "darwin_roi": fv5, "darwin_paris": fp5, "quant_params": fq, "quant_roi": fqr, "quant_paris": fqp, "apex_params": fax, "apex_roi": faxr, "apex_paris": faxp, "oracle_params": for_, "oracle_roi": forr, "oracle_paris": forp}
+            print(f"✅ [{idx_l}/{len(LIGUES)}] {fd}: V5={fv5}% | V6={fqr}% | V7={faxr}% | V8={forr}%", flush=True)
+            if idx_l % 4 == 0: push_sb(db["_v4_meta"])
+        else: print(f"⚠️ [{idx_l}/{len(LIGUES)}] {fd}: {len(df)} matchs", flush=True)
+        if not real: time.sleep(6.1)
+
+    fm = (load_db() or {}).get("_v4_meta", {})
+    if isinstance(fm, dict) and "_last_tournoi" in fm: db["_v4_meta"]["_last_tournoi"] = fm["_last_tournoi"]
+    logs = fm.get("_train_logs") if isinstance(fm.get("_train_logs"), list) else []
+    nu = datetime.utcnow()
+    logs.insert(0, {"date": nu.strftime("%d/%m/%Y"), "heure": nu.strftime("%H:%M UTC"), "duree": f"{round((time.time() - t0) / 60.0, 1)} min", "ligues": f"{ligues_ok}/{len(LIGUES)}", "records": int(records), "v5": round(sum(v5_l)/max(1, len(v5_l)), 1), "v6": round(sum(v6_l)/max(1, len(v6_l)), 1), "v7": round(sum(v7_l)/max(1, len(v7_l)), 1), "v8": round(sum(v8_l)/max(1, len(v8_l)), 1), "top": top_txt, "notes": det[:8]})
+    db["_v4_meta"]["_train_logs"] = logs[:20]
+    push_sb(db["_v4_meta"])
+    
