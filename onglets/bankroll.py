@@ -69,18 +69,21 @@ def render_bankroll(user_data, db, capital_actuel):
 
     brouillons = [(i, p) for i, p in enumerate(paris) if "📝" in str(p.get("Statut", "")) or "Brouillon" in str(p.get("Statut", ""))]
     if brouillons:
-        with st.expander(f"📝 Paris en brouillon / Suivi des cotes ({len(brouillons)})", expanded=True):
+        with st.expander(f"📝 Paris en brouillon / Rouvrir l'analyse ({len(brouillons)})", expanded=True):
             for idx_b, pb in brouillons:
                 m_b, pr_b = pb.get("Match", "Match"), pb.get("Pronostic") or ""
                 c_init, ms_b = float(pb.get("Cote_init", pb.get("Cote", 1.0)) or 1.0), float(pb.get("Mise (€)", pb.get("Mise", 0.0)) or 0.0)
                 c_cur = float(pb.get("Cote", c_init) or c_init)
                 st.markdown(f"**{m_b}** • `{pr_b}` *(Mise : {ms_b:.2f} € • Cote : {c_init:.2f} → **{c_cur:.2f}** `{c_cur - c_init:+.2f}`)*")
-                bc1, bc2, bc3 = st.columns((2, 2, 1))
-                new_c = bc1.number_input("Cote", 1.01, 50.0, c_cur, step=0.05, key=f"br_c_{idx_b}", label_visibility="collapsed")
+                bc1, bc2, bc3 = st.columns((1.6, 1.6, 0.8))
+                if bc1.button("✏️ Rouvrir", key=f"br_ed_{idx_b}", use_container_width=True):
+                    pts = m_b.split(" vs ", 1)
+                    st.session_state["edit_draft"] = {"code": pb.get("Code", ""), "eq1": pts[0] if pts else "", "eq2": pts[1] if len(pts) > 1 else "", "c3": pb.get("Cotes3")}
+                    st.session_state["nav"] = "⚽ Analyse"; st.session_state["menu"] = "⚽ Analyse"; st.session_state["onglet"] = "⚽ Analyse"; st.rerun()
                 if bc2.button("▶️ Valider", key=f"br_go_{idx_b}", type="primary", use_container_width=True):
-                    paris[idx_b]["Cote"], paris[idx_b]["Statut"], u_fresh["paris"] = round(float(new_c), 2), "⏳ En cours", paris
+                    paris[idx_b]["Statut"], u_fresh["paris"] = "⏳ En cours", paris
                     if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-                    st.session_state["flash_msg"] = f"▶️ Brouillon validé : {m_b} @ {float(new_c):.2f}"; st.rerun()
+                    st.session_state["flash_msg"] = f"▶️ Brouillon validé : {m_b} @ {c_cur:.2f}"; st.rerun()
                 if bc3.button("🗑️", key=f"br_del_{idx_b}", use_container_width=True):
                     paris.pop(idx_b); u_fresh["paris"] = paris
                     if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
@@ -88,4 +91,4 @@ def render_bankroll(user_data, db, capital_actuel):
 
     if paris: render_bk_table(fresh_db, uid, u_fresh, paris)
     else: st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
-        
+    
