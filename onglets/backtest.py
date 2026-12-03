@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import altair as alt
 from database import load_db
 from moteur import CHAMPIONNATS, get_v4_params
 try:
@@ -117,5 +118,12 @@ def render_backtest():
         c1, c2 = st.columns(2)
         c1.metric(du["la"], f"{du['ca']:.2f} €", delta=f"{du['ra']:+.1f}% ({du['pa']}p)")
         c2.metric(du["lb"], f"{du['cb']:.2f} €", delta=f"{du['rb']:+.1f}% ({du['pb']}p)")
-        if du.get("chart"): st.line_chart(pd.DataFrame(du["chart"]))
-                    
+        if du.get("chart"):
+            df_c = pd.DataFrame(du["chart"]).reset_index().melt("index", var_name="IA", value_name="Capital (€)")
+            ch = alt.Chart(df_c).mark_line(strokeWidth=2.5).encode(
+                x=alt.X("index:Q", title="Matchs simulés"),
+                y=alt.Y("Capital (€):Q", scale=alt.Scale(zero=False)),
+                color=alt.Color("IA:N", scale=alt.Scale(range=["#FF9100", "#00E5FF"]), legend=alt.Legend(orient="bottom", title=None))
+            ).properties(height=260).configure_view(strokeWidth=0)
+            st.altair_chart(ch, use_container_width=True)
+        
