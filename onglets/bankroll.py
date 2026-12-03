@@ -1,4 +1,5 @@
 import streamlit as st
+from datetime import datetime
 from database import load_db, save_db
 from bk_view import render_bk_table
 
@@ -45,7 +46,8 @@ def render_bankroll(user_data, db, capital_actuel):
     if dd_on != dd_default:
         st.session_state["anti_drawdown"] = dd_on; u_fresh["anti_drawdown"] = dd_on
         if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-    st.session_state["dd_factor"] = 0.5 if (dd_on and pertes_suite >= 3) else 1.0
+    dd_m = 0.5 if (dd_on and pertes_suite >= 3) else 1.0
+    st.session_state["dd_factor"] = dd_m
     if dd_on:
         st.warning(f"🛡️ **Bouclier actif ({pertes_suite} pertes)** : mises réduites de **50 %**.") if pertes_suite >= 3 else st.caption(f"🛡️ Bouclier armé • Série : **{pertes_suite} / 3** perte(s).")
 
@@ -69,12 +71,16 @@ def render_bankroll(user_data, db, capital_actuel):
 
     brouillons = [(i, p) for i, p in enumerate(paris) if "📝" in str(p.get("Statut", "")) or "Brouillon" in str(p.get("Statut", ""))]
     if brouillons:
-        with st.expander(f"📝 Paris en brouillon / Rouvrir l'analyse ({len(brouillons)})", expanded=True):
+        with st.expander(f"📝 Paris en brouillon & Créateur de Combiné ({len(brouillons)})", expanded=True):
+            sel_cb = []
             for idx_b, pb in brouillons:
                 m_b, pr_b = pb.get("Match", "Match"), pb.get("Pronostic") or ""
                 c_init, ms_b = float(pb.get("Cote_init", pb.get("Cote", 1.0)) or 1.0), float(pb.get("Mise (€)", pb.get("Mise", 0.0)) or 0.0)
                 c_cur = float(pb.get("Cote", c_init) or c_init)
-                st.markdown(f"**{m_b}** • `{pr_b}` *(Mise : {ms_b:.2f} € • Cote : {c_init:.2f} → **{c_cur:.2f}** `{c_cur - c_init:+.2f}`)*")
+                chk_c, txt_c = st.columns((0.5, 4.5))
+                if len(brouillons) >= 2 and chk_c.checkbox("", key=f"cb_chk_{idx_b}", label_visibility="collapsed"):
+                    sel_cb.append((idx_b, pb, c_cur))
+                txt_c.markdown(f"**{m_b}** • `{pr_b}` *(Mise : {ms_b:.2f} € • Cote : {c_init:.2f} → **{c_cur:.2f}** `{c_cur - c_init:+.2f}`)*")
                 bc1, bc2, bc3 = st.columns((1.6, 1.6, 0.8))
                 if bc1.button("✏️ Rouvrir", key=f"br_ed_{idx_b}", use_container_width=True):
                     pts = m_b.split(" vs ", 1)
@@ -88,6 +94,20 @@ def render_bankroll(user_data, db, capital_actuel):
                     paris.pop(idx_b); u_fresh["paris"] = paris
                     if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
                     st.session_state["flash_msg"] = f"🗑️ Brouillon supprimé : {m_b}"; st.rerun()
+
+            if len(sel_cb) >= 2:
+                st.divider()
+                c_tot = round(eval("*".join(str(x[2]) for x in sel_cb)), 2)
+                k_cb = min(max(0.50, round(capital_actuel * (r_cur / 350.0) * dd_m, 2)), max(0.50, float(capital_actuel)))
+                st.markdown(f"🎫 **Combiné ({len(sel_cb)} sélections)** • Cote totale : **{c_tot:.2f}**")
+                m_cb = st.number_input("Mise Combiné (€)", 0.50, max(1.0, float(capital_actuel)), k_cb, step=0.50, key="bk_cb_mise")
+                if st.button(f"📥 Valider ce Combiné ({m_cb:.2f} € → Gain {round(m_cb * c_tot, 2):.2f} €)", key="bk_cb_go", type="primary", use_container_width=True):
+                    is_h = all("Humain" in str(x[1].get("Moteur", "")) for x in sel_cb)
+                    paris.append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": sel_cb[0][1].get("Code", "CUP"), "Moteur": "👤 Humain" if is_h else "🎫 Combiné", "Match": " + ".join(x[1].get("Match", "") for x in sel_cb), "Pronostic": " | ".join(x[1].get("Pronostic", "") for x in sel_cb), "Cote": c_tot, "Mise (€)": round(float(m_cb), 2), "Statut": "⏳ En cours"})
+                    for idx_del in sorted([x[0] for x in sel_cb], reverse=True): paris.pop(idx_del)
+                    u_fresh["paris"] = paris
+                    if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
+                    st.session_state["flash_msg"] = f"✅ Ticket Combiné validé ({len(sel_cb)} matchs • Cote {c_tot:.2f}) !"; st.rerun()
 
     if paris: render_bk_table(fresh_db, uid, u_fresh, paris)
     else: st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
