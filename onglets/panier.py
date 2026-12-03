@@ -46,11 +46,10 @@ def render_panier(*args):
         has_val = is_h or ms_b > 0.0
 
         with st.container(border=True):
-            chk_c, txt_c = st.columns((0.5, 4.5))
-            if len(items) >= 2 and chk_c.checkbox("", key=f"pn_chk_{idx_b}", label_visibility="collapsed"):
-                sel_cb.append((idx_b, pb, c_cur, has_val))
             badge = "👤 Humain" if is_h else f"{pb.get('Moteur', '🤖 IA')} • {'💎 Value' if has_val else '⏳ En attente de Value'}"
-            txt_c.markdown(f"**{m_b}** `{badge}`\n\n👉 `{pr_b}` • Cote : {c_init:.2f} → **{c_cur:.2f}** (`{c_cur - c_init:+.2f}`) • Mise : **{ms_b:.2f} €**")
+            st.markdown(f"**{m_b}** `{badge}`\n\n👉 `{pr_b}` • Cote : {c_init:.2f} → **{c_cur:.2f}** (`{c_cur - c_init:+.2f}`) • Mise : **{ms_b:.2f} €**")
+            if len(items) >= 2 and st.toggle("🎫 Inclure dans le ticket combiné", key=f"pn_tgl_{idx_b}"):
+                sel_cb.append((idx_b, pb, c_cur, has_val))
             bc1, bc2, bc3 = st.columns((1.6, 1.6, 0.8))
             if bc1.button("✏️ Rouvrir", key=f"pn_ed_{idx_b}", use_container_width=True):
                 pts = m_b.split(" vs ", 1)
@@ -85,4 +84,4 @@ def render_panier(*args):
                 u["paris"] = paris
                 if uid: db[uid] = u; save_db(db)
                 st.session_state["flash_msg"] = f"✅ Ticket Combiné validé ({len(sel_cb)} matchs • Cote {c_tot:.2f}) !"; st.rerun()
-              
+                
