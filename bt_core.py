@@ -1,3 +1,4 @@
+from datetime import datetime
 import streamlit as st
 import pandas as pd
 import requests, io
@@ -14,16 +15,36 @@ LIGUES_EU = (
     "🇹🇷 Süper Lig", "🏴󠁧󠁢󠁳󠁣󠁴󠁿 Scottish Premiership", "🇬🇷 Super League"
 )
 
+def _saisons_auto():
+    now = datetime.now()
+    y = now.year % 100 if now.month >= 8 else (now.year - 1) % 100
+    return (f"{y:02d}{y+1:02d}", f"{y-1:02d}{y:02d}")
+
+def _prep_odds_df(txt: str) -> pd.DataFrame:
+    df = pd.read_csv(io.StringIO(txt))
+    ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR", "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A"}
+    df = df.rename(columns={k: v for k, v in ren.items() if k in df.columns and v not in df.columns})
+    req = [c for c in ("HomeTeam", "AwayTeam", "FTR", "B365H", "B365D", "B365A") if c in df.columns]
+    return df.dropna(subset=req).tail(380).reset_index(drop=True) if {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns) else pd.DataFrame()
+
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_odds_df(codes):
     fd_code, csv_code = codes
-    if csv_code not in ("CL", "BSA"):
-        for s in ("2526", "2425"):
+    if str(csv_code).startswith("NEW:"):
+        cc = csv_code.split(":", 1)[1]
+        try:
+            r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            if r.status_code == 200:
+                df = _prep_odds_df(r.content.decode("utf-8", errors="replace"))
+                if len(df) >= 30: return df
+        except Exception: pass
+    elif csv_code not in ("CL", "WC"):
+        for s in _saisons_auto():
             try:
                 r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
                 if r.status_code == 200:
-                    df = pd.read_csv(io.StringIO(r.text)).dropna(subset=['HomeTeam', 'AwayTeam', 'FTR', 'B365H', 'B365D', 'B365A'])
-                    if len(df) >= 60: return df.reset_index(drop=True)
+                    df = _prep_odds_df(r.content.decode("cp1252", errors="replace"))
+                    if len(df) >= 30: return df
             except Exception: pass
     df, _ = fetch_matches(codes)
     return df.reset_index(drop=True)
@@ -31,18 +52,14 @@ def fetch_odds_df(codes):
 def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
     df_w = prepare_quant_df(df.tail(160).reset_index(drop=True))
     has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df_w.columns)
-    mult = 1.0 + (marge_pct / 100.0)
-    cmin, cmax = (1.90, 3.50) if dnb else (2.00, 5.00)
+    mult, cmin, cmax = 1.0 + (marge_pct / 100.0), ((1.90, 3.50) if dnb else (2.00, 5.00))[0], ((1.90, 3.50) if dnb else (2.00, 5.00))[1]
     caps, mises, paris, hists = {a: float(cap_init) for a in algos}, {a: 0.0 for a in algos}, {a: 0 for a in algos}, {a: [] for a in algos}
-    need_v4 = any(a in algos for a in ("V4", "V8"))
-    need_v5 = any(a in algos for a in ("V5", "V7", "V8"))
-    need_v6 = any(a in algos for a in ("V6", "V7", "V8"))
-    need_v7 = any(a in algos for a in ("V7", "V8"))
+    need_v4, need_v5 = any(a in algos for a in ("V4", "V8")), any(a in algos for a in ("V5", "V7", "V8"))
+    need_v6, need_v7 = any(a in algos for a in ("V6", "V7", "V8")), any(a in algos for a in ("V7", "V8"))
     n_tot = max(1, len(df_w) - 60)
 
     for idx_m, i in enumerate(range(60, len(df_w))):
-        if on_step and (idx_m % 5 == 0 or idx_m == n_tot - 1):
-            on_step((idx_m + 1) / n_tot)
+        if on_step and (idx_m % 5 == 0 or idx_m == n_tot - 1): on_step((idx_m + 1) / n_tot)
         row = df_w.iloc[i]
         h, aw, ftr = row["HomeTeam"], row["AwayTeam"], row["FTR"]
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
