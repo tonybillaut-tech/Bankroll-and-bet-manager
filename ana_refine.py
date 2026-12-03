@@ -3,27 +3,35 @@ from ana_core import eval_match
 from algo_v5 import run_evolution
 from quant import evolve_quant
 from apex import evolve_apex
+from oracle import evolve_oracle
 
 def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
     if st.button(f"🔬 Entraîner & Affiner le Top 3 IA sur {eq1} vs {eq2}", key="btn_ref_t3", use_container_width=True):
         with st.spinner(f"🧬 Spécialisation des 3 meilleures IA sur {eq1} & {eq2}..."):
             sub = df[(df["HomeTeam"].isin([eq1, eq2])) | (df["AwayTeam"].isin([eq1, eq2]))].reset_index(drop=True)
             df_fit = sub if len(sub) >= 12 else df
-            dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
+            dg, qc, ac, oc = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params"), v4c.get("oracle_params")
             r4 = float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0
             r5 = float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0
             r6 = float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -997.0
             r7 = float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -996.0
-            top3 = sorted([(r4, "🤖 V4"), (r5, "🦖 V5"), (r6, "⚛️ V6"), (r7, "👑 V7")], reverse=True)[:3]
-            if any("V5" in m or "V7" in m for _, m in top3):
+            r8 = float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -995.0
+            top3 = sorted([(r4, "🤖 V4"), (r5, "🦖 V5"), (r6, "⚛️ V6"), (r7, "👑 V7"), (r8, "🌌 V8")], reverse=True)[:3]
+
+            if any(x in m for _, m in top3 for x in ("V5", "V7", "V8")):
                 dg, _ = run_evolution(df_fit, n_pop=20, n_gen=12, seed_genome=dg)
-            if any("V6" in m or "V7" in m for _, m in top3):
+            if any(x in m for _, m in top3 for x in ("V6", "V7", "V8")):
                 qc, _, _ = evolve_quant(df_fit, seed_params=qc, n_iter=15)
-            if any("V7" in m for _, m in top3):
+            if any(x in m for _, m in top3 for x in ("V7", "V8")):
                 ac, _, _ = evolve_apex(df_fit, darwin_genes=dg, quant_params=qc, seed_apex=ac, n_iter=15)
+            meta_loc = {**v4c, "darwin_genes": dg, "quant_params": qc, "apex_params": ac, "oracle_params": oc}
+            if any("V8" in m for _, m in top3):
+                oc, _, _ = evolve_oracle(df_fit, v4c=meta_loc, seed_oracle=oc, n_iter=15)
+                meta_loc["oracle_params"] = oc
+
             out = []
             for roi_m, name_m in top3:
-                t1, tn, t2, _, _, _ = eval_match(name_m, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c)
+                t1, tn, t2, _, _, _ = eval_match(name_m, df, eq1, eq2, c1, cn, c2, dg, qc, ac, meta_loc)
                 tot = max(1.0, t1 + tn + t2)
                 cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1*(cn-1)/cn), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2*(cn-1)/cn)] if dnb else [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1), ("Match Nul (N)", tot/max(1.0, tn), cn), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2)]
                 vbs = [(round(((cr / ct) - 1.0) * 100.0, 1), lbl) for lbl, ct, cr in cands if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50]
@@ -36,7 +44,10 @@ def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
         tot_b = max(1.0, res["t1"] + res["tn"] + res["t2"])
         base_c = [(f"1 DNB ({eq1})", 1.0 + res["t2"]/max(1.0, res["t1"]), c1*(cn-1)/cn), (f"2 DNB ({eq2})", 1.0 + res["t1"]/max(1.0, res["t2"]), c2*(cn-1)/cn)] if dnb else [(f"Victoire {eq1} (1)", tot_b/max(1.0, res["t1"]), c1), ("Match Nul (N)", tot_b/max(1.0, res["tn"]), cn), (f"Victoire {eq2} (2)", tot_b/max(1.0, res["t2"]), c2)]
         base_vb = max(((round(((cr / ct) - 1.0) * 100.0, 1), lbl) for lbl, ct, cr in base_c if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50), default=None)
-        with st.expander(f"🔬 Verdict Spécialisé Top 3 IA ({n_m} matchs de {eq1} & {eq2})", expanded=True):
+        inv_s = (1.0 / c1) + (1.0 / cn) + (1.0 / c2)
+        mkt = {"1": round((1.0 / c1) * 100 / inv_s, 1), "N": round((1.0 / cn) * 100 / inv_s, 1), "2": round((1.0 / c2) * 100 / inv_s, 1)}
+
+        with st.expander(f"🔬 Verdict Spécialisé Top 3 IA ({n_m} matchs • Marché {mkt['1']}% / {mkt['N']}% / {mkt['2']}%)", expanded=True):
             votes = {}
             for it in res["ref"]:
                 v_txt = f"💎 **{it['vb'][1]}** *(+{it['vb'][0]}%)*" if it["vb"] else "🛡️ Abstention"
@@ -46,8 +57,12 @@ def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
                 st.warning("🛡️ **Les 3 meilleures IA s'abstiennent après spécialisation → Abstention conseillée.**")
             else:
                 top_lbl, nb_v = max(votes.items(), key=lambda x: x)
+                side_k = "1" if "(1)" in top_lbl or "1 DNB" in top_lbl else ("2" if "(2)" in top_lbl or "2 DNB" in top_lbl else "N")
+                avg_p = sum(it[f"p{side_k.lower()}"] for it in res["ref"]) / len(res["ref"])
                 if base_vb and base_vb[1] != top_lbl:
                     st.error(f"🛑 **Contradiction frontale** : l'analyse classique voit **{base_vb[1]}** mais la spécialisation vote **{top_lbl}** → **Abstention conseillée (0 €)**.")
+                elif mkt[side_k] < avg_p * 0.62:
+                    st.warning(f"⚡ **Alerte Cote Fraîche ({mkt[side_k]}% marché vs {avg_p:.1f}% IA)** : forte méfiance des bookmakers (info compo/blessé probable) → réduire la mise Kelly à **50%**.")
                 elif nb_v >= 2:
                     coef = 100 if nb_v == 3 else 75
                     st.success(f"✅ **Signal Confirmé ({nb_v}/3)** sur **{top_lbl}** → Confiance Kelly conseillée : **{coef}%**.")
