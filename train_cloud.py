@@ -29,7 +29,7 @@ def _prep_df(txt):
     ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR", "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A"}
     df = df.rename(columns={k: v for k, v in ren.items() if k in df.columns and v not in df.columns})
     req = [c for c in ("HomeTeam", "AwayTeam", "FTR", "B365H", "B365D", "B365A") if c in df.columns]
-    return df.dropna(subset=req).tail(380).reset_index(drop=True) if {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns) else pd.DataFrame()
+    return df.dropna(subset=req).tail(180).reset_index(drop=True) if {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns) else pd.DataFrame()
 
 def fetch_data(fd_code, csv_code):
     if str(csv_code).startswith("NEW:"):
@@ -56,7 +56,7 @@ def fetch_data(fd_code, csv_code):
             hg, ag = ft.get("home"), ft.get("away")
             if hg is not None and ag is not None:
                 rows.append({"HomeTeam": m["homeTeam"].get("shortName") or m["homeTeam"]["name"], "AwayTeam": m["awayTeam"].get("shortName") or m["awayTeam"]["name"], "FTHG": int(hg), "FTAG": int(ag), "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
-    return pd.DataFrame(rows), False
+    return pd.DataFrame(rows).tail(180).reset_index(drop=True), False
 
 def simuler_v4(df, C_val, alpha):
     cap, mise_tot, paris = 100.0, 0.0, 0
@@ -103,6 +103,7 @@ if __name__ == "__main__":
     best_league_txt, best_league_roi = "—", -999.0
 
     for idx_l, (fd, csv) in enumerate(LIGUES.items(), 1):
+        print(f"⏳ [{idx_l}/{len(LIGUES)}] {fd}...", flush=True)
         df, real = fetch_data(fd, csv)
         if len(df) >= 65:
             ligues_ok += 1
@@ -113,9 +114,9 @@ if __name__ == "__main__":
                 sc = roi_t if p_t >= 8 else (roi_t - 50.0)
                 if sc > best_score: best_score, best_res = sc, (c_try, a_try, p_t, roi_t)
 
-            best_genome, elo_dict = run_evolution(df.tail(220).reset_index(drop=True), n_pop=60, n_gen=35, seed_genome=old_cfg.get("darwin_genes"))
+            best_genome, elo_dict = run_evolution(df, n_pop=45, n_gen=25, seed_genome=old_cfg.get("darwin_genes"))
             p_v5, roi_v5 = eval_darwin(df, best_genome, elo_dict)
-            bq_cfg, broiq, bpq = evolve_quant(df, seed_params=old_cfg.get("quant_params"), n_iter=75)
+            bq_cfg, broiq, bpq = evolve_quant(df, seed_params=old_cfg.get("quant_params"), n_iter=55)
 
             if best_res:
                 bc, ba, bp, broi = best_res
@@ -130,14 +131,14 @@ if __name__ == "__main__":
                 else:
                     final_q_cfg, final_q_roi, final_q_p = bq_cfg, round(float(broiq), 1), int(bpq); records += 1
 
-                bax_cfg, broiax, bpax = evolve_apex(df, darwin_genes=final_genes, quant_params=final_q_cfg, seed_apex=old_cfg.get("apex_params"), n_iter=65)
+                bax_cfg, broiax, bpax = evolve_apex(df, darwin_genes=final_genes, quant_params=final_q_cfg, seed_apex=old_cfg.get("apex_params"), n_iter=45)
                 if old_cfg.get("apex_roi") is not None and float(old_cfg["apex_roi"]) > float(broiax) and old_cfg.get("apex_params"):
                     final_ax_cfg, final_ax_roi, final_ax_p = old_cfg["apex_params"], float(old_cfg["apex_roi"]), old_cfg.get("apex_paris", bpax)
                 else:
                     final_ax_cfg, final_ax_roi, final_ax_p = bax_cfg, round(float(broiax), 1), int(bpax); records += 1
 
                 meta_tmp = {"C": float(bc), "alpha": round(float(ba), 2), "darwin_genes": final_genes, "quant_params": final_q_cfg, "apex_params": final_ax_cfg}
-                bor_cfg, broior, bpor = evolve_oracle(df, v4c=meta_tmp, seed_oracle=old_cfg.get("oracle_params"), n_iter=55)
+                bor_cfg, broior, bpor = evolve_oracle(df, v4c=meta_tmp, seed_oracle=old_cfg.get("oracle_params"), n_iter=40)
                 if old_cfg.get("oracle_roi") is not None and float(old_cfg["oracle_roi"]) > float(broior) and old_cfg.get("oracle_params"):
                     final_or_cfg, final_or_roi, final_or_p = old_cfg["oracle_params"], float(old_cfg["oracle_roi"]), old_cfg.get("oracle_paris", bpor)
                 else:
@@ -145,4 +146,5 @@ if __name__ == "__main__":
 
                 v5_list.append(final_v5_roi); v6_list.append(final_q_roi); v7_list.append(final_ax_roi); v8_list.append(final_or_roi)
                 top_score, top_name = max([(final_v5_roi, "🦖 V5"), (final_q_roi, "⚛️ V6"), (final_ax_roi, "👑 V7"), (final_or_roi, "🌌 V8")])
-                             
+                if top_score > best_league_roi: best_league_roi, best_league_txt = top_score, f"{fd} ({top_name} {top_score:+.1f}%)"
+                
