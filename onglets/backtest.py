@@ -11,6 +11,7 @@ except ImportError:
 
 _FLAGS = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.items()}
 _ALGOS = {"🌌 V8 Oracle": "V8", "👑 V7 Apex": "V7", "⚛️ V6 Quant": "V6", "🦖 V5 Darwin": "V5", "🤖 V4 Méta-IA": "V4", "🧬 V3 Dixon": "V3", "⚡ V2 Poisson": "V2"}
+_TOUR_IA = (("🌌 V8 Oracle", "V8"), ("👑 V7 Apex", "V7"), ("⚛️ V6 Quant", "V6"), ("🦖 V5 Darwin", "V5"))
 
 @st.cache_resource
 def _bg_jobs(): return {}
@@ -39,7 +40,7 @@ def render_backtest():
     cdf = st.session_state.get("custom_df")
     has_c = isinstance(cdf, pd.DataFrame) and len(cdf) >= 65
 
-    bt_modes = ["⚔️ Duel IA", "🏆 Top 10"] + (["🧠 Entraîner CSV"] if has_c else [])
+    bt_modes = ["⚔️ Duel IA", "🏟️ Tournoi", "🏆 Top 10"] + (["🧠 CSV"] if has_c else [])
     if st.session_state.get("bt_mode") not in bt_modes: st.session_state["bt_mode"] = "⚔️ Duel IA"
     mode = st.session_state["bt_mode"]
     mcols = st.columns(len(bt_modes))
@@ -73,13 +74,60 @@ def render_backtest():
                     st.info(f"**📋 Rapport — {dc} à {hc}**\n\n• **Ligues :** {cur.get('ligues', '19/19')} • **Records :** {int(cur.get('records', 0))}\n• **Moyennes :** 🦖 V5 **{v5_v:+.1f}%** • ⚛️ V6 **{v6_v:+.1f}%** • 👑 V7 **{v7_v:+.1f}%** • 🌌 V8 **{v8_v:+.1f}%**\n• **Top Ligue :** {_fmt_flag(cur.get('top', '—'))}")
         return
 
+    if mode == "🏟️ Tournoi":
+        st.caption("🏆 Championnat sur **8 grandes ligues EU** (100 €/ligue) : **3 pts** 1er, **2 pts** 2e, **1 pt** 3e *(si rentable > 100 €)*.")
+        tj = jobs.get("tournoi_ia")
+        if isinstance(tj, dict) and tj.get("run"):
+            pct = max(5, int(tj.get("pct", 5)))
+            st.progress(pct, text=f"🏟️ Tournoi en arrière-plan • {pct}% • {tj.get('msg', '')}")
+            if st.button("⏹️ Arrêter le Tournoi", use_container_width=True): tj["stop"] = True; tj["run"] = False; st.rerun()
+            time.sleep(1.5); st.rerun()
+        if st.button("🚀 Lancer le Grand Tournoi des 4 Champions", type="primary", use_container_width=True):
+            j = {"run": True, "stop": False, "pct": 5, "msg": "Démarrage...", "res": None}
+            jobs["tournoi_ia"] = j
+            sdb = dict(db)
+            def _t_work():
+                try:
+                    cibles = LIGUES_EU[:8]
+                    pts, wins, cap_t, det = {c: 0 for _, c in _TOUR_IA}, {c: 0 for _, c in _TOUR_IA}, {c: 0.0 for _, c in _TOUR_IA}, []
+                    for idx_l, nl in enumerate(cibles):
+                        if j.get("stop"): return
+                        cl = CHAMPIONNATS.get(nl)
+                        dfw, cfg = fetch_odds_df(cl), get_v4_params(sdb, cl)
+                        if len(dfw) >= 65:
+                            def _upd(frac, ib=idx_l, nom_l=nl):
+                                if not j.get("stop"): j.update(pct=min(99, max(5, int(((ib + frac) / len(cibles)) * 95) + 5)), msg=f"J{ib+1}/8 • {nom_l}")
+                            out = simuler_duel_rapide(dfw, 100.0, 10, False, tuple(c for _, c in _TOUR_IA), cfg, on_step=_upd)
+                            rk = sorted([(out[c][0], c) for _, c in _TOUR_IA], reverse=True)
+                            for pos, (cf_v, cd) in enumerate(rk):
+                                cap_t[cd] += cf_v
+                                if cf_v > 100.0 and pos < 3:
+                                    pts[cd] += (3 - pos)
+                                    if pos == 0: wins[cd] += 1
+                            top_lbl = next(lb for lb, cd in _TOUR_IA if cd == rk[0][1])
+                            det.append({"Journée": nl, "Vainqueur": f"{top_lbl} ({rk[0][0]:.1f} €)"})
+                    if not j.get("stop"):
+                        tbl = sorted([{"IA": lb, "Pts": pts[cd], "🏆": wins[cd], "Capital (€)": round(cap_t[cd], 2), "ROI (%)": round(((cap_t[cd] - 800.0) / 800.0) * 100, 1)} for lb, cd in _TOUR_IA], key=lambda x: (x["Pts"], x["Capital (€)"]), reverse=True)
+                        for r_i, row_t in enumerate(tbl): row_t["Rang"] = ("🥇", "🥈", "🥉", "4e")[r_i]
+                        j["res"] = {"tbl": tbl, "det": det}
+                finally: j.update(run=False, pct=100, msg="✅ Tournoi terminé !")
+            threading.Thread(target=_t_work, daemon=True).start(); st.rerun()
+        tr = tj.get("res") if isinstance(tj, dict) else None
+        if isinstance(tr, dict):
+            st.success(f"🏆 **Champion du Tournoi : {tr['tbl'][0]['IA']}** ({tr['tbl'][0]['Pts']} pts • {tr['tbl'][0]['Capital (€)']:.2f} €)")
+            df_tr = pd.DataFrame(tr["tbl"])[["Rang", "IA", "Pts", "🏆", "Capital (€)", "ROI (%)"]]
+            st.dataframe(df_tr, use_container_width=True, hide_index=True)
+            with st.expander("📋 Détail des 8 journées (ligues)", expanded=False):
+                st.dataframe(pd.DataFrame(tr["det"]), use_container_width=True, hide_index=True)
+        return
+
     lig = _pick("🏟️ Cible", (["📂 Ligue Perso (CSV)"] if has_c else []) + ["🌍 Portefeuille EU (Top 8 ligues)"] + list(CHAMPIONNATS.keys()), "bt_lig")
     is_all, is_c = lig.startswith("🌍"), lig.startswith("📂")
     with st.expander("⚙️ Paramètres (100€ • Marge 10% • 1N2)", expanded=False):
         c1, c2 = st.columns(2)
         cap_i, marge, dnb = c1.number_input("💰 Capital (€)", 10.0, 10000.0, 100.0, step=10.0), c2.slider("🛡️ Marge (%)", 0, 25, 10, step=2), st.toggle("🔄 Remboursé si Nul (DNB)", False)
 
-    if mode == "🧠 Entraîner CSV" and is_c:
+    if mode == "🧠 CSV" and is_c:
         if st.button("🧠 Calibrer mes IA sur ce CSV", type="primary", use_container_width=True):
             with st.spinner("Calibrage en cours (~5 sec)..."): entrainer_csv(db, cdf.copy(), cap_i, marge, dnb)
             st.success("✅ Ligue CSV calibrée !"); st.rerun()
@@ -94,51 +142,11 @@ def render_backtest():
     cur_j = jobs.get("active_duel")
     if isinstance(cur_j, dict) and cur_j.get("run"):
         pct = max(5, int(cur_j.get("pct", 5)))
-        st.progress(pct, text=f"⏳ Arrière-plan actif (tu peux naviguer librement) • {pct}% • {cur_j.get('msg', '')}")
-        if st.button("⏹️ Arrêter le calcul en arrière-plan", use_container_width=True):
-            cur_j["stop"] = True; cur_j["run"] = False; st.rerun()
+        st.progress(pct, text=f"⏳ Arrière-plan actif (navigation libre) • {pct}% • {cur_j.get('msg', '')}")
+        if st.button("⏹️ Arrêter le calcul", use_container_width=True): cur_j["stop"] = True; cur_j["run"] = False; st.rerun()
         time.sleep(1.5); st.rerun()
 
     if st.button(f"⚔️ Lancer le Duel ({lbl_a} vs {lbl_b})", type="primary", use_container_width=True):
         if code_a == code_b: st.warning("Choisis deux IA différentes."); return
         j = {"run": True, "stop": False, "pct": 5, "msg": "Démarrage...", "res": None}
-        jobs["active_duel"] = j
-        cibles = LIGUES_EU[:8] if is_all else [lig]
-        sdb, scdf = dict(db), (cdf.copy() if is_c else None)
-        def _bg_worker():
-            try:
-                cl_cap = cap_i / len(cibles)
-                tot_c, tot_p, h_all = {code_a: 0.0, code_b: 0.0}, {code_a: 0, code_b: 0}, {code_a: [], code_b: []}
-                for idx_l, nl in enumerate(cibles):
-                    if j.get("stop"): return
-                    cl = None if is_c else CHAMPIONNATS.get(nl)
-                    dfw = scdf if is_c else fetch_odds_df(cl)
-                    cfg = get_v4_params(sdb, "CUSTOM_CSV" if is_c else cl)
-                    if len(dfw) >= 65:
-                        def _upd(frac, i_b=idx_l, nom_l=nl):
-                            if not j.get("stop"): j.update(pct=min(99, max(5, int(((i_b + frac) / len(cibles)) * 95) + 5)), msg=nom_l)
-                        out = simuler_duel_rapide(dfw, cl_cap, marge, dnb, (code_a, code_b), cfg, on_step=_upd)
-                        for k in (code_a, code_b): tot_c[k] += out[k][0]; tot_p[k] += out[k][2]; h_all[k].append(out[k][3])
-                if not j.get("stop"):
-                    ml = min((len(x) for l in h_all.values() for x in l if len(x) > 0), default=0)
-                    j["res"] = {"lig": lig, "la": lbl_a, "lb": lbl_b, "ca": round(tot_c[code_a], 2), "ra": round(((tot_c[code_a] - cap_i) / cap_i) * 100, 1), "pa": tot_p[code_a], "cb": round(tot_c[code_b], 2), "rb": round(((tot_c[code_b] - cap_i) / cap_i) * 100, 1), "pb": tot_p[code_b], "chart": {lbl_a: [round(sum(z), 2) for z in zip(*[x[-ml:] for x in h_all[code_a] if len(x) >= ml])], lbl_b: [round(sum(z), 2) for z in zip(*[x[-ml:] for x in h_all[code_b] if len(x) >= ml])]} if ml > 0 else None}
-            finally: j.update(run=False, pct=100, msg="✅ Terminé !")
-        threading.Thread(target=_bg_worker, daemon=True).start(); st.rerun()
-
-    du = cur_j.get("res") if isinstance(cur_j, dict) else None
-    if isinstance(du, dict):
-        diff_e = round(du["cb"] - du["ca"], 2)
-        win_txt = f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité parfaite")
-        st.info(f"**🥊 Verdict ({du['lig']}) — {win_txt}**\n\n• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` sur {du['pa']} paris)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` sur {du['pb']} paris)")
-        c1, c2 = st.columns(2)
-        c1.metric(du["la"], f"{du['ca']:.2f} €", delta=f"{du['ra']:+.1f}% ({du['pa']}p)")
-        c2.metric(du["lb"], f"{du['cb']:.2f} €", delta=f"{du['rb']:+.1f}% ({du['pb']}p)")
-        if du.get("chart"):
-            df_c = pd.DataFrame(du["chart"]).reset_index().melt("index", var_name="IA", value_name="Capital (€)")
-            ch = alt.Chart(df_c).mark_line(strokeWidth=2.5).encode(
-                x=alt.X("index:Q", title="Matchs simulés"),
-                y=alt.Y("Capital (€):Q", scale=alt.Scale(zero=False)),
-                color=alt.Color("IA:N", scale=alt.Scale(range=["#FF9100", "#00E5FF"]), legend=alt.Legend(orient="bottom", title=None))
-            ).properties(height=260).configure_view(strokeWidth=0)
-            st.altair_chart(ch, use_container_width=True)
-    
+        
