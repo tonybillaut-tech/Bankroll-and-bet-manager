@@ -83,20 +83,18 @@ def render_backtest():
             if st.button("⏹️ Arrêter le Tournoi", use_container_width=True): tj["stop"] = True; tj["run"] = False; st.rerun()
             time.sleep(1.5); st.rerun()
         if st.button("🚀 Lancer le Grand Tournoi des 4 Champions", type="primary", use_container_width=True):
-            j = {"run": True, "stop": False, "pct": 5, "msg": "Démarrage...", "res": None}
+            with st.spinner("Chargement des 8 championnats..."):
+                pack = [(nl, fetch_odds_df(CHAMPIONNATS.get(nl)), get_v4_params(db, CHAMPIONNATS.get(nl))) for nl in LIGUES_EU[:8]]
+            j = {"run": True, "stop": False, "pct": 5, "msg": "Démarrage...", "res": None, "err": None}
             jobs["tournoi_ia"] = j
-            sdb = dict(db)
             def _t_work():
                 try:
-                    cibles = LIGUES_EU[:8]
                     pts, wins, cap_t, det = {c: 0 for _, c in _TOUR_IA}, {c: 0 for _, c in _TOUR_IA}, {c: 0.0 for _, c in _TOUR_IA}, []
-                    for idx_l, nl in enumerate(cibles):
+                    for idx_l, (nl, dfw, cfg) in enumerate(pack):
                         if j.get("stop"): return
-                        cl = CHAMPIONNATS.get(nl)
-                        dfw, cfg = fetch_odds_df(cl), get_v4_params(sdb, cl)
                         if len(dfw) >= 65:
                             def _upd(frac, ib=idx_l, nom_l=nl):
-                                if not j.get("stop"): j.update(pct=min(99, max(5, int(((ib + frac) / len(cibles)) * 95) + 5)), msg=f"J{ib+1}/8 • {nom_l}")
+                                if not j.get("stop"): j.update(pct=min(99, max(5, int(((ib + frac) / len(pack)) * 95) + 5)), msg=f"J{ib+1}/8 • {nom_l}")
                             out = simuler_duel_rapide(dfw, 100.0, 10, False, tuple(c for _, c in _TOUR_IA), cfg, on_step=_upd)
                             rk = sorted([(out[c][0], c) for _, c in _TOUR_IA], reverse=True)
                             for pos, (cf_v, cd) in enumerate(rk):
@@ -110,13 +108,14 @@ def render_backtest():
                         tbl = sorted([{"IA": lb, "Pts": pts[cd], "🏆": wins[cd], "Capital (€)": round(cap_t[cd], 2), "ROI (%)": round(((cap_t[cd] - 800.0) / 800.0) * 100, 1)} for lb, cd in _TOUR_IA], key=lambda x: (x["Pts"], x["Capital (€)"]), reverse=True)
                         for r_i, row_t in enumerate(tbl): row_t["Rang"] = ("🥇", "🥈", "🥉", "4e")[r_i]
                         j["res"] = {"tbl": tbl, "det": det}
-                finally: j.update(run=False, pct=100, msg="✅ Tournoi terminé !")
+                except Exception as ex: j["err"] = str(ex)
+                finally: j.update(run=False, pct=100, msg="✅ Terminé !")
             threading.Thread(target=_t_work, daemon=True).start(); st.rerun()
+        if isinstance(tj, dict) and tj.get("err"): st.error(f"⚠️ Erreur Tournoi : {tj['err']}")
         tr = tj.get("res") if isinstance(tj, dict) else None
         if isinstance(tr, dict):
             st.success(f"🏆 **Champion du Tournoi : {tr['tbl'][0]['IA']}** ({tr['tbl'][0]['Pts']} pts • {tr['tbl'][0]['Capital (€)']:.2f} €)")
-            df_tr = pd.DataFrame(tr["tbl"])[["Rang", "IA", "Pts", "🏆", "Capital (€)", "ROI (%)"]]
-            st.dataframe(df_tr, use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(tr["tbl"])[["Rang", "IA", "Pts", "🏆", "Capital (€)", "ROI (%)"]], use_container_width=True, hide_index=True)
             with st.expander("📋 Détail des 8 journées (ligues)", expanded=False):
                 st.dataframe(pd.DataFrame(tr["det"]), use_container_width=True, hide_index=True)
         return
@@ -147,6 +146,4 @@ def render_backtest():
         time.sleep(1.5); st.rerun()
 
     if st.button(f"⚔️ Lancer le Duel ({lbl_a} vs {lbl_b})", type="primary", use_container_width=True):
-        if code_a == code_b: st.warning("Choisis deux IA différentes."); return
-        j = {"run": True, "stop": False, "pct": 5, "msg": "Démarrage...", "res": None}
-        
+                
