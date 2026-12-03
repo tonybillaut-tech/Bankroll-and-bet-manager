@@ -14,6 +14,7 @@ LIGUES_EU = (
     "🇩🇪 2. Bundesliga", "🇵🇹 Primeira Liga", "🇳🇱 Eredivisie", "🇧🇪 Jupiler Pro League",
     "🇹🇷 Süper Lig", "🏴󠁧󠁢󠁳󠁣󠁴󠁿 Scottish Premiership", "🇬🇷 Super League"
 )
+_HDRS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36", "Accept": "text/csv,text/plain,*/*", "Referer": "https://football-data.co.uk"}
 
 def _saisons_auto():
     now = datetime.now()
@@ -22,7 +23,7 @@ def _saisons_auto():
 
 def _prep_odds_df(txt: str) -> pd.DataFrame:
     df = pd.read_csv(io.StringIO(txt))
-    ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR", "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A"}
+    ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR", "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A", "AvgH": "B365H", "AvgD": "B365D", "AvgA": "B365A", "MaxH": "B365H", "MaxD": "B365D", "MaxA": "B365A"}
     df = df.rename(columns={k: v for k, v in ren.items() if k in df.columns and v not in df.columns})
     req = [c for c in ("HomeTeam", "AwayTeam", "FTR", "B365H", "B365D", "B365A") if c in df.columns]
     return df.dropna(subset=req).tail(380).reset_index(drop=True) if {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns) else pd.DataFrame()
@@ -33,24 +34,28 @@ def fetch_odds_df(codes):
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
         try:
-            r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+            r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=10)
             if r.status_code == 200:
                 df = _prep_odds_df(r.content.decode("utf-8", errors="replace"))
                 if len(df) >= 30: return df
         except Exception: pass
     elif csv_code not in ("CL", "WC"):
+        dfs = []
         for s in _saisons_auto():
             try:
-                r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+                r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=10)
                 if r.status_code == 200:
-                    df = _prep_odds_df(r.content.decode("cp1252", errors="replace"))
-                    if len(df) >= 30: return df
+                    d_s = _prep_odds_df(r.content.decode("cp1252", errors="replace"))
+                    if not d_s.empty: dfs.append(d_s)
             except Exception: pass
+        if dfs:
+            df_all = pd.concat(dfs[::-1], ignore_index=True).tail(380).reset_index(drop=True)
+            if len(df_all) >= 30: return df_all
     df, _ = fetch_matches(codes)
     return df.reset_index(drop=True)
 
 def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
-    df_w = prepare_quant_df(df.tail(160).reset_index(drop=True))
+    df_w = prepare_quant_df(df.tail(180).reset_index(drop=True))
     has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df_w.columns)
     mult, cmin, cmax = 1.0 + (marge_pct / 100.0), ((1.90, 3.50) if dnb else (2.00, 5.00))[0], ((1.90, 3.50) if dnb else (2.00, 5.00))[1]
     caps, mises, paris, hists = {a: float(cap_init) for a in algos}, {a: 0.0 for a in algos}, {a: 0 for a in algos}, {a: [] for a in algos}
