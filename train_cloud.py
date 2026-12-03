@@ -9,16 +9,44 @@ from oracle import evolve_oracle
 from database import load_db, SUPABASE_URL, _sb_headers
 
 FD_TOKEN = os.environ.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
-LIGUES = {"FL1": "F1", "FL2": "F2", "PL": "E0", "ELC": "E1", "EL1": "E2", "PD": "SP1", "SD": "SP2", "SA": "I1", "SB": "I2", "BL1": "D1", "BL2": "D2", "PPL": "P1", "DED": "N1", "BJL": "B1", "TSL": "T1", "SPL": "SC0", "GSL": "G1", "BSA": "BSA", "CL": "CL"}
+LIGUES = {
+    "FL1": "F1", "FL2": "F2", "PL": "E0", "ELC": "E1", "EL1": "E2", "EL2": "E3", "ENL": "EC",
+    "PD": "SP1", "SD": "SP2", "SA": "I1", "SB": "I2", "BL1": "D1", "BL2": "D2",
+    "PPL": "P1", "DED": "N1", "BJL": "B1", "TSL": "T1", "SPL": "SC0", "SC1": "SC1", "GSL": "G1",
+    "ASL": "NEW:ARG", "ABL": "NEW:AUT", "BSA": "NEW:BRA", "CSL": "NEW:CHN", "DSU": "NEW:DNK",
+    "VEI": "NEW:FIN", "IRP": "NEW:IRL", "JJL": "NEW:JPN", "LMX": "NEW:MEX", "TIP": "NEW:NOR",
+    "PEK": "NEW:POL", "RL1": "NEW:ROU", "ALL": "NEW:SWE", "SSL": "NEW:SWZ", "MLS": "NEW:USA",
+    "CL": "CL", "WC": "WC"
+}
+
+def _saisons_auto():
+    now = datetime.now()
+    y = now.year % 100 if now.month >= 8 else (now.year - 1) % 100
+    return (f"{y:02d}{y+1:02d}", f"{y-1:02d}{y:02d}")
+
+def _prep_df(txt):
+    df = pd.read_csv(io.StringIO(txt))
+    ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR", "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A"}
+    df = df.rename(columns={k: v for k, v in ren.items() if k in df.columns and v not in df.columns})
+    req = [c for c in ("HomeTeam", "AwayTeam", "FTR", "B365H", "B365D", "B365A") if c in df.columns]
+    return df.dropna(subset=req).tail(380).reset_index(drop=True) if {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns) else pd.DataFrame()
 
 def fetch_data(fd_code, csv_code):
-    if csv_code not in ("CL", "BSA"):
-        for s in ("2526", "2425"):
+    if str(csv_code).startswith("NEW:"):
+        cc = csv_code.split(":", 1)[1]
+        try:
+            r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+            if r.status_code == 200:
+                df = _prep_df(r.content.decode("utf-8", errors="replace"))
+                if len(df) >= 65: return df, True
+        except Exception: pass
+    elif csv_code not in ("CL", "WC"):
+        for s in _saisons_auto():
             try:
                 r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
                 if r.status_code == 200:
-                    df = pd.read_csv(io.StringIO(r.text)).dropna(subset=['HomeTeam', 'AwayTeam', 'FTR', 'B365H', 'B365D', 'B365A'])
-                    if len(df) >= 65: return df.reset_index(drop=True), True
+                    df = _prep_df(r.content.decode("cp1252", errors="replace"))
+                    if len(df) >= 65: return df, True
             except Exception: pass
     r = requests.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=25)
     rows = []
@@ -115,14 +143,4 @@ if __name__ == "__main__":
                 if top_score > best_league_roi: best_league_roi, best_league_txt = top_score, f"{fd} ({top_name} {top_score:+.1f}%)"
                 if tag == "Nouveau record": details_ligues.append(f"{fd}: 🦖{final_v5_roi:+.1f}% / ⚛️{final_q_roi:+.1f}% / 👑{final_ax_roi:+.1f}% / 🌌{final_or_roi:+.1f}%")
 
-                db["_v4_meta"][fd] = {"C": float(bc), "alpha": round(float(ba), 2), "trained": True, "roi_bt": round(float(broi), 1), "paris_bt": int(bp), "darwin_genes": final_genes, "darwin_roi": final_v5_roi, "darwin_paris": final_v5_p, "quant_params": final_q_cfg, "quant_roi": final_q_roi, "quant_paris": final_q_p, "apex_params": final_ax_cfg, "apex_roi": final_ax_roi, "apex_paris": final_ax_p, "oracle_params": final_or_cfg, "oracle_roi": final_or_roi, "oracle_paris": final_or_p}
-                print(f"{fd}: V5={final_v5_roi}% | V6={final_q_roi}% | V7={final_ax_roi}% | V8={final_or_roi}%")
-        if not real: time.sleep(6.1)
-
-    logs = db["_v4_meta"].get("_train_logs") if isinstance(db["_v4_meta"].get("_train_logs"), list) else []
-    now_utc = datetime.utcnow()
-    logs.insert(0, {"date": now_utc.strftime("%d/%m/%Y"), "heure": now_utc.strftime("%H:%M UTC"), "duree": f"{round((time.time() - t0) / 60.0, 1)} min", "ligues": f"{ligues_ok}/{len(LIGUES)}", "records": int(records), "v5": round(sum(v5_list)/max(1, len(v5_list)), 1), "v6": round(sum(v6_list)/max(1, len(v6_list)), 1), "v7": round(sum(v7_list)/max(1, len(v7_list)), 1), "v8": round(sum(v8_list)/max(1, len(v8_list)), 1), "top": best_league_txt, "notes": details_ligues[:8]})
-    db["_v4_meta"]["_train_logs"] = logs[:20]
-    r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": db["_v4_meta"]}, timeout=15)
-    print("Sauvegarde Supabase:", r.status_code)
-        
+                                 
