@@ -44,7 +44,15 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
             if ab3.button(f"📥 ({mise:.2f} €)", key=f"sv_{lbl}", type="primary", use_container_width=True):
                 u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
                 db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari : {lbl} @ {c_re:.2f} ({mise:.2f} €)"; st.rerun()
-    if not found: st.warning("🛡️ **Aucun Value Bet détecté.**")
+    if not found:
+        st.warning("🛡️ **Aucun Value Bet détecté** *(validation directe IA bloquée — sauvegarde en brouillon ou ajout au combiné autorisés)*.")
+        best_l, best_th, best_re = max(cands, key=lambda x: x[2] / x[1])
+        wb1, wb2 = st.columns(2)
+        if wb1.button(f"➕ Combiné ({best_l.split()[0]})", key=f"cb_ia_w_{eq1}_{eq2}", use_container_width=True):
+            add_combo(f"{eq1} vs {eq2}", best_l, best_re, 1.0 / max(1.01, best_th), res.get("code", code_fd), "🤖 IA"); st.rerun()
+        if wb2.button(f"📝 Brouillon IA ({best_l.split()[0]} @{best_re:.2f})", key=f"br_ia_w_{eq1}_{eq2}", use_container_width=True):
+            u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", code_fd), "Moteur": res.get("moteur", "🤖 IA"), "Match": f"{eq1} vs {eq2}", "Pronostic": best_l, "Cote": round(float(best_re), 2), "Cote_init": round(float(best_re), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": 0.0, "Statut": "📝 Brouillon"})
+            db[user] = u; save_db(db); st.session_state["flash_msg"] = f"📝 Brouillon IA enregistré : {best_l} @ {best_re:.2f}"; st.rerun()
     manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, res.get("code", code_fd))
     if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
     gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
