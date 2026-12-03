@@ -1,3 +1,4 @@
+import threading, time
 import streamlit as st
 import pandas as pd
 import altair as alt
@@ -10,6 +11,9 @@ except ImportError:
 
 _FLAGS = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.items()}
 _ALGOS = {"🌌 V8 Oracle": "V8", "👑 V7 Apex": "V7", "⚛️ V6 Quant": "V6", "🦖 V5 Darwin": "V5", "🤖 V4 Méta-IA": "V4", "🧬 V3 Dixon": "V3", "⚡ V2 Poisson": "V2"}
+
+@st.cache_resource
+def _bg_jobs(): return {}
 
 def _pick(t, opts, k):
     if k not in st.session_state or st.session_state[k] not in opts: st.session_state[k] = next(iter(opts))
@@ -31,7 +35,7 @@ def _dt_cols(x):
 
 def render_backtest():
     st.subheader("📊 Backtest & Arène IA")
-    db = load_db()
+    db, jobs = load_db(), _bg_jobs()
     cdf = st.session_state.get("custom_df")
     has_c = isinstance(cdf, pd.DataFrame) and len(cdf) >= 65
 
@@ -77,8 +81,7 @@ def render_backtest():
 
     if mode == "🧠 Entraîner CSV" and is_c:
         if st.button("🧠 Calibrer mes IA sur ce CSV", type="primary", use_container_width=True):
-            with st.spinner("Calibrage en cours (~5 sec)..."):
-                entrainer_csv(db, cdf.copy(), cap_i, marge, dnb)
+            with st.spinner("Calibrage en cours (~5 sec)..."): entrainer_csv(db, cdf.copy(), cap_i, marge, dnb)
             st.success("✅ Ligue CSV calibrée !"); st.rerun()
         return
 
@@ -88,33 +91,41 @@ def render_backtest():
     lbl_b = fc2.selectbox("🥊 IA 2", noms_ia, index=0, key="du_ia_2")
     code_a, code_b = _ALGOS[lbl_a], _ALGOS[lbl_b]
 
+    cur_j = jobs.get("active_duel")
+    if isinstance(cur_j, dict) and cur_j.get("run"):
+        pct = max(5, int(cur_j.get("pct", 5)))
+        st.progress(pct, text=f"⏳ Arrière-plan actif (tu peux naviguer librement) • {pct}% • {cur_j.get('msg', '')}")
+        if st.button("⏹️ Arrêter le calcul en arrière-plan", use_container_width=True):
+            cur_j["stop"] = True; cur_j["run"] = False; st.rerun()
+        time.sleep(1.5); st.rerun()
+
     if st.button(f"⚔️ Lancer le Duel ({lbl_a} vs {lbl_b})", type="primary", use_container_width=True):
         if code_a == code_b: st.warning("Choisis deux IA différentes."); return
+        j = {"run": True, "stop": False, "pct": 5, "msg": "Démarrage...", "res": None}
+        jobs["active_duel"] = j
         cibles = LIGUES_EU[:8] if is_all else [lig]
-        cl_cap = cap_i / len(cibles)
-        tot_c, tot_p, h_all = {code_a: 0.0, code_b: 0.0}, {code_a: 0, code_b: 0}, {code_a: [], code_b: []}
-        bar = st.progress(5, text=f"⏳ Initialisation ({lbl_a} vs {lbl_b})...")
-        for idx_l, nl in enumerate(cibles):
-            cl = None if is_c else CHAMPIONNATS.get(nl)
-            dfw = cdf.copy() if is_c else fetch_odds_df(cl)
-            cfg = get_v4_params(db, "CUSTOM_CSV" if is_c else cl)
-            if len(dfw) >= 65:
-                def _upd(frac, i_base=idx_l, nom_l=nl):
-                    pct = min(99, max(5, int(((i_base + frac) / len(cibles)) * 95) + 5))
-                    bar.progress(pct, text=f"⚔️ {nom_l} • {pct}%")
-                out = simuler_duel_rapide(dfw, cl_cap, marge, dnb, (code_a, code_b), cfg, on_step=_upd)
-                for k in (code_a, code_b):
-                    tot_c[k] += out[k][0]; tot_p[k] += out[k][2]; h_all[k].append(out[k][3])
-        bar.progress(100, text="✅ Duel terminé !"); bar.empty()
-        ml = min((len(x) for l in h_all.values() for x in l if len(x) > 0), default=0)
-        st.session_state["last_duel"] = {
-            "lig": lig, "la": lbl_a, "lb": lbl_b,
-            "ca": round(tot_c[code_a], 2), "ra": round(((tot_c[code_a] - cap_i) / cap_i) * 100, 1), "pa": tot_p[code_a],
-            "cb": round(tot_c[code_b], 2), "rb": round(((tot_c[code_b] - cap_i) / cap_i) * 100, 1), "pb": tot_p[code_b],
-            "chart": {lbl_a: [round(sum(z), 2) for z in zip(*[x[-ml:] for x in h_all[code_a] if len(x) >= ml])], lbl_b: [round(sum(z), 2) for z in zip(*[x[-ml:] for x in h_all[code_b] if len(x) >= ml])]} if ml > 0 else None
-        }
+        sdb, scdf = dict(db), (cdf.copy() if is_c else None)
+        def _bg_worker():
+            try:
+                cl_cap = cap_i / len(cibles)
+                tot_c, tot_p, h_all = {code_a: 0.0, code_b: 0.0}, {code_a: 0, code_b: 0}, {code_a: [], code_b: []}
+                for idx_l, nl in enumerate(cibles):
+                    if j.get("stop"): return
+                    cl = None if is_c else CHAMPIONNATS.get(nl)
+                    dfw = scdf if is_c else fetch_odds_df(cl)
+                    cfg = get_v4_params(sdb, "CUSTOM_CSV" if is_c else cl)
+                    if len(dfw) >= 65:
+                        def _upd(frac, i_b=idx_l, nom_l=nl):
+                            if not j.get("stop"): j.update(pct=min(99, max(5, int(((i_b + frac) / len(cibles)) * 95) + 5)), msg=nom_l)
+                        out = simuler_duel_rapide(dfw, cl_cap, marge, dnb, (code_a, code_b), cfg, on_step=_upd)
+                        for k in (code_a, code_b): tot_c[k] += out[k][0]; tot_p[k] += out[k][2]; h_all[k].append(out[k][3])
+                if not j.get("stop"):
+                    ml = min((len(x) for l in h_all.values() for x in l if len(x) > 0), default=0)
+                    j["res"] = {"lig": lig, "la": lbl_a, "lb": lbl_b, "ca": round(tot_c[code_a], 2), "ra": round(((tot_c[code_a] - cap_i) / cap_i) * 100, 1), "pa": tot_p[code_a], "cb": round(tot_c[code_b], 2), "rb": round(((tot_c[code_b] - cap_i) / cap_i) * 100, 1), "pb": tot_p[code_b], "chart": {lbl_a: [round(sum(z), 2) for z in zip(*[x[-ml:] for x in h_all[code_a] if len(x) >= ml])], lbl_b: [round(sum(z), 2) for z in zip(*[x[-ml:] for x in h_all[code_b] if len(x) >= ml])]} if ml > 0 else None}
+            finally: j.update(run=False, pct=100, msg="✅ Terminé !")
+        threading.Thread(target=_bg_worker, daemon=True).start(); st.rerun()
 
-    du = st.session_state.get("last_duel")
+    du = cur_j.get("res") if isinstance(cur_j, dict) else None
     if isinstance(du, dict):
         diff_e = round(du["cb"] - du["ca"], 2)
         win_txt = f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité parfaite")
@@ -130,4 +141,4 @@ def render_backtest():
                 color=alt.Color("IA:N", scale=alt.Scale(range=["#FF9100", "#00E5FF"]), legend=alt.Legend(orient="bottom", title=None))
             ).properties(height=260).configure_view(strokeWidth=0)
             st.altair_chart(ch, use_container_width=True)
-        
+    
