@@ -1,0 +1,58 @@
+import threading, time
+import streamlit as st
+import pandas as pd
+from moteur import CHAMPIONNATS, get_v4_params
+try:
+    from onglets.bt_core import LIGUES_EU, fetch_odds_df, simuler_duel_rapide
+except ImportError:
+    from bt_core import LIGUES_EU, fetch_odds_df, simuler_duel_rapide
+
+_TOUR_IA = (("🌌 V8 Oracle", "V8"), ("👑 V7 Apex", "V7"), ("⚛️ V6 Quant", "V6"), ("🦖 V5 Darwin", "V5"))
+
+def render_tournoi(db, jobs):
+    st.caption("🏆 Championnat sur **8 grandes ligues EU** (100 €/ligue) : **3 pts** 1er, **2 pts** 2e, **1 pt** 3e *(si rentable > 100 €)*.")
+    tj = jobs.get("tournoi_ia")
+    if isinstance(tj, dict) and tj.get("run"):
+        pct = max(5, int(tj.get("pct", 5)))
+        st.progress(pct, text=f"🏟️ Tournoi en arrière-plan • {pct}% • {tj.get('msg', '')}")
+        if st.button("⏹️ Arrêter le Tournoi", use_container_width=True): tj["stop"] = True; tj["run"] = False; st.rerun()
+        time.sleep(1.5); st.rerun()
+
+    if st.button("🚀 Lancer le Grand Tournoi des 4 Champions", type="primary", use_container_width=True):
+        with st.spinner("Chargement des 8 championnats..."):
+            pack = [(nl, fetch_odds_df(CHAMPIONNATS.get(nl)), get_v4_params(db, CHAMPIONNATS.get(nl))) for nl in LIGUES_EU[:8]]
+        j = {"run": True, "stop": False, "pct": 5, "msg": "Démarrage...", "res": None, "err": None}
+        jobs["tournoi_ia"] = j
+        def _t_work():
+            try:
+                pts, wins, cap_t, det = {c: 0 for _, c in _TOUR_IA}, {c: 0 for _, c in _TOUR_IA}, {c: 0.0 for _, c in _TOUR_IA}, []
+                for idx_l, (nl, dfw, cfg) in enumerate(pack):
+                    if j.get("stop"): return
+                    if len(dfw) >= 65:
+                        def _upd(frac, ib=idx_l, nom_l=nl):
+                            if not j.get("stop"): j.update(pct=min(99, max(5, int(((ib + frac) / len(pack)) * 95) + 5)), msg=f"J{ib+1}/8 • {nom_l}")
+                        out = simuler_duel_rapide(dfw, 100.0, 10, False, tuple(c for _, c in _TOUR_IA), cfg, on_step=_upd)
+                        rk = sorted([(out[c][0], c) for _, c in _TOUR_IA], reverse=True)
+                        for pos, (cf_v, cd) in enumerate(rk):
+                            cap_t[cd] += cf_v
+                            if cf_v > 100.0 and pos < 3:
+                                pts[cd] += (3 - pos)
+                                if pos == 0: wins[cd] += 1
+                        top_lbl = next(lb for lb, cd in _TOUR_IA if cd == rk[0][1])
+                        det.append({"Journée": nl, "Vainqueur": f"{top_lbl} ({rk[0][0]:.1f} €)"})
+                if not j.get("stop"):
+                    tbl = sorted([{"IA": lb, "Pts": pts[cd], "🏆": wins[cd], "Capital (€)": round(cap_t[cd], 2), "ROI (%)": round(((cap_t[cd] - 800.0) / 800.0) * 100, 1)} for lb, cd in _TOUR_IA], key=lambda x: (x["Pts"], x["Capital (€)"]), reverse=True)
+                    for r_i, row_t in enumerate(tbl): row_t["Rang"] = ("🥇", "🥈", "🥉", "4e")[r_i]
+                    j["res"] = {"tbl": tbl, "det": det}
+            except Exception as ex: j["err"] = str(ex)
+            finally: j.update(run=False, pct=100, msg="✅ Terminé !")
+        threading.Thread(target=_t_work, daemon=True).start(); st.rerun()
+
+    if isinstance(tj, dict) and tj.get("err"): st.error(f"⚠️ Erreur Tournoi : {tj['err']}")
+    tr = tj.get("res") if isinstance(tj, dict) else None
+    if isinstance(tr, dict):
+        st.success(f"🏆 **Champion du Tournoi : {tr['tbl'][0]['IA']}** ({tr['tbl'][0]['Pts']} pts • {tr['tbl'][0]['Capital (€)']:.2f} €)")
+        st.dataframe(pd.DataFrame(tr["tbl"])[["Rang", "IA", "Pts", "🏆", "Capital (€)", "ROI (%)"]], use_container_width=True, hide_index=True)
+        with st.expander("📋 Détail des 8 journées (ligues)", expanded=False):
+            st.dataframe(pd.DataFrame(tr["det"]), use_container_width=True, hide_index=True)
+                  
