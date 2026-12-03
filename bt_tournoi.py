@@ -20,13 +20,13 @@ def _show_tournoi_res(tr):
     with st.expander(f"📋 Détail des {nb_j} journées", expanded=False):
         for j_txt in tr.get("journees", []): st.write(j_txt)
 
-def render_tournoi():
+def render_tournoi(*args):
     st.subheader("🏟️ Tournoi des Champions")
     st.caption("Les 4 moteurs évolutifs s'affrontent aux points : **1er = 3 pts**, **2e = 2 pts**, **3e = 1 pt**, **4e = 0 pt**.")
     zone = st.radio("Format du Tournoi", ["🇪🇺 Europe (8)", "🌎 Monde (8)", "🎲 Aléatoire (5)"], horizontal=True, key="tr_zone")
     t_dnb = st.toggle("🔄 Remboursé si Nul (DNB) sur le tournoi", True, key="tr_dnb")
 
-    db = load_db() or {}
+    db = next((a for a in args if isinstance(a, dict)), None) or load_db() or {}
     meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
     last_tr = meta.get("_last_tournoi") if isinstance(meta, dict) else None
 
