@@ -1,0 +1,88 @@
+import streamlit as st
+from datetime import datetime
+from database import load_db, save_db
+from moteur import get_cap
+
+def _get_uid(db):
+    if isinstance(db, dict):
+        vu = {k.lower(): k for k in db if k != "_v4_meta"}
+        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")] + list(st.session_state.values()):
+            if isinstance(v, str) and v.strip().lower() in vu: return vu[v.strip().lower()]
+    return st.session_state.get("user_id", "")
+
+def _dd_factor(u):
+    dd_on = bool(st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)))
+    st_k = 0
+    for p in reversed(u.get("paris") or []):
+        if not isinstance(p, dict): continue
+        s = str(p.get("Statut", ""))
+        if "❌" in s or "Perdu" in s: st_k += 1
+        elif "✅" in s or "Gagné" in s: break
+    return 0.5 if (dd_on and st_k >= 3) else 1.0
+
+def render_panier(*args):
+    st.subheader("🛒 Mon Panier & Créateur de Combinés")
+    db = load_db()
+    uid = _get_uid(db)
+    u = db.get(uid, {}) if uid else {}
+    cap = get_cap(u)
+    r_cur = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
+    dd_m = _dd_factor(u)
+    paris = u.get("paris") if isinstance(u.get("paris"), list) else []
+
+    items = [(i, p) for i, p in enumerate(paris) if any(k in str(p.get("Statut", "")) for k in ("🛒", "Panier", "📝", "Brouillon"))]
+    if not items:
+        st.info("🛒 **Ton panier est vide.**\n\nAnalyse un match dans **`⚽ Analyse`** puis clique sur **`🛒 Ajouter au panier`** pour le suivre ici ou le combiner avec d'autres sélections.")
+        return
+
+    st.caption(f"💰 Capital disponible : **{cap:.2f} €** • Risque max : **{r_cur:.1f} %** • **{len(items)}** sélection(s) dans le panier")
+    sel_cb = []
+
+    for idx_b, pb in items:
+        m_b, pr_b = pb.get("Match", "Match"), pb.get("Pronostic") or ""
+        c_init, ms_b = float(pb.get("Cote_init", pb.get("Cote", 1.0)) or 1.0), float(pb.get("Mise (€)", pb.get("Mise", 0.0)) or 0.0)
+        c_cur = float(pb.get("Cote", c_init) or c_init)
+        is_h = "Humain" in str(pb.get("Moteur", ""))
+        has_val = is_h or ms_b > 0.0
+
+        with st.container(border=True):
+            chk_c, txt_c = st.columns((0.5, 4.5))
+            if len(items) >= 2 and chk_c.checkbox("", key=f"pn_chk_{idx_b}", label_visibility="collapsed"):
+                sel_cb.append((idx_b, pb, c_cur, has_val))
+            badge = "👤 Humain" if is_h else f"{pb.get('Moteur', '🤖 IA')} • {'💎 Value' if has_val else '⏳ En attente de Value'}"
+            txt_c.markdown(f"**{m_b}** `{badge}`\n\n👉 `{pr_b}` • Cote : {c_init:.2f} → **{c_cur:.2f}** (`{c_cur - c_init:+.2f}`) • Mise : **{ms_b:.2f} €**")
+            bc1, bc2, bc3 = st.columns((1.6, 1.6, 0.8))
+            if bc1.button("✏️ Rouvrir", key=f"pn_ed_{idx_b}", use_container_width=True):
+                pts = m_b.split(" vs ", 1)
+                st.session_state["edit_draft"] = {"code": pb.get("Code", ""), "eq1": pts[0] if pts else "", "eq2": pts[1] if len(pts) > 1 else "", "c3": pb.get("Cotes3")}
+                st.session_state["active_tab"], st.query_params["tab"] = "⚽ Analyse", "analyse"; st.rerun()
+            if has_val:
+                if bc2.button(f"▶️ Valider ({ms_b:.2f} €)", key=f"pn_go_{idx_b}", type="primary", use_container_width=True):
+                    paris[idx_b]["Statut"], u["paris"] = "⏳ En cours", paris
+                    if uid: db[uid] = u; save_db(db)
+                    st.session_state["flash_msg"] = f"▶️ Pari validé : {m_b} @ {c_cur:.2f}"; st.rerun()
+            else:
+                bc2.button("🔒 Sans Value", key=f"pn_lk_{idx_b}", disabled=True, use_container_width=True)
+            if bc3.button("🗑️", key=f"pn_del_{idx_b}", use_container_width=True):
+                paris.pop(idx_b); u["paris"] = paris
+                if uid: db[uid] = u; save_db(db)
+                st.session_state["flash_msg"] = f"🗑️ Retiré du panier : {m_b}"; st.rerun()
+
+    if len(sel_cb) >= 2:
+        st.divider()
+        c_tot = round(eval("*".join(str(x[2]) for x in sel_cb)), 2)
+        no_val = [x[1].get("Match", "Match") for x in sel_cb if not x[3]]
+        st.markdown(f"### 🎫 Ticket Combiné ({len(sel_cb)} sélections) • Cote totale : **{c_tot:.2f}**")
+        if no_val:
+            st.warning(f"🛡️ **Validation combinée IA bloquée** : **{', '.join(no_val)}** n'a pas encore de **Value Bet favorable** (écart ≥ +8 % requis).\n\n👉 Clique sur **✏️ Rouvrir** pour actualiser les cotes si elles ont monté, ou saisis le pronostic en mode **👤 Humain**.")
+        else:
+            k_cb = min(max(0.50, round(cap * (r_cur / 350.0) * dd_m, 2)), max(0.50, float(cap)))
+            m_cb = st.number_input("Mise Combiné (€)", 0.50, max(1.0, float(cap)), k_cb, step=0.50, key="pn_cb_mise")
+            if st.button(f"📥 Valider ce Combiné ({m_cb:.2f} € → Gain {round(m_cb * c_tot, 2):.2f} €)", key="pn_cb_go", type="primary", use_container_width=True):
+                is_h_all = all("Humain" in str(x[1].get("Moteur", "")) for x in sel_cb)
+                paris.append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": sel_cb[0][1].get("Code", "CUP"), "Moteur": "👤 Humain" if is_h_all else "🎫 Combiné", "Match": " + ".join(x[1].get("Match", "") for x in sel_cb), "Pronostic": " | ".join(x[1].get("Pronostic", "") for x in sel_cb), "Cote": c_tot, "Mise (€)": round(float(m_cb), 2), "Statut": "⏳ En cours"})
+                for idx_del in sorted([x[0] for x in sel_cb], reverse=True): paris.pop(idx_del)
+                u["paris"] = paris
+                if uid: db[uid] = u; save_db(db)
+                st.session_state["flash_msg"] = f"✅ Ticket Combiné validé ({len(sel_cb)} matchs • Cote {c_tot:.2f}) !"; st.rerun()
+              
