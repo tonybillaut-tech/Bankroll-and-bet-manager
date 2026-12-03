@@ -1,6 +1,7 @@
-import threading, time
+import threading, time, requests
 import streamlit as st
 import pandas as pd
+from database import SUPABASE_URL, _sb_headers
 from moteur import CHAMPIONNATS, get_v4_params
 try:
     from onglets.bt_core import LIGUES_EU, fetch_odds_df, simuler_duel_rapide
@@ -14,15 +15,16 @@ def render_tournoi(db, jobs):
     tj = jobs.get("tournoi_ia")
     if isinstance(tj, dict) and tj.get("run"):
         pct = max(5, int(tj.get("pct", 5)))
-        st.progress(pct, text=f"🏟️ Tournoi en arrière-plan • {pct}% • {tj.get('msg', '')}")
+        st.progress(pct, text=f"🏟️ Tournoi en cours • {pct}% • {tj.get('msg', '')}")
         if st.button("⏹️ Arrêter le Tournoi", use_container_width=True): tj["stop"] = True; tj["run"] = False; st.rerun()
-        time.sleep(1.5); st.rerun()
+        time.sleep(1.2); st.rerun()
 
     if st.button("🚀 Lancer le Grand Tournoi des 4 Champions", type="primary", use_container_width=True):
         with st.spinner("Chargement des 8 championnats..."):
-            pack = [(nl, fetch_odds_df(CHAMPIONNATS.get(nl)), get_v4_params(db, CHAMPIONNATS.get(nl))) for nl in LIGUES_EU[:8]]
+            pack = [(nl, fetch_odds_df(CHAMPIONNATS.get(nl)).tail(115).reset_index(drop=True), get_v4_params(db, CHAMPIONNATS.get(nl))) for nl in LIGUES_EU[:8]]
         j = {"run": True, "stop": False, "pct": 5, "msg": "Démarrage...", "res": None, "err": None}
         jobs["tournoi_ia"] = j
+        meta_snap = dict(db.get("_v4_meta", {})) if isinstance(db, dict) else {}
         def _t_work():
             try:
                 pts, wins, cap_t, det = {c: 0 for _, c in _TOUR_IA}, {c: 0 for _, c in _TOUR_IA}, {c: 0.0 for _, c in _TOUR_IA}, []
@@ -43,16 +45,19 @@ def render_tournoi(db, jobs):
                 if not j.get("stop"):
                     tbl = sorted([{"IA": lb, "Pts": pts[cd], "🏆": wins[cd], "Capital (€)": round(cap_t[cd], 2), "ROI (%)": round(((cap_t[cd] - 800.0) / 800.0) * 100, 1)} for lb, cd in _TOUR_IA], key=lambda x: (x["Pts"], x["Capital (€)"]), reverse=True)
                     for r_i, row_t in enumerate(tbl): row_t["Rang"] = ("🥇", "🥈", "🥉", "4e")[r_i]
-                    j["res"] = {"tbl": tbl, "det": det}
+                    res_obj = {"tbl": tbl, "det": det}
+                    j["res"] = res_obj
+                    meta_snap["_last_tournoi"] = res_obj
+                    requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_snap}, timeout=8)
             except Exception as ex: j["err"] = str(ex)
             finally: j.update(run=False, pct=100, msg="✅ Terminé !")
         threading.Thread(target=_t_work, daemon=True).start(); st.rerun()
 
     if isinstance(tj, dict) and tj.get("err"): st.error(f"⚠️ Erreur Tournoi : {tj['err']}")
-    tr = tj.get("res") if isinstance(tj, dict) else None
-    if isinstance(tr, dict):
+    tr = (tj.get("res") if isinstance(tj, dict) and tj.get("res") else (db.get("_v4_meta", {}).get("_last_tournoi") if isinstance(db, dict) else None))
+    if isinstance(tr, dict) and tr.get("tbl"):
         st.success(f"🏆 **Champion du Tournoi : {tr['tbl'][0]['IA']}** ({tr['tbl'][0]['Pts']} pts • {tr['tbl'][0]['Capital (€)']:.2f} €)")
         st.dataframe(pd.DataFrame(tr["tbl"])[["Rang", "IA", "Pts", "🏆", "Capital (€)", "ROI (%)"]], use_container_width=True, hide_index=True)
         with st.expander("📋 Détail des 8 journées (ligues)", expanded=False):
             st.dataframe(pd.DataFrame(tr["det"]), use_container_width=True, hide_index=True)
-                  
+    
