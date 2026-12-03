@@ -56,7 +56,7 @@ def render_panier(*args):
                 st.session_state["edit_draft"] = {"code": pb.get("Code", ""), "eq1": pts[0] if pts else "", "eq2": pts[1] if len(pts) > 1 else "", "c3": pb.get("Cotes3")}
                 st.session_state["active_tab"], st.query_params["tab"] = "⚽ Analyse", "analyse"; st.rerun()
             if has_val:
-                if bc2.button(f"▶️ Valider ({ms_b:.2f} €)", key=f"pn_go_{idx_b}", type="primary", use_container_width=True):
+                if bc2.button(f"▶️ {ms_b:.2f} €", key=f"pn_go_{idx_b}", type="primary", use_container_width=True):
                     paris[idx_b]["Statut"], u["paris"] = "⏳ En cours", paris
                     if uid: db[uid] = u; save_db(db)
                     st.session_state["flash_msg"] = f"▶️ Pari validé : {m_b} @ {c_cur:.2f}"; st.rerun()
@@ -84,4 +84,4 @@ def render_panier(*args):
                 u["paris"] = paris
                 if uid: db[uid] = u; save_db(db)
                 st.session_state["flash_msg"] = f"✅ Ticket Combiné validé ({len(sel_cb)} matchs • Cote {c_tot:.2f}) !"; st.rerun()
-                
+        
