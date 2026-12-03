@@ -28,21 +28,21 @@ def fetch_odds_df(codes):
     df, _ = fetch_matches(codes)
     return df.reset_index(drop=True)
 
-def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg):
+def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
     df_w = prepare_quant_df(df.tail(160).reset_index(drop=True))
     has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df_w.columns)
     mult = 1.0 + (marge_pct / 100.0)
     cmin, cmax = (1.90, 3.50) if dnb else (2.00, 5.00)
-    caps = {a: float(cap_init) for a in algos}
-    mises = {a: 0.0 for a in algos}
-    paris = {a: 0 for a in algos}
-    hists = {a: [] for a in algos}
+    caps, mises, paris, hists = {a: float(cap_init) for a in algos}, {a: 0.0 for a in algos}, {a: 0 for a in algos}, {a: [] for a in algos}
     need_v4 = any(a in algos for a in ("V4", "V8"))
     need_v5 = any(a in algos for a in ("V5", "V7", "V8"))
     need_v6 = any(a in algos for a in ("V6", "V7", "V8"))
     need_v7 = any(a in algos for a in ("V7", "V8"))
+    n_tot = max(1, len(df_w) - 60)
 
-    for i in range(60, len(df_w)):
+    for idx_m, i in enumerate(range(60, len(df_w))):
+        if on_step and (idx_m % 5 == 0 or idx_m == n_tot - 1):
+            on_step((idx_m + 1) / n_tot)
         row = df_w.iloc[i]
         h, aw, ftr = row["HomeTeam"], row["AwayTeam"], row["FTR"]
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
@@ -55,8 +55,7 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg):
         for a in algos:
             if a == "V8":
                 s4, s5 = max(1.0, sum(p4[:3])), max(1.0, sum(p5[:3]))
-                v4_t = (p4[0]/s4, p4[1]/s4, p4[2]/s4, float(p4[3]), float(p4[4]))
-                v5_t = (p5[0]/s5, p5[1]/s5, p5[2]/s5, float(p5[3]), float(p5[4]))
+                v4_t, v5_t = (p4[0]/s4, p4[1]/s4, p4[2]/s4, float(p4[3]), float(p4[4])), (p5[0]/s5, p5[1]/s5, p5[2]/s5, float(p5[3]), float(p5[4]))
                 v6_t = (q6["p1"], q6["pn"], q6["p2"], q6["lam_h"], q6["lam_a"]) if q6 else v5_t
                 v7_t = (ax7["p1"], ax7["pn"], ax7["p2"], ax7["lam_h"], ax7["lam_a"]) if ax7 else v5_t
                 oc = predict_v8_oracle(sub_s, h, aw, c1=c1_o, cn=cn_o, c2=c2_o, v4c=cfg, pre=(v4_t, v5_t, v6_t, v7_t))
@@ -90,4 +89,4 @@ def entrainer_csv(db, df, cap_init, marge_pct, dnb):
     or_cfg, _, _ = evolve_oracle(df, v4c=meta_t, seed_oracle=old_cfg.get("oracle_params"), n_iter=12)
     res = simuler_duel_rapide(df, cap_init, marge_pct, dnb, ("V4", "V5", "V6", "V7", "V8"), {**meta_t, "oracle_params": or_cfg})
     db["_v4_meta"]["CUSTOM_CSV"] = {**meta_t, "oracle_params": or_cfg, "trained": True, "roi_bt": res["V4"][1], "darwin_roi": res["V5"][1], "quant_roi": res["V6"][1], "apex_roi": res["V7"][1], "oracle_roi": res["V8"][1]}
-        
+    
