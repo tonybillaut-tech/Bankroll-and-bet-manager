@@ -93,15 +93,19 @@ def render_backtest():
         cibles = LIGUES_EU[:8] if is_all else [lig]
         cl_cap = cap_i / len(cibles)
         tot_c, tot_p, h_all = {code_a: 0.0, code_b: 0.0}, {code_a: 0, code_b: 0}, {code_a: [], code_b: []}
-        with st.spinner(f"Simulation express ({lbl_a} vs {lbl_b})..."):
-            for nl in cibles:
-                cl = None if is_c else CHAMPIONNATS.get(nl)
-                dfw = cdf.copy() if is_c else fetch_odds_df(cl)
-                cfg = get_v4_params(db, "CUSTOM_CSV" if is_c else cl)
-                if len(dfw) >= 65:
-                    out = simuler_duel_rapide(dfw, cl_cap, marge, dnb, (code_a, code_b), cfg)
-                    for k in (code_a, code_b):
-                        tot_c[k] += out[k][0]; tot_p[k] += out[k][2]; h_all[k].append(out[k][3])
+        bar = st.progress(5, text=f"⏳ Initialisation ({lbl_a} vs {lbl_b})...")
+        for idx_l, nl in enumerate(cibles):
+            cl = None if is_c else CHAMPIONNATS.get(nl)
+            dfw = cdf.copy() if is_c else fetch_odds_df(cl)
+            cfg = get_v4_params(db, "CUSTOM_CSV" if is_c else cl)
+            if len(dfw) >= 65:
+                def _upd(frac, i_base=idx_l, nom_l=nl):
+                    pct = min(99, max(5, int(((i_base + frac) / len(cibles)) * 95) + 5))
+                    bar.progress(pct, text=f"⚔️ {nom_l} • {pct}%")
+                out = simuler_duel_rapide(dfw, cl_cap, marge, dnb, (code_a, code_b), cfg, on_step=_upd)
+                for k in (code_a, code_b):
+                    tot_c[k] += out[k][0]; tot_p[k] += out[k][2]; h_all[k].append(out[k][3])
+        bar.progress(100, text="✅ Duel terminé !"); bar.empty()
         ml = min((len(x) for l in h_all.values() for x in l if len(x) > 0), default=0)
         st.session_state["last_duel"] = {
             "lig": lig, "la": lbl_a, "lb": lbl_b,
