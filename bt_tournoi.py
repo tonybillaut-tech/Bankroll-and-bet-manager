@@ -3,8 +3,9 @@ import streamlit as st
 from datetime import datetime
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
-from bt_core import sim_duel
+import bt_core
 
+_SIM_FN = next(v for k, v in vars(bt_core).items() if callable(v) and k.startswith("sim"))
 L_EU = ["🇫🇷 Ligue 1", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", "🇪🇸 La Liga", "🇮🇹 Serie A", "🇩🇪 Bundesliga", "🇵🇹 Primeira Liga", "🇳🇱 Eredivisie", "🇧🇪 Jupiler Pro League"]
 L_MONDE = ["🇧🇷 Brasileirão", "🇦🇷 Argentine Primera", "🇺🇸 MLS", "🇯🇵 Japon J1 League", "🇲🇽 Mexique Liga MX", "🇸🇪 Suède Allsvenskan", "🇳🇴 Norvège Eliteserien", "🇵🇱 Pologne Ekstraklasa"]
 MOTEURS_T = [("🦖 V5", "🦖 V5 Darwin"), ("⚛️ V6", "⚛️ V6 Quant"), ("👑 V7", "👑 V7 Apex"), ("🌌 V8", "🌌 V8 Oracle")]
@@ -52,7 +53,7 @@ def render_tournoi():
             v4c = get_v4_params(db, fd)
             res_j = []
             for k, nom in MOTEURS_T:
-                c_f, roi_f, nb_p, _ = sim_duel(dfw, nom, t_dnb, v4c)
+                c_f, roi_f, nb_p, _ = _SIM_FN(dfw, nom, t_dnb, v4c)
                 res_j.append((c_f, roi_f, nb_p, k))
             res_j.sort(key=lambda x: (x[0], x[1]), reverse=True)
             pts_bar = [3, 2, 1, 0]
