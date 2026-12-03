@@ -33,6 +33,16 @@ def render_analyse(*args):
     r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     dd_m, dd_s = _dd_factor(u)
 
+    draft = st.session_state.pop("edit_draft", None)
+    if isinstance(draft, dict):
+        code_to_lig = {next(iter(v)): k for k, v in CHAMPIONNATS.items()}
+        if draft.get("code") in code_to_lig: st.session_state["a_lig"] = code_to_lig[draft["code"]]
+        if draft.get("eq1"): st.session_state["a_eq1"] = draft["eq1"]
+        if draft.get("eq2"): st.session_state["a_eq2"] = draft["eq2"]
+        c3 = draft.get("c3") or [None, None, None]
+        st.session_state["a_c1"], st.session_state["a_cn"], st.session_state["a_c2"] = c3[0], c3[1], c3[2]
+        st.info(f"✏️ **Brouillon rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — ajuste les cotes puis relance l'analyse !")
+
     st.subheader("⚽ Analyse Prédictive & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
 
@@ -66,7 +76,9 @@ def render_analyse(*args):
     eq1, eq2 = pick_opt("🏠 Domicile", eqs, "a_eq1", 0), pick_opt("✈️ Extérieur", eqs, "a_eq2", 1)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
     k1, kn, k2 = st.columns(3)
-    c1_b, cn_b, c2_b = k1.number_input("Cote 1", 1.01, 50.0, value=None, placeholder="2.10", step=0.05), kn.number_input("Cote N", 1.01, 50.0, value=None, placeholder="3.30", step=0.05), k2.number_input("Cote 2", 1.01, 50.0, value=None, placeholder="3.40", step=0.05)
+    c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=None, placeholder="2.10", step=0.05, key="a_c1")
+    cn_b = kn.number_input("Cote N", 1.01, 50.0, value=None, placeholder="3.30", step=0.05, key="a_cn")
+    c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=None, placeholder="3.40", step=0.05, key="a_c2")
     dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
 
     if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
@@ -80,4 +92,4 @@ def render_analyse(*args):
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-    
+        
