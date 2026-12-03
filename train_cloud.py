@@ -89,6 +89,11 @@ def eval_darwin(df, genome, elo_dict):
                 break
     return paris, round(((cap - 100.0) / max(1.0, mise_tot)) * 100, 1)
 
+def _push_sb(meta_dict):
+    r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_dict}, timeout=35)
+    print(f"Supabase HTTP {r.status_code}", flush=True)
+    if r.status_code not in (200, 201, 204): raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
+
 if __name__ == "__main__":
     t0, db = time.time(), load_db()
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict): db["_v4_meta"] = {}
@@ -97,7 +102,7 @@ if __name__ == "__main__":
     v5_list, v6_list, v7_list, v8_list, details_ligues = [], [], [], [], []
     best_league_txt, best_league_roi = "—", -999.0
 
-    for fd, csv in LIGUES.items():
+    for idx_l, (fd, csv) in enumerate(LIGUES.items(), 1):
         df, real = fetch_data(fd, csv)
         if len(df) >= 65:
             ligues_ok += 1
@@ -140,7 +145,4 @@ if __name__ == "__main__":
 
                 v5_list.append(final_v5_roi); v6_list.append(final_q_roi); v7_list.append(final_ax_roi); v8_list.append(final_or_roi)
                 top_score, top_name = max([(final_v5_roi, "🦖 V5"), (final_q_roi, "⚛️ V6"), (final_ax_roi, "👑 V7"), (final_or_roi, "🌌 V8")])
-                if top_score > best_league_roi: best_league_roi, best_league_txt = top_score, f"{fd} ({top_name} {top_score:+.1f}%)"
-                if tag == "Nouveau record": details_ligues.append(f"{fd}: 🦖{final_v5_roi:+.1f}% / ⚛️{final_q_roi:+.1f}% / 👑{final_ax_roi:+.1f}% / 🌌{final_or_roi:+.1f}%")
-
-                       
+                             
