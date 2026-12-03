@@ -18,6 +18,38 @@ def _is_human(p: dict) -> bool:
     m = str(p.get("Moteur") or p.get("Algo") or "")
     return ("Humain" in m) or ("Manuel" in m)
 
+def _render_duel_10(paris_hu: list, paris_ia: list):
+    done_h = [p for p in paris_hu if any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu"))][-10:]
+    done_ia = [p for p in paris_ia if any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu"))][-10:]
+    with st.container(border=True):
+        st.markdown("### 🥊 Défi 10 Derniers Matchs : Homme vs Machine")
+        st.caption("Comparaison automatique sur les **10 derniers paris terminés** de chaque camp (1 pt par victoire, départage au ROI).")
+        if not done_h and not done_ia:
+            st.info("Valide quelques paris **`👤 Humain`** et **`🤖 IA`** pour lancer le duel automatique sur 10 matchs !")
+            return
+
+        def _calc_10(lst):
+            pts = sum(1 for p in lst if "✅" in str(p.get("Statut", "")) or "Gagné" in str(p.get("Statut", "")))
+            mis = sum(float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0) for p in lst)
+            prof = sum((float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0) * (float(p.get("Cote", 1.0) or 1.0) - 1.0)) if ("✅" in str(p.get("Statut", "")) or "Gagné" in str(p.get("Statut", ""))) else -float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0) for p in lst)
+            roi = (prof / mis * 100.0) if mis > 0 else 0.0
+            return pts, round(prof, 2), round(roi, 1), len(lst)
+
+        ph, prh, roih, nh = _calc_10(done_h)
+        pia, pria, roiia, nia = _calc_10(done_ia)
+        d1, d2 = st.columns(2)
+        d1.metric(f"👤 Toi ({nh}/10)", f"{ph} pt(s)", f"{roih:+.1f}% ({prh:+.2f} €)")
+        d2.metric(f"🤖 Machine ({nia}/10)", f"{pia} pt(s)", f"{roiia:+.1f}% ({pria:+.2f} €)")
+
+        if nh == 0 or nia == 0:
+            st.caption(f"⏳ En attente de paris terminés des deux côtés pour proclamer le vainqueur *(Toi : {nh}/10 • IA : {nia}/10)*.")
+        elif (ph, roih) > (pia, roiia):
+            st.success(f"🏆 **L'Homme mène ({ph} - {pia})** • ROI **{roih:+.1f}%** vs **{roiia:+.1f}%** !")
+        elif (pia, roiia) > (ph, roih):
+            st.warning(f"🤖 **La Machine mène ({pia} - {ph})** • ROI **{roiia:+.1f}%** vs **{roih:+.1f}%** !")
+        else:
+            st.info(f"🤝 **Égalité parfaite ({ph} - {pia})** !")
+
 def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool):
     st.markdown(f"### {title}")
     if not plist:
@@ -100,7 +132,9 @@ def render_stats(user_data, db, capital_actuel):
     paris_ia = [p for p in paris if isinstance(p, dict) and not _is_human(p)]
     paris_hu = [p for p in paris if isinstance(p, dict) and _is_human(p)]
 
+    _render_duel_10(paris_hu, paris_ia)
+    st.divider()
     _render_block("🤖 Performance des Algorithmes IA", paris_ia, cap_dep, show_motors=True)
     st.divider()
     _render_block("👤 Performance des Paris Humains", paris_hu, cap_dep, show_motors=False)
-    
+            
