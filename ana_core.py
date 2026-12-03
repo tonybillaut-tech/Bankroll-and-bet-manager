@@ -33,7 +33,7 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
         qr = predict_v6_quant(df, eq1, eq2, c1=c1, cn=cn, c2=c2, cloud_params=qc)
         if qr:
             rd = qr.get("rest_days")
-            inf = f"⚛️ Quant • Repos : {eq1} ({rd}j) vs {eq2} ({rd}j)" if rd and all(rd) else ""
+            inf = f"⚛️ Quant • Repos : {eq1} ({rd[0]}j) vs {eq2} ({rd[1]}j)" if isinstance(rd, (tuple, list)) and len(rd) >= 2 and all(rd) else ""
             return qr["p1"]*100.0, qr["pn"]*100.0, qr["p2"]*100.0, qr["lam_h"], qr["lam_a"], inf
     if "V4" in algo: return (*calc_v4_meta(df, eq1, eq2, C_val=v4c.get("C", 0.5), alpha=v4c.get("alpha", 0.8)), "")
     if "V3" in algo: return (*calc_v3_dixon_coles(df, eq1, eq2), "")
@@ -94,4 +94,4 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
         vbs = [(round(((cr / ct) - 1.0) * 100.0, 1), lbl, round(ct, 2), cr) for lbl, ct, cr in cands if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50]
         out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": max(vbs, default=None)})
     return out
-                        
+                     
