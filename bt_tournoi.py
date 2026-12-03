@@ -1,69 +1,83 @@
-import threading, time, requests
+import random
 import streamlit as st
-import pandas as pd
-from database import SUPABASE_URL, _sb_headers
-from moteur import CHAMPIONNATS, get_v4_params
-try:
-    from onglets.bt_core import LIGUES_EU, fetch_odds_df, simuler_duel_rapide
-except ImportError:
-    from bt_core import LIGUES_EU, fetch_odds_df, simuler_duel_rapide
+from datetime import datetime
+from database import load_db, save_db
+from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
+from bt_core import sim_duel
 
-_TOUR_IA = (("🌌 V8 Oracle", "V8"), ("👑 V7 Apex", "V7"), ("⚛️ V6 Quant", "V6"), ("🦖 V5 Darwin", "V5"))
+L_EU = ["🇫🇷 Ligue 1", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", "🇪🇸 La Liga", "🇮🇹 Serie A", "🇩🇪 Bundesliga", "🇵🇹 Primeira Liga", "🇳🇱 Eredivisie", "🇧🇪 Jupiler Pro League"]
+L_MONDE = ["🇧🇷 Brasileirão", "🇦🇷 Argentine Primera", "🇺🇸 MLS", "🇯🇵 Japon J1 League", "🇲🇽 Mexique Liga MX", "🇸🇪 Suède Allsvenskan", "🇳🇴 Norvège Eliteserien", "🇵🇱 Pologne Ekstraklasa"]
+MOTEURS_T = [("🦖 V5", "🦖 V5 Darwin"), ("⚛️ V6", "⚛️ V6 Quant"), ("👑 V7", "👑 V7 Apex"), ("🌌 V8", "🌌 V8 Oracle")]
 
-def render_tournoi(db, jobs):
-    st.caption("🏆 **8 ligues EU** (base **100 €/ligue**) : **3 pts** 1er, **2 pts** 2e, **1 pt** 3e *(si bénéfice > 0 €)*.")
-    tj = jobs.get("tournoi_ia")
-    if isinstance(tj, dict) and tj.get("run"):
-        pct = max(5, int(tj.get("pct", 5)))
-        st.progress(pct, text=f"🏟️ Tournoi en cours • {pct}% • {tj.get('msg', '')}")
-        if st.button("⏹️ Arrêter le Tournoi", use_container_width=True): tj["stop"] = True; tj["run"] = False; st.rerun()
-        time.sleep(1.2); st.rerun()
+def _show_tournoi_res(tr):
+    nb_j = len(tr.get("journees", [])) or 8
+    st.caption(f"💾 Dernier tournoi enregistré : **{tr.get('zone', '🇪🇺 Europe')}** le **{tr.get('date', '—')}** *(DNB : {'Oui' if tr.get('dnb') else 'Non'})*")
+    st.markdown(f"### 🏆 Classement Final ({nb_j} Journées)")
+    for rk, r in enumerate(tr.get("classement", []), 1):
+        med = "🥇" if rk == 1 else ("🥈" if rk == 2 else ("🥉" if rk == 3 else "4️⃣"))
+        st.markdown(f"{med} **{r['nom']}** — **{r['pts']} pts** *(Capital cumulé : **{r['cap']} €** • ROI moy : **{r['roi']:+.1f}%** • {r['paris']} paris)*")
+    with st.expander(f"📋 Détail des {nb_j} journées", expanded=False):
+        for j_txt in tr.get("journees", []): st.write(j_txt)
 
-    if st.button("🚀 Lancer le Grand Tournoi des 4 Champions", type="primary", use_container_width=True):
-        with st.spinner("Chargement des 8 championnats..."):
-            pack = [(nl, fetch_odds_df(CHAMPIONNATS.get(nl)).tail(115).reset_index(drop=True), get_v4_params(db, CHAMPIONNATS.get(nl))) for nl in LIGUES_EU[:8]]
-        j = {"run": True, "stop": False, "pct": 5, "msg": "Démarrage...", "res": None, "err": None}
-        jobs["tournoi_ia"] = j
-        meta_snap = dict(db.get("_v4_meta", {})) if isinstance(db, dict) else {}
-        def _t_work():
-            try:
-                pts, wins, cap_t, det = {c: 0 for _, c in _TOUR_IA}, {c: 0 for _, c in _TOUR_IA}, {c: 0.0 for _, c in _TOUR_IA}, []
-                for idx_l, (nl, dfw, cfg) in enumerate(pack):
-                    if j.get("stop"): return
-                    if len(dfw) >= 65:
-                        def _upd(frac, ib=idx_l, nom_l=nl):
-                            if not j.get("stop"): j.update(pct=min(99, max(5, int(((ib + frac) / len(pack)) * 95) + 5)), msg=f"J{ib+1}/8 • {nom_l}")
-                        out = simuler_duel_rapide(dfw, 100.0, 10, False, tuple(c for _, c in _TOUR_IA), cfg, on_step=_upd)
-                        rk = sorted([(out[c][0], c) for _, c in _TOUR_IA], reverse=True)
-                        for pos, (cf_v, cd) in enumerate(rk):
-                            cap_t[cd] += cf_v
-                            if cf_v > 100.0 and pos < 3:
-                                pts[cd] += (3 - pos)
-                                if pos == 0: wins[cd] += 1
-                        top_lbl = next(lb for lb, cd in _TOUR_IA if cd == rk[0][1])
-                        det.append({"Journée": nl, "Vainqueur": f"{top_lbl} ({round(rk[0][0] - 100.0, 1):+.1f} €)"})
-                if not j.get("stop"):
-                    tbl = sorted([{"IA": lb, "Pts": pts[cd], "🏆": wins[cd], "Bilan (€)": round(cap_t[cd] - 800.0, 2), "ROI (%)": round(((cap_t[cd] - 800.0) / 800.0) * 100, 1)} for lb, cd in _TOUR_IA], key=lambda x: (x["Pts"], x["Bilan (€)"]), reverse=True)
-                    for r_i, row_t in enumerate(tbl): row_t["Rang"] = ("🥇", "🥈", "🥉", "4e")[r_i]
-                    res_obj = {"tbl": tbl, "det": det}
-                    j["res"] = res_obj
-                    meta_snap["_last_tournoi"] = res_obj
-                    requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_snap}, timeout=8)
-            except Exception as ex: j["err"] = str(ex)
-            finally: j.update(run=False, pct=100, msg="✅ Terminé !")
-        threading.Thread(target=_t_work, daemon=True).start(); st.rerun()
+def render_tournoi():
+    st.subheader("🏟️ Tournoi des Champions")
+    st.caption("Les 4 moteurs évolutifs s'affrontent aux points : **1er = 3 pts**, **2e = 2 pts**, **3e = 1 pt**, **4e = 0 pt**.")
+    zone = st.radio("Format du Tournoi", ["🇪🇺 Europe (8)", "🌎 Monde (8)", "🎲 Aléatoire (5)"], horizontal=True, key="tr_zone")
+    t_dnb = st.toggle("🔄 Remboursé si Nul (DNB) sur le tournoi", True, key="tr_dnb")
 
-    if isinstance(tj, dict) and tj.get("err"): st.error(f"⚠️ Erreur Tournoi : {tj['err']}")
-    tr = (tj.get("res") if isinstance(tj, dict) and tj.get("res") else (db.get("_v4_meta", {}).get("_last_tournoi") if isinstance(db, dict) else None))
-    if isinstance(tr, dict) and tr.get("tbl"):
-        top_r = tr["tbl"][0]
-        g_val = float(top_r.get("Bilan (€)", top_r.get("Gain Net (€)", round(float(top_r.get("Capital (€)", 800.0)) - 800.0, 2))))
-        st.success(f"🏆 **Champion : {top_r['IA']}** • **{top_r['Pts']} pts** • Bilan : **{g_val:+.2f} €**")
-        df_s = pd.DataFrame(tr["tbl"])
-        if "Bilan (€)" not in df_s.columns:
-            src_c = "Gain Net (€)" if "Gain Net (€)" in df_s.columns else "Capital (€)"
-            df_s["Bilan (€)"] = df_s[src_c] if src_c == "Gain Net (€)" else (df_s[src_c] - 800.0).round(2)
-        st.dataframe(df_s[["Rang", "IA", "Pts", "🏆", "Bilan (€)", "ROI (%)"]], use_container_width=True, hide_index=True)
-        with st.expander("📋 Détail des 8 journées", expanded=False):
-            st.dataframe(pd.DataFrame(tr["det"]), use_container_width=True, hide_index=True)
-            
+    db = load_db() or {}
+    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
+    last_tr = meta.get("_last_tournoi") if isinstance(meta, dict) else None
+
+    if st.button(f"🚀 Lancer le Tournoi {zone}", type="primary", use_container_width=True):
+        if "Aléatoire" in zone:
+            pool = [k for k, v in CHAMPIONNATS.items() if next(iter(v)) not in ("CL", "WC")]
+            ligs = random.sample(pool, min(5, len(pool)))
+        elif "Monde" in zone:
+            ligs = L_MONDE
+        else:
+            ligs = L_EU
+
+        scores = {k: {"nom": n, "pts": 0, "cap": 0.0, "rois": [], "paris": 0} for k, n in MOTEURS_T}
+        journees_txt = []
+        tot_j = len(ligs)
+        prog = st.progress(0.0, text="Initialisation du tournoi...")
+
+        for idx, lg in enumerate(ligs):
+            prog.progress((idx + 0.5) / tot_j, text=f"Journée {idx+1}/{tot_j} : {lg}...")
+            fd = CHAMPIONNATS.get(lg)
+            if not fd: continue
+            dfw, _ = fetch_matches(fd)
+            if len(dfw) < 65: continue
+            v4c = get_v4_params(db, fd)
+            res_j = []
+            for k, nom in MOTEURS_T:
+                c_f, roi_f, nb_p, _ = sim_duel(dfw, nom, t_dnb, v4c)
+                res_j.append((c_f, roi_f, nb_p, k))
+            res_j.sort(key=lambda x: (x[0], x[1]), reverse=True)
+            pts_bar = [3, 2, 1, 0]
+            ligne_j = []
+            for pos, (c_f, roi_f, nb_p, k) in enumerate(res_j):
+                scores[k]["pts"] += pts_bar[pos]
+                scores[k]["cap"] = round(scores[k]["cap"] + c_f, 2)
+                scores[k]["rois"].append(roi_f)
+                scores[k]["paris"] += nb_p
+                ligne_j.append(f"{k} **{c_f:.1f}€** (+{pts_bar[pos]}pt)")
+            journees_txt.append(f"**J{idx+1} • {lg}** : " + " | ".join(ligne_j))
+
+        prog.empty()
+        cl = []
+        for k, d in scores.items():
+            rm = round(sum(d["rois"]) / max(1, len(d["rois"])), 1)
+            cl.append({"nom": d["nom"], "pts": d["pts"], "cap": round(d["cap"], 2), "roi": rm, "paris": d["paris"]})
+        cl.sort(key=lambda x: (x["pts"], x["cap"]), reverse=True)
+        tr_snap = {"zone": zone, "date": datetime.now().strftime("%d/%m/%Y à %H:%M"), "dnb": t_dnb, "classement": cl, "journees": journees_txt}
+        if isinstance(db, dict):
+            if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict): db["_v4_meta"] = {}
+            db["_v4_meta"]["_last_tournoi"] = tr_snap
+            save_db(db)
+        st.balloons()
+        _show_tournoi_res(tr_snap)
+    elif isinstance(last_tr, dict) and last_tr.get("classement"):
+        _show_tournoi_res(last_tr)
+        
