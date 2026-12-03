@@ -79,7 +79,7 @@ def render_bankroll(user_data, db, capital_actuel):
                 if bc1.button("✏️ Rouvrir", key=f"br_ed_{idx_b}", use_container_width=True):
                     pts = m_b.split(" vs ", 1)
                     st.session_state["edit_draft"] = {"code": pb.get("Code", ""), "eq1": pts[0] if pts else "", "eq2": pts[1] if len(pts) > 1 else "", "c3": pb.get("Cotes3")}
-                    st.session_state["nav"] = "⚽ Analyse"; st.session_state["menu"] = "⚽ Analyse"; st.session_state["onglet"] = "⚽ Analyse"; st.rerun()
+                    st.session_state["active_tab"], st.query_params["tab"] = "⚽ Analyse", "analyse"; st.rerun()
                 if bc2.button("▶️ Valider", key=f"br_go_{idx_b}", type="primary", use_container_width=True):
                     paris[idx_b]["Statut"], u_fresh["paris"] = "⏳ En cours", paris
                     if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
