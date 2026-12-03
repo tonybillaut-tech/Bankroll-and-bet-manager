@@ -2,10 +2,8 @@ import streamlit as st
 import pandas as pd
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
-from ana_core import pick_opt, eval_match, render_combo_box
+from ana_core import pick_opt, eval_match
 from ana_cup import render_cup
-from ana_combo_man import render_combo_manual
-from ana_combo_ia import render_combo_ia
 from ana_view import render_ana_result
 
 def _dd_factor(u):
@@ -41,16 +39,10 @@ def render_analyse(*args):
         if draft.get("eq2"): st.session_state["a_eq2"] = draft["eq2"]
         c3 = draft.get("c3") or [None, None, None]
         st.session_state["a_c1"], st.session_state["a_cn"], st.session_state["a_c2"] = c3[0], c3[1], c3[2]
-        st.info(f"✏️ **Brouillon rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — ajuste les cotes puis relance l'analyse !")
+        st.info(f"✏️ **Match rouvert depuis le panier : {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — ajuste les cotes puis relance l'analyse !")
 
     st.subheader("⚽ Analyse Prédictive & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
-
-    t_ia, t_man = st.columns(2)
-    if t_ia.toggle("🤖 Combiné IA", False, key="tgl_iacombo"): render_combo_ia(db, user, u, cap, dd_m); return
-    if t_man.toggle("👤 Combiné Manuel", False, key="tgl_mcombo"): render_combo_manual(db, user, u, cap); return
-
-    render_combo_box(db, user, u, cap, dd_m)
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)", False, key="tgl_cup"): render_cup(db, user, u, cap, is_pro, essai, dd_m); return
 
     cdf = st.session_state.get("custom_df")
