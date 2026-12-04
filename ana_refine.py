@@ -43,7 +43,7 @@ def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
         n_m = res["ref"][0].get("n", 0)
         tot_b = max(1.0, res["t1"] + res["tn"] + res["t2"])
         base_c = [(f"1 DNB ({eq1})", 1.0 + res["t2"]/max(1.0, res["t1"]), c1*(cn-1)/cn), (f"2 DNB ({eq2})", 1.0 + res["t1"]/max(1.0, res["t2"]), c2*(cn-1)/cn)] if dnb else [(f"Victoire {eq1} (1)", tot_b/max(1.0, res["t1"]), c1), ("Match Nul (N)", tot_b/max(1.0, res["tn"]), cn), (f"Victoire {eq2} (2)", tot_b/max(1.0, res["t2"]), c2)]
-        base_vb = max(((round(((cr / ct) - 1.0) * 100.0, 1), lbl) for lbl, ct, cr in base_c if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50), default=None)
+        base_vbs = [lbl for lbl, ct, cr in base_c if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50]
         inv_s = (1.0 / c1) + (1.0 / cn) + (1.0 / c2)
         mkt = {"1": round((1.0 / c1) * 100 / inv_s, 1), "N": round((1.0 / cn) * 100 / inv_s, 1), "2": round((1.0 / c2) * 100 / inv_s, 1)}
 
@@ -56,11 +56,11 @@ def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
             if not votes:
                 st.warning("🛡️ **Les 3 meilleures IA s'abstiennent après spécialisation → Abstention conseillée.**")
             else:
-                top_lbl, nb_v = max(votes.items(), key=lambda x: x)
+                top_lbl, nb_v = max(votes.items(), key=lambda x: x[1])
                 side_k = "1" if "(1)" in top_lbl or "1 DNB" in top_lbl else ("2" if "(2)" in top_lbl or "2 DNB" in top_lbl else "N")
                 avg_p = sum(it[f"p{side_k.lower()}"] for it in res["ref"]) / len(res["ref"])
-                if base_vb and base_vb[1] != top_lbl:
-                    st.error(f"🛑 **Contradiction frontale** : l'analyse classique voit **{base_vb[1]}** mais la spécialisation vote **{top_lbl}** → **Abstention conseillée (0 €)**.")
+                if base_vbs and top_lbl not in base_vbs:
+                    st.error(f"🛑 **Contradiction frontale** : l'analyse classique voit **{base_vbs[0]}** mais la spécialisation vote **{top_lbl}** → **Abstention conseillée (0 €)**.")
                 elif mkt[side_k] < avg_p * 0.62:
                     st.warning(f"⚡ **Alerte Cote Fraîche ({mkt[side_k]}% marché vs {avg_p:.1f}% IA)** : forte méfiance des bookmakers (info compo/blessé probable) → réduire la mise Kelly à **50%**.")
                 elif nb_v >= 2:
