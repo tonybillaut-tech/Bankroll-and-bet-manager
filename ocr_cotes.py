@@ -1,4 +1,5 @@
-import base64, json, re, difflib, requests
+import base64, io, json, re, difflib, requests
+from PIL import Image
 import streamlit as st
 from moteur import CHAMPIONNATS
 
@@ -12,12 +13,24 @@ def _best_match(name: str, choices: list, cutoff: float = 0.45):
     m = difflib.get_close_matches(name.strip(), choices, n=1, cutoff=cutoff)
     return m[0] if m else None
 
+def _shrink_image(img_bytes: bytes):
+    try:
+        im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+        if max(im.size) > 960:
+            im.thumbnail((960, 960))
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=75, optimize=True)
+        return buf.getvalue(), "image/jpeg"
+    except Exception:
+        return img_bytes, "image/png"
+
 def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict:
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
     if not api_key:
         return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
 
-    b64 = base64.b64encode(img_bytes).decode("utf-8")
+    small_bytes, clean_mime = _shrink_image(img_bytes)
+    b64 = base64.b64encode(small_bytes).decode("utf-8")
     ligs_txt = ", ".join(CHAMPIONNATS.keys())
     prompt = (
         "Analyse cette capture d'écran de pari sportif (bookmaker). "
@@ -26,7 +39,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         "Ne force pas une ligue si c est une coupe ou un championnat absent de la liste : mets null dans ligue. Remplace les virgules décimales par des points."
     )
     payload = {
-        "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime_type or "image/png", "data": b64}}]}],
+        "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": clean_mime, "data": b64}}]}],
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"}
     }
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
@@ -35,7 +48,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
     for model in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview"):
         url = "/".join(["https:/", host, "v1beta", "models", f"{model}:generateContent"])
         try:
-            r = requests.post(url, headers=headers, json=payload, timeout=18)
+            r = requests.post(url, headers=headers, json=payload, timeout=35)
             if r.status_code == 200:
                 txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
                 m_json = re.search(r"\{.*\}", txt, re.S)
@@ -61,4 +74,4 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
 
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
     return _best_match(home_raw, eqs, 0.40), _best_match(away_raw, eqs, 0.40)
-        
+    
