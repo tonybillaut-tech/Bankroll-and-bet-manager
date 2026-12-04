@@ -20,8 +20,11 @@ def play_confirm_sound(kind="ok"):
     pass
 
 def apply_theme(mk: str):
+    if "sound_on" not in st.session_state:
+        st.session_state["sound_on"] = True
     k = "panier" if "panier" in mk else ("bankroll" if ("bank" in mk or "hist" in mk) else ("stats" if "stat" in mk else ("vip" if ("vip" in mk or "abo" in mk) else ("guide" if ("info" in mk or "guide" in mk) else mk))))
     bg, acc, brd = _TH.get(k, _TH["analyse"])
+    muted_js = "false" if st.session_state["sound_on"] else "true"
     st.markdown(f"""<style>
     .stApp {{ background:{bg}!important; background-attachment:fixed!important; color:#f1f5f9!important; }}
     .stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp p,.stApp label,.stApp li,.stApp span,.stApp strong {{ color:#f1f5f9!important; }}
@@ -41,13 +44,15 @@ def apply_theme(mk: str):
     div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width:0!important; flex:1 1 0!important; }}
     div[data-testid="stHorizontalBlock"] button {{ padding:0.45rem 0.25rem!important; font-size:0.84rem!important; border-radius:10px!important; }}
     </style>""", unsafe_allow_html=True)
-    st.components.v1.html("""<script>
-    try {
+    st.components.v1.html(f"""<script>
+    try {{
       const win = window.parent, doc = win.document;
-      if (!doc._ssSoundV3) {
+      win._ssMuted = {muted_js};
+      if (!doc._ssSoundV3) {{
         doc._ssSoundV3 = true;
         win._ssLastBeep = 0;
-        const beep = (notes) => {
+        const beep = (notes) => {{
+          if (win._ssMuted) return;
           const nowMs = Date.now();
           if (nowMs - win._ssLastBeep < 260) return;
           win._ssLastBeep = nowMs;
@@ -56,7 +61,7 @@ def apply_theme(mk: str):
           if (!win._ssCtx) win._ssCtx = new C();
           if (win._ssCtx.state === 'suspended') win._ssCtx.resume();
           const c = win._ssCtx, n = c.currentTime;
-          notes.forEach(([f, d, u]) => {
+          notes.forEach(([f, d, u]) => {{
             const o = c.createOscillator(), g = c.createGain();
             o.type = 'triangle'; o.frequency.setValueAtTime(f, n + d);
             g.gain.setValueAtTime(0.001, n + d);
@@ -64,25 +69,29 @@ def apply_theme(mk: str):
             g.gain.exponentialRampToValueAtTime(0.001, n + d + u);
             o.connect(g); g.connect(c.destination);
             o.start(n + d); o.stop(n + d + u + 0.02);
-          });
-        };
-        const handler = (e) => {
+          }});
+        }};
+        const handler = (e) => {{
           const el = e.target && e.target.closest ? e.target.closest('button, [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"], [data-testid="stFormSubmitButton"] button') : null;
           if (!el) return;
           const t = (el.innerText || el.textContent || '').replace(/\\uFE0F/g, '').trim();
-          if (t.includes('\\u{1F5D1}') || /suppr|retirer|effacer/i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
+          if (t.includes('\\u{{1F5D1}}') || /suppr|retirer|effacer/i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
           else if (/lancer|analyse|duel|tournoi|affiner/i.test(t) && !t.startsWith('\\u26BD')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
-          else if (/valider|\\u25B6|\\u{1F4E5}|\\u2705|\\u274C/u.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
+          else if (/valider|\\u25B6|\\u{{1F4E5}}|\\u2705|\\u274C/u.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
           else if (/ajouter/i.test(t)) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
-        };
+        }};
         doc.addEventListener('pointerdown', handler, true);
         doc.addEventListener('click', handler, true);
-      }
-    } catch(e) {}
+      }}
+    }} catch(e) {{}}
     </script>""", height=0)
 
 def render_footer():
     st.divider()
+    s_on = st.session_state.get("sound_on", True)
+    if st.button("🔊 Effets sonores : Activés (couper)" if s_on else "🔇 Effets sonores : Coupés (activer)", key="btn_mute_ss", use_container_width=True):
+        st.session_state["sound_on"] = not s_on
+        st.rerun()
     st.caption("🔞 **Réservé aux +18 ans.** SmartStake est un outil statistique d'aide à la décision : aucune prise de pari n'est effectuée et aucun gain n'est garanti. Jouer comporte des risques : endettement, isolement, dépendance. Aide : **09 74 75 13 13** (appel non surtaxé) ou [joueurs-info-service.fr](https://joueurs-info-service.fr)")
     with st.expander("⚖️ Mentions légales, CGU & Confidentialité (RGPD)", expanded=False):
         st.markdown("""
@@ -91,4 +100,3 @@ def render_footer():
 * **Données personnelles (RGPD) :** Seuls votre identifiant, votre code PIN chiffré (SHA-256) et votre historique de simulation sont conservés. Suppression intégrale sur simple demande par e-mail.
 * **Propriété intellectuelle :** Algorithmes, architecture et interface protégés © 2026 SmartStake.
         """)
-        
