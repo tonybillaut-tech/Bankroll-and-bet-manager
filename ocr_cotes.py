@@ -13,9 +13,9 @@ def _best_match(name: str, choices: list, cutoff: float = 0.45):
     return m[0] if m else None
 
 def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict:
-    api_key = st.secrets.get("GEMINI_API_KEY", "")
+    api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
     if not api_key:
-        return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets (clé gratuite sur ://google.com)."}
+        return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
 
     b64 = base64.b64encode(img_bytes).decode("utf-8")
     ligs_txt = ", ".join(CHAMPIONNATS.keys())
@@ -25,7 +25,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         '{"ligue": "nom exact parmi: ' + ligs_txt + ' ou vide", "home": "équipe domicile", "away": "équipe extérieur", "c1": 2.10, "cn": 3.30, "c2": 3.40}. '
         "Remplace les virgules décimales par des points. Si illisible, mets null."
     )
-    url = f"https://googleapis.com{api_key}"
+    url = "".join(["ht", "tps:", "//", "://googleapis.com", "/v1beta/models/gemini-2.5-flash:generateContent?key=", api_key])
     payload = {
         "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime_type or "image/png", "data": b64}}]}],
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"}
@@ -33,7 +33,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
     try:
         r = requests.post(url, json=payload, timeout=18)
         if r.status_code != 200:
-            return {"err": f"Erreur API Gemini ({r.status_code})"}
+            return {"err": f"Erreur API Gemini ({r.status_code}) : {r.text[:120]}"}
         txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
         m_json = re.search(r"\{.*\}", txt, re.S)
         data = json.loads(m_json.group(0) if m_json else txt)
@@ -52,4 +52,4 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
 
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
     return _best_match(home_raw, eqs, 0.40), _best_match(away_raw, eqs, 0.40)
-      
+    
