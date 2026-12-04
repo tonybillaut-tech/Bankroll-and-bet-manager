@@ -1,5 +1,4 @@
 import streamlit as st
-import streamlit.components.v1 as components
 import importlib, pkgutil, inspect, hashlib, hmac
 from database import load_db, save_db, hash_pin
 from moteur import get_cap
@@ -15,22 +14,25 @@ def make_token(u: str, ph: str) -> str:
     return hmac.new(sec, f"{u.lower()}:{ph}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 def play_confirm_sound():
-    components.html("""<script>
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new Ctx();
-      const now = ctx.currentTime;
-      [[587.33, 0, 0.14], [880.00, 0.11, 0.28]].forEach(([f, d, dur]) => {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = 'sine'; o.frequency.setValueAtTime(f, now + d);
-        g.gain.setValueAtTime(0.001, now + d);
-        g.gain.exponentialRampToValueAtTime(0.18, now + d + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.001, now + d + dur);
-        o.connect(g); g.connect(ctx.destination);
-        o.start(now + d); o.stop(now + d + dur + 0.02);
-      });
-    } catch(e) {}
-    </script>""", height=0, width=0)
+    try:
+        st.components.v1.html("""<script>
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new Ctx();
+          const now = ctx.currentTime;
+          [[587.33, 0, 0.14], [880.00, 0.11, 0.28]].forEach(([f, d, dur]) => {
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'sine'; o.frequency.setValueAtTime(f, now + d);
+            g.gain.setValueAtTime(0.001, now + d);
+            g.gain.exponentialRampToValueAtTime(0.18, now + d + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, now + d + dur);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now + d); o.stop(now + d + dur + 0.02);
+          });
+        } catch(e) {}
+        </script>""", height=0)
+    except Exception:
+        pass
 
 def render_footer():
     st.divider()
@@ -143,5 +145,4 @@ if st.session_state.get("flash_msg"):
     fmsg = st.session_state.pop("flash_msg")
     st.success(fmsg)
     if str(fmsg).startswith(("✅", "▶️")):
-        play_confirm_sound()
-
+        
