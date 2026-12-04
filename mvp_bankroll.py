@@ -21,7 +21,14 @@ def play_confirm_sound():
 
 def render_footer():
     st.divider()
-    st.caption("🔞 **Réservé aux +18 ans.** Outil d'aide à la décision mathématique : aucun gain garanti. Aide : **09 74 75 13 13** ou [joueurs-info-service.fr](https://joueurs-info-service.fr)")
+    st.caption("🔞 **Réservé aux +18 ans.** SmartStake est un outil statistique d'aide à la décision : aucune prise de pari n'est effectuée et aucun gain n'est garanti. Jouer comporte des risques : endettement, isolement, dépendance. Aide : **09 74 75 13 13** (appel non surtaxé) ou [joueurs-info-service.fr](https://joueurs-info-service.fr)")
+    with st.expander("⚖️ Mentions légales, CGU & Confidentialité (RGPD)", expanded=False):
+        st.markdown("""
+* **Éditeur :** SmartStake • Contact : `tonybillaut.tech@gmail.com` • Hébergement sécurisé (Streamlit Cloud & Supabase EU).
+* **Nature du service :** Logiciel d'analyse mathématique et de simulation de gestion de bankroll. SmartStake n'est pas un opérateur de jeux d'argent (ANJ) et n'encaisse aucune mise.
+* **Données personnelles (RGPD) :** Seuls votre identifiant, votre code PIN chiffré (SHA-256) et votre historique de simulation sont conservés. Suppression intégrale sur simple demande par e-mail.
+* **Propriété intellectuelle :** Algorithmes, architecture et interface protégés © 2026 SmartStake.
+        """)
 
 _TH = {
     "analyse": ("radial-gradient(circle at 50% 0%,#0d3b29 0%,#091c16 42%,#0b0f14 100%)", "#10b981", "rgba(16,185,129,0.28)"),
@@ -116,28 +123,3 @@ nav = [("⚽ Analyse", "analyse", None)] + pan_nav + [("📊 Backtest", "backtes
 labels, mods = [item[0] for item in nav], [item[1] for item in nav]
 st_tab = st.query_params.get("tab", "")
 if st.session_state.get("active_tab") not in labels: st.session_state["active_tab"] = labels[mods.index(st_tab)] if st_tab in mods else next(iter(labels))
-ci = labels.index(st.session_state["active_tab"]); _, cm, cfn = nav[ci]; _apply_theme(cm)
-
-for rs in range(0, len(labels), 3):
-    cols = st.columns(3)
-    for ic in range(min(3, len(labels) - rs)):
-        lb = labels[rs + ic]
-        if cols[ic].button(lb, key=f"nav_{rs+ic}", type="primary" if st.session_state["active_tab"] == lb else "secondary", use_container_width=True):
-            st.session_state["active_tab"], st.query_params["tab"] = lb, mods[rs + ic]; st.rerun()
-
-st.divider()
-if st.session_state.get("flash_msg"):
-    fmsg = st.session_state.pop("flash_msg")
-    st.success(fmsg)
-    if str(fmsg).startswith(("✅", "▶️")):
-        play_confirm_sound()
-
-if cm == "analyse":
-    render_analyse(user, db, cap, is_pro)
-elif cm == "backtest":
-    render_backtest()
-elif cm == "donnees":
-    render_donnees()
-elif cfn:
-    np_ = len(inspect.signature(cfn).parameters)
-    if np_ == 0: cfn()
