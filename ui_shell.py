@@ -44,9 +44,13 @@ def apply_theme(mk: str):
     st.components.v1.html("""<script>
     try {
       const win = window.parent, doc = win.document;
-      if (!doc._ssSoundV2) {
-        doc._ssSoundV2 = true;
+      if (!doc._ssSoundV3) {
+        doc._ssSoundV3 = true;
+        win._ssLastBeep = 0;
         const beep = (notes) => {
+          const nowMs = Date.now();
+          if (nowMs - win._ssLastBeep < 260) return;
+          win._ssLastBeep = nowMs;
           const C = win.AudioContext || win.webkitAudioContext;
           if (!C) return;
           if (!win._ssCtx) win._ssCtx = new C();
@@ -62,15 +66,17 @@ def apply_theme(mk: str):
             o.start(n + d); o.stop(n + d + u + 0.02);
           });
         };
-        doc.addEventListener('pointerdown', (e) => {
-          const btn = e.target.closest('button');
-          if (!btn) return;
-          const t = (btn.innerText || btn.textContent || '').replace(/\\uFE0F/g, '').trim();
+        const handler = (e) => {
+          const el = e.target && e.target.closest ? e.target.closest('button, [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"], [data-testid="stFormSubmitButton"] button') : null;
+          if (!el) return;
+          const t = (el.innerText || el.textContent || '').replace(/\\uFE0F/g, '').trim();
           if (t.includes('\\u{1F5D1}') || /suppr|retirer|effacer/i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
-          else if (/lancer|duel|tournoi|affiner/i.test(t)) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
+          else if (/lancer|analyse|duel|tournoi|affiner/i.test(t) && !t.startsWith('\\u26BD')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
           else if (/valider|\\u25B6|\\u{1F4E5}|\\u2705|\\u274C/u.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
           else if (/ajouter/i.test(t)) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
-        }, true);
+        };
+        doc.addEventListener('pointerdown', handler, true);
+        doc.addEventListener('click', handler, true);
       }
     } catch(e) {}
     </script>""", height=0)
