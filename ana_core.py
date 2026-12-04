@@ -6,6 +6,12 @@ from quant import predict_v6_quant
 from apex import predict_v7_apex
 from oracle import predict_v8_oracle
 
+def add_combo(*args, **kwargs):
+    pass
+
+def render_combo_box(*args, **kwargs):
+    pass
+
 def pick_opt(titre, opts, key, idx=0):
     if key not in st.session_state or st.session_state[key] not in opts:
         st.session_state[key] = opts[min(idx, len(opts) - 1)]
