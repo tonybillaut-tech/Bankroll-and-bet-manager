@@ -15,22 +15,7 @@ def make_token(u: str, ph: str) -> str:
 
 def play_confirm_sound():
     try:
-        st.components.v1.html("""<script>
-        try {
-          const Ctx = window.AudioContext || window.webkitAudioContext;
-          const ctx = new Ctx();
-          const now = ctx.currentTime;
-          [[587.33, 0, 0.14], [880.00, 0.11, 0.28]].forEach(([f, d, dur]) => {
-            const o = ctx.createOscillator(), g = ctx.createGain();
-            o.type = 'sine'; o.frequency.setValueAtTime(f, now + d);
-            g.gain.setValueAtTime(0.001, now + d);
-            g.gain.exponentialRampToValueAtTime(0.18, now + d + 0.02);
-            g.gain.exponentialRampToValueAtTime(0.001, now + d + dur);
-            o.connect(g); g.connect(ctx.destination);
-            o.start(now + d); o.stop(now + d + dur + 0.02);
-          });
-        } catch(e) {}
-        </script>""", height=0)
+        st.components.v1.html("<script>try{const C=window.AudioContext||window.webkitAudioContext,c=new C(),n=c.currentTime;[[587.33,0,.14],[880,.11,.28]].forEach(([f,d,u])=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.setValueAtTime(f,n+d);g.gain.setValueAtTime(.001,n+d);g.gain.exponentialRampToValueAtTime(.18,n+d+.02);g.gain.exponentialRampToValueAtTime(.001,n+d+u);o.connect(g);g.connect(c.destination);o.start(n+d);o.stop(n+d+u+.02)})}catch(e){}</script>", height=0)
     except Exception:
         pass
 
@@ -145,4 +130,14 @@ if st.session_state.get("flash_msg"):
     fmsg = st.session_state.pop("flash_msg")
     st.success(fmsg)
     if str(fmsg).startswith(("✅", "▶️")):
-        
+        play_confirm_sound()
+
+if cm == "analyse":
+    render_analyse(user, db, cap, is_pro)
+elif cm == "backtest":
+    render_backtest()
+elif cm == "donnees":
+    render_donnees()
+elif cfn:
+    np_ = len(inspect.signature(cfn).parameters)
+    if np_ == 0: cfn()
