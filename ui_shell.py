@@ -17,12 +17,7 @@ def make_token(u: str, ph: str) -> str:
     return hmac.new(sec, f"{u.lower()}:{ph}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 def play_confirm_sound(kind="ok"):
-    seqs = {"ok": "[[587.33,0,.14],[880,.11,.28]]", "del": "[[330,0,.12],[220,.09,.22]]", "scan": "[[440,0,.09],[660,.08,.16]]"}
-    s = seqs.get(kind, seqs["ok"])
-    try:
-        st.components.v1.html(f"<script>try{{const C=window.AudioContext||window.webkitAudioContext,c=new C(),n=c.currentTime;{s}.forEach(([f,d,u])=>{{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.setValueAtTime(f,n+d);g.gain.setValueAtTime(.001,n+d);g.gain.exponentialRampToValueAtTime(.16,n+d+.02);g.gain.exponentialRampToValueAtTime(.001,n+d+u);o.connect(g);g.connect(c.destination);o.start(n+d);o.stop(n+d+u+.02)}})}}catch(e){{}}</script>", height=0)
-    except Exception:
-        pass
+    pass
 
 def apply_theme(mk: str):
     k = "panier" if "panier" in mk else ("bankroll" if ("bank" in mk or "hist" in mk) else ("stats" if "stat" in mk else ("vip" if ("vip" in mk or "abo" in mk) else ("guide" if ("info" in mk or "guide" in mk) else mk))))
@@ -48,31 +43,33 @@ def apply_theme(mk: str):
     </style>""", unsafe_allow_html=True)
     st.components.v1.html("""<script>
     try {
-      const doc = window.parent.document;
-      if (!doc._ssSoundHooked) {
-        doc._ssSoundHooked = true;
+      const win = window.parent, doc = win.document;
+      if (!doc._ssSoundV2) {
+        doc._ssSoundV2 = true;
         const beep = (notes) => {
-          const C = window.parent.AudioContext || window.parent.webkitAudioContext;
+          const C = win.AudioContext || win.webkitAudioContext;
           if (!C) return;
-          const c = new C(), n = c.currentTime;
+          if (!win._ssCtx) win._ssCtx = new C();
+          if (win._ssCtx.state === 'suspended') win._ssCtx.resume();
+          const c = win._ssCtx, n = c.currentTime;
           notes.forEach(([f, d, u]) => {
             const o = c.createOscillator(), g = c.createGain();
-            o.type = 'sine'; o.frequency.setValueAtTime(f, n + d);
+            o.type = 'triangle'; o.frequency.setValueAtTime(f, n + d);
             g.gain.setValueAtTime(0.001, n + d);
-            g.gain.exponentialRampToValueAtTime(0.15, n + d + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.22, n + d + 0.015);
             g.gain.exponentialRampToValueAtTime(0.001, n + d + u);
             o.connect(g); g.connect(c.destination);
             o.start(n + d); o.stop(n + d + u + 0.02);
           });
         };
-        doc.addEventListener('click', (e) => {
+        doc.addEventListener('pointerdown', (e) => {
           const btn = e.target.closest('button');
           if (!btn) return;
-          const t = (btn.innerText || '').trim();
-          if (t.includes('🗑️')) beep([[330, 0, 0.12], [220, 0.09, 0.22]]);
-          else if (t.includes('Lancer') || t.includes('Duel') || t.includes('Tournoi') || t.includes('Affiner')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
-          else if (t.includes('Valider') || t.includes('▶️') || t.includes('📥') || t.includes('✅') || t.includes('❌')) beep([[587.33, 0, 0.14], [880, 0.11, 0.28]]);
-          else if (t.includes('🛒 Ajouter')) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
+          const t = (btn.innerText || btn.textContent || '').replace(/\\uFE0F/g, '').trim();
+          if (t.includes('\\u{1F5D1}') || /suppr|retirer|effacer/i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
+          else if (/lancer|duel|tournoi|affiner/i.test(t)) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
+          else if (/valider|\\u25B6|\\u{1F4E5}|\\u2705|\\u274C/u.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
+          else if (/ajouter/i.test(t)) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
         }, true);
       }
     } catch(e) {}
