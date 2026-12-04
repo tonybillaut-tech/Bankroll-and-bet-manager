@@ -49,8 +49,13 @@ def render_analyse(*args):
     with st.expander("📸 Remplissage express par capture bookmaker", expanded=False):
         cap_img = st.file_uploader("Importer une capture d'écran (Winamax, Betclic, Unibet...)", type=["png", "jpg", "jpeg", "webp"], key="ocr_img_up")
         if cap_img is not None and st.button("⚡ Extraire Ligue, Équipes & Cotes", type="primary", use_container_width=True):
-            with st.spinner("Lecture IA de la capture en cours..."):
-                res_ocr = scan_bookmaker_image(cap_img.getvalue(), cap_img.type)
+            ocr_bar = st.progress(0.20, text="🖼️ 1/3 • Optimisation & compression de la capture...")
+            time.sleep(0.10)
+            ocr_bar.progress(0.55, text="🤖 2/3 • Lecture IA de la ligue, des équipes & des cotes...")
+            res_ocr = scan_bookmaker_image(cap_img.getvalue(), cap_img.type)
+            ocr_bar.progress(0.95, text="✅ 3/3 • Synchronisation avec SmartStake...")
+            time.sleep(0.08)
+            ocr_bar.empty()
             if res_ocr.get("err"): st.error(res_ocr["err"])
             else:
                 if res_ocr.get("ligue"): st.session_state["a_lig"] = res_ocr["ligue"]
@@ -120,4 +125,4 @@ def render_analyse(*args):
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-    
+        
