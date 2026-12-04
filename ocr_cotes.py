@@ -16,6 +16,8 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
     if not api_key:
         return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
+    if not api_key.startswith("AIza"):
+        return {"err": "Ta clé GEMINI_API_KEY doit commencer par 'AIza...' (clique sur 'Créer une clé API' dans Google AI Studio)."}
 
     b64 = base64.b64encode(img_bytes).decode("utf-8")
     ligs_txt = ", ".join(CHAMPIONNATS.keys())
@@ -25,30 +27,33 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         '{"ligue": "nom exact parmi: ' + ligs_txt + ' ou vide", "home": "équipe domicile", "away": "équipe extérieur", "c1": 2.10, "cn": 3.30, "c2": 3.40}. '
         "Remplace les virgules décimales par des points. Si illisible, mets null."
     )
-    url = "https://googleapis.com"
     payload = {
         "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime_type or "image/png", "data": b64}}]}],
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"}
     }
-    try:
-        r = requests.post(url, params={"key": api_key}, json=payload, timeout=18)
-        if r.status_code != 200:
-            return {"err": f"Erreur API Gemini ({r.status_code}) : {r.text[:140]}"}
-        txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-        m_json = re.search(r"\{.*\}", txt, re.S)
-        data = json.loads(m_json.group(0) if m_json else txt)
-        lig_match = _best_match(str(data.get("ligue") or ""), list(CHAMPIONNATS.keys()), cutoff=0.40)
-        c1, cn, c2 = float(data.get("c1") or 0), float(data.get("cn") or 0), float(data.get("c2") or 0)
-        if not (1.01 <= c1 <= 50 and 1.01 <= cn <= 50 and 1.01 <= c2 <= 50):
-            return {"err": "Cotes 1N2 non détectées clairement sur cette capture."}
-        return {
-            "ligue": lig_match,
-            "home_raw": str(data.get("home") or "").strip(),
-            "away_raw": str(data.get("away") or "").strip(),
-            "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2)
-        }
-    except Exception as e:
-        return {"err": f"Lecture impossible : {e}"}
+    last_err = ""
+    for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
+        url = f"https://googleapis.com{model}:generateContent"
+        try:
+            r = requests.post(url, params={"key": api_key}, json=payload, timeout=18)
+            if r.status_code == 200:
+                txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                m_json = re.search(r"\{.*\}", txt, re.S)
+                data = json.loads(m_json.group(0) if m_json else txt)
+                lig_match = _best_match(str(data.get("ligue") or ""), list(CHAMPIONNATS.keys()), cutoff=0.40)
+                c1, cn, c2 = float(data.get("c1") or 0), float(data.get("cn") or 0), float(data.get("c2") or 0)
+                if not (1.01 <= c1 <= 50 and 1.01 <= cn <= 50 and 1.01 <= c2 <= 50):
+                    return {"err": "Cotes 1N2 non détectées clairement sur cette capture."}
+                return {
+                    "ligue": lig_match,
+                    "home_raw": str(data.get("home") or "").strip(),
+                    "away_raw": str(data.get("away") or "").strip(),
+                    "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2)
+                }
+            last_err = f"HTTP {r.status_code} ({model})"
+        except Exception as e:
+            last_err = str(e)
+    return {"err": f"Lecture impossible : {last_err}"}
 
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
     return _best_match(home_raw, eqs, 0.40), _best_match(away_raw, eqs, 0.40)
