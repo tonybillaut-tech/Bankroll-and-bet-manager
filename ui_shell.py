@@ -22,7 +22,7 @@ def play_confirm_sound(kind="ok"):
 def apply_theme(mk: str):
     if "sound_on" not in st.session_state:
         st.session_state["sound_on"] = True
-    k = "panier" if "panier" in mk else ("bankroll" if ("bank" in mk or "hist" in mk) else ("stats" if "stat" in mk else ("vip" if ("vip" in mk or "abo" in mk) else ("guide" if ("info" in mk or "guide" in mk) else mk))))
+    k = "panier" if "panier" in mk else ("bankroll" if ("bank" in mk or "hist" in mk) else ("stats" if "stat" in mk else ("vip" if ("vip" in mk or "abo" in mk) else ("guide" if ("info" in mk or "guide" in mk or "charte" in mk) else mk))))
     bg, acc, brd = _TH.get(k, _TH["analyse"])
     st.markdown(f"""<style>
     .stApp {{ background:{bg}!important; background-attachment:fixed!important; color:#f1f5f9!important; }}
