@@ -16,8 +16,6 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
     if not api_key:
         return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
-    if not api_key.startswith("AIza"):
-        return {"err": "Ta clé GEMINI_API_KEY doit commencer par 'AIza...' (clique sur 'Créer une clé API' dans Google AI Studio)."}
 
     b64 = base64.b64encode(img_bytes).decode("utf-8")
     ligs_txt = ", ".join(CHAMPIONNATS.keys())
@@ -31,11 +29,12 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime_type or "image/png", "data": b64}}]}],
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"}
     }
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     last_err = ""
     for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
         url = f"https://googleapis.com{model}:generateContent"
         try:
-            r = requests.post(url, params={"key": api_key}, json=payload, timeout=18)
+            r = requests.post(url, headers=headers, json=payload, timeout=18)
             if r.status_code == 200:
                 txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
                 m_json = re.search(r"\{.*\}", txt, re.S)
@@ -50,7 +49,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
                     "away_raw": str(data.get("away") or "").strip(),
                     "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2)
                 }
-            last_err = f"HTTP {r.status_code} ({model})"
+            last_err = f"HTTP {r.status_code} ({model}) : {r.text[:100]}"
         except Exception as e:
             last_err = str(e)
     return {"err": f"Lecture impossible : {last_err}"}
