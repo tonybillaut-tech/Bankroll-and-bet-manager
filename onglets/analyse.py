@@ -68,7 +68,7 @@ def render_analyse(*args):
         code_fd, v4c = next(iter(fd)), get_v4_params(db, fd)
         with st.spinner("Chargement..."): df, err = fetch_matches(fd)
         if df.empty: st.error(f"⚠️ Flux indisponible ({err})."); return
-        st.caption(f"✅ **{len(df)} matchs**{' • 🦖 Darwin' if v4c.get('darwin_genes') else ''}{' • ⚛️ Quant' if v4c.get('quant_params') else ''}{' • 👑 Apex' if v4c.get('apex_params') else ''}{' • 🌌 Oracle' if v4c.get('oracle_params') else ''}")
+        st.caption(f"✅ **{len(df)} matchs** • Calibration IA active")
 
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
     eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
@@ -86,9 +86,11 @@ def render_analyse(*args):
     if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7), (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8)])
     _, best_m = max(cb)
     if st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs: st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
-    algo = st.radio(f"Moteur (🏆 Leader : {best_m})", moteurs, key="ana_moteur", horizontal=True)
+    algo = st.selectbox(f"🧠 Moteur IA (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
 
-    eq1, eq2 = pick_opt("🏠 Domicile", eqs, "a_eq1", 0), pick_opt("✈️ Extérieur", eqs, "a_eq2", 1)
+    c_eq1, c_eq2 = st.columns(2)
+    with c_eq1: eq1 = pick_opt("🏠 Domicile", eqs, "a_eq1", 0)
+    with c_eq2: eq2 = pick_opt("✈️ Extérieur", eqs, "a_eq2", 1)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
 
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
@@ -118,4 +120,4 @@ def render_analyse(*args):
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-        
+    
