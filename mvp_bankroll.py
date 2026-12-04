@@ -62,7 +62,7 @@ for _, mn, _ in pkgutil.iter_modules(["onglets"]):
             fn = next((v for k, v in inspect.getmembers(mod, inspect.isfunction) if k.startswith("render_")), None)
             if fn:
                 if "panier" in mn: pan_nav.append(("🛒 Panier", mn, fn))
-                else: extra.append(("📜 Bankroll" if ("bank" in mn or "hist" in mn) else ("📈 Stats" if "stat" in mn else ("💎 VIP" if ("vip" in mn or "abo" in mn) else ("📘 Guide" if ("info" in mn or "guide" in mn) else f"📌 {mn.capitalize()}"))), mn, fn))
+                else: extra.append(("📜 Bankroll" if ("bank" in mn or "hist" in mn) else ("📈 Stats" if "stat" in mn else ("💎 VIP" if ("vip" in mn or "abo" in mn) else ("📘 Guide" if ("info" in mn or "guide" in mn) else ("🛡️ Charte" if "charte" in mn else f"📌 {mn.capitalize()}")))), mn, fn))
         except Exception: pass
 
 nav = [("⚽ Analyse", "analyse", None)] + pan_nav + [("📊 Backtest", "backtest", None), ("📂 CSV", "donnees", None)] + extra
@@ -99,4 +99,4 @@ cp, cn = st.columns(2)
 if ci > 0 and cp.button(f"◀ {labels[ci-1]}", key="nav_prev", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci-1], mods[ci-1]; st.rerun()
 if ci < len(labels) - 1 and cn.button(f"{labels[ci+1]} ▶", key="nav_next", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci+1], mods[ci+1]; st.rerun()
 render_footer()
-                
+                                               
