@@ -16,9 +16,11 @@ def make_token(u: str, ph: str) -> str:
     sec = st.secrets.get("SUPABASE_KEY", "smartstake_secret_2026").encode("utf-8")
     return hmac.new(sec, f"{u.lower()}:{ph}".encode("utf-8"), hashlib.sha256).hexdigest()
 
-def play_confirm_sound():
+def play_confirm_sound(kind="ok"):
+    seqs = {"ok": "[[587.33,0,.14],[880,.11,.28]]", "del": "[[330,0,.12],[220,.09,.22]]", "scan": "[[440,0,.09],[660,.08,.16]]"}
+    s = seqs.get(kind, seqs["ok"])
     try:
-        st.components.v1.html("<script>try{const C=window.AudioContext||window.webkitAudioContext,c=new C(),n=c.currentTime;[[587.33,0,.14],[880,.11,.28]].forEach(([f,d,u])=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.setValueAtTime(f,n+d);g.gain.setValueAtTime(.001,n+d);g.gain.exponentialRampToValueAtTime(.18,n+d+.02);g.gain.exponentialRampToValueAtTime(.001,n+d+u);o.connect(g);g.connect(c.destination);o.start(n+d);o.stop(n+d+u+.02)})}catch(e){}</script>", height=0)
+        st.components.v1.html(f"<script>try{{const C=window.AudioContext||window.webkitAudioContext,c=new C(),n=c.currentTime;{s}.forEach(([f,d,u])=>{{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.setValueAtTime(f,n+d);g.gain.setValueAtTime(.001,n+d);g.gain.exponentialRampToValueAtTime(.16,n+d+.02);g.gain.exponentialRampToValueAtTime(.001,n+d+u);o.connect(g);g.connect(c.destination);o.start(n+d);o.stop(n+d+u+.02)}})}}catch(e){{}}</script>", height=0)
     except Exception:
         pass
 
@@ -44,6 +46,37 @@ def apply_theme(mk: str):
     div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width:0!important; flex:1 1 0!important; }}
     div[data-testid="stHorizontalBlock"] button {{ padding:0.45rem 0.25rem!important; font-size:0.84rem!important; border-radius:10px!important; }}
     </style>""", unsafe_allow_html=True)
+    st.components.v1.html("""<script>
+    try {
+      const doc = window.parent.document;
+      if (!doc._ssSoundHooked) {
+        doc._ssSoundHooked = true;
+        const beep = (notes) => {
+          const C = window.parent.AudioContext || window.parent.webkitAudioContext;
+          if (!C) return;
+          const c = new C(), n = c.currentTime;
+          notes.forEach(([f, d, u]) => {
+            const o = c.createOscillator(), g = c.createGain();
+            o.type = 'sine'; o.frequency.setValueAtTime(f, n + d);
+            g.gain.setValueAtTime(0.001, n + d);
+            g.gain.exponentialRampToValueAtTime(0.15, n + d + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, n + d + u);
+            o.connect(g); g.connect(c.destination);
+            o.start(n + d); o.stop(n + d + u + 0.02);
+          });
+        };
+        doc.addEventListener('click', (e) => {
+          const btn = e.target.closest('button');
+          if (!btn) return;
+          const t = (btn.innerText || '').trim();
+          if (t.includes('🗑️')) beep([[330, 0, 0.12], [220, 0.09, 0.22]]);
+          else if (t.includes('Lancer') || t.includes('Duel') || t.includes('Tournoi') || t.includes('Affiner')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
+          else if (t.includes('Valider') || t.includes('▶️') || t.includes('📥') || t.includes('✅') || t.includes('❌')) beep([[587.33, 0, 0.14], [880, 0.11, 0.28]]);
+          else if (t.includes('🛒 Ajouter')) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
+        }, true);
+      }
+    } catch(e) {}
+    </script>""", height=0)
 
 def render_footer():
     st.divider()
@@ -55,3 +88,4 @@ def render_footer():
 * **Données personnelles (RGPD) :** Seuls votre identifiant, votre code PIN chiffré (SHA-256) et votre historique de simulation sont conservés. Suppression intégrale sur simple demande par e-mail.
 * **Propriété intellectuelle :** Algorithmes, architecture et interface protégés © 2026 SmartStake.
         """)
+        
