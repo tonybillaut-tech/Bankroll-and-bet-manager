@@ -32,7 +32,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     host = "generativelanguage" + ".googleapis.com"
     last_err = ""
-    for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
+    for model in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview"):
         url = "/".join(["https:/", host, "v1beta", "models", f"{model}:generateContent"])
         try:
             r = requests.post(url, headers=headers, json=payload, timeout=18)
