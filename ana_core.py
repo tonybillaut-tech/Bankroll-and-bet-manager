@@ -26,7 +26,7 @@ def pick_opt(titre, opts, key, idx=0):
     return st.session_state[key]
 
 def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
-    df_s = df.tail(140).reset_index(drop=True)
+    df_s = df.tail(120).reset_index(drop=True)
     if "V8" in algo:
         oc = predict_v8_oracle(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, v4c=v4c)
         if oc:
