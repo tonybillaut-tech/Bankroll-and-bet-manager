@@ -49,13 +49,13 @@ def apply_theme(mk: str):
     try {{
       const win = window.parent, doc = win.document;
       win._ssMuted = {muted_js};
-      if (!doc._ssSoundV3) {{
-        doc._ssSoundV3 = true;
+      if (!doc._ssSoundV4) {{
+        doc._ssSoundV4 = true;
         win._ssLastBeep = 0;
         const beep = (notes) => {{
           if (win._ssMuted) return;
           const nowMs = Date.now();
-          if (nowMs - win._ssLastBeep < 260) return;
+          if (nowMs - win._ssLastBeep < 280) return;
           win._ssLastBeep = nowMs;
           const C = win.AudioContext || win.webkitAudioContext;
           if (!C) return;
@@ -72,7 +72,7 @@ def apply_theme(mk: str):
             o.start(n + d); o.stop(n + d + u + 0.02);
           }});
         }};
-        const handler = (e) => {{
+        doc.addEventListener('click', (e) => {{
           const el = e.target && e.target.closest ? e.target.closest('button, [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"], [data-testid="stFormSubmitButton"] button') : null;
           if (!el) return;
           const t = (el.innerText || el.textContent || '').replace(/\\uFE0F/g, '').trim();
@@ -80,9 +80,7 @@ def apply_theme(mk: str):
           else if (/lancer|analyse|duel|tournoi|affiner/i.test(t) && !t.startsWith('\\u26BD')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
           else if (/valider|\\u25B6|\\u{{1F4E5}}|\\u2705|\\u274C/u.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
           else if (/ajouter/i.test(t)) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
-        }};
-        doc.addEventListener('pointerdown', handler, true);
-        doc.addEventListener('click', handler, true);
+        }}, true);
       }}
     }} catch(e) {{}}
     </script>""", height=0)
@@ -101,4 +99,4 @@ def render_footer():
 * **Données personnelles (RGPD) :** Seuls votre identifiant, votre code PIN chiffré (SHA-256) et votre historique de simulation sont conservés. Suppression intégrale sur simple demande par e-mail.
 * **Propriété intellectuelle :** Algorithmes, architecture et interface protégés © 2026 SmartStake.
         """)
-                 
+    
