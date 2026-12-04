@@ -27,6 +27,7 @@ def apply_theme(mk: str):
     muted_js = "false" if st.session_state["sound_on"] else "true"
     st.markdown(f"""<style>
     .stApp {{ background:{bg}!important; background-attachment:fixed!important; color:#f1f5f9!important; }}
+    [data-stale="true"] {{ display:none!important; }}
     .stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp p,.stApp label,.stApp li,.stApp span,.stApp strong {{ color:#f1f5f9!important; }}
     .stApp small,.stApp [data-testid="stCaptionContainer"] p {{ color:#cbd5e1!important; }}
     .block-container {{ padding-top:1.2rem; padding-bottom:2rem; }}
@@ -100,3 +101,4 @@ def render_footer():
 * **Données personnelles (RGPD) :** Seuls votre identifiant, votre code PIN chiffré (SHA-256) et votre historique de simulation sont conservés. Suppression intégrale sur simple demande par e-mail.
 * **Propriété intellectuelle :** Algorithmes, architecture et interface protégés © 2026 SmartStake.
         """)
+                 
