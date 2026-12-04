@@ -40,15 +40,15 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": clean_mime, "data": b64}}]}],
-        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"}
+        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 0}}
     }
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     host = "generativelanguage" + ".googleapis.com"
     last_err = ""
-    for model in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview"):
+    for model in ("gemini-2.5-flash-lite", "gemini-2.5-flash"):
         url = "/".join(["https:/", host, "v1beta", "models", f"{model}:generateContent"])
         try:
-            r = requests.post(url, headers=headers, json=payload, timeout=35)
+            r = requests.post(url, headers=headers, json=payload, timeout=20)
             if r.status_code == 200:
                 txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
                 m_json = re.search(r"\{.*\}", txt, re.S)
