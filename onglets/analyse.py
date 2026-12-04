@@ -38,8 +38,8 @@ def render_analyse(*args):
         if draft.get("eq1"): st.session_state["a_eq1"] = draft["eq1"]
         if draft.get("eq2"): st.session_state["a_eq2"] = draft["eq2"]
         c3 = draft.get("c3") or [None, None, None]
-        st.session_state["a_c1"], st.session_state["a_cn"], st.session_state["a_c2"] = c3[0], c3[1], c3[2]
-        st.info(f"✏️ **Match rouvert depuis le panier : {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — ajuste les cotes puis relance l'analyse !")
+        st.session_state["_keep_cotes"] = (c3[0], c3[1], c3[2])
+        st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — ajuste les cotes puis valide !")
 
     st.subheader("⚽ Analyse Prédictive & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
@@ -67,21 +67,27 @@ def render_analyse(*args):
 
     eq1, eq2 = pick_opt("🏠 Domicile", eqs, "a_eq1", 0), pick_opt("✈️ Extérieur", eqs, "a_eq2", 1)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
-    k1, kn, k2 = st.columns(3)
-    c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=None, placeholder="2.10", step=0.05, key="a_c1")
-    cn_b = kn.number_input("Cote N", 1.01, 50.0, value=None, placeholder="3.30", step=0.05, key="a_cn")
-    c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=None, placeholder="3.40", step=0.05, key="a_c2")
-    dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
 
-    if st.button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True):
-        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes."); return
+    kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
+    with st.form("ana_cotes_form", clear_on_submit=False):
+        k1, kn, k2 = st.columns(3)
+        c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05)
+        cn_b = kn.number_input("Cote N", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05)
+        c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=kc2, placeholder="3.40", step=0.05)
+        dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
+        submitted = st.form_submit_button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True)
+
+    if submitted:
+        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider."); return
+        st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
         if any(x in algo for x in ("V6", "V7", "V8")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
-        t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, c1_b, cn_b, c2_b, dg, qc, ac, v4c)
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb, "q_info": q_info}
+        with st.spinner("Calcul IA en cours..."):
+            t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-        
+    
