@@ -26,7 +26,6 @@ def apply_theme(mk: str):
     bg, acc, brd = _TH.get(k, _TH["analyse"])
     st.markdown(f"""<style>
     .stApp {{ background:{bg}!important; background-attachment:fixed!important; color:#f1f5f9!important; }}
-    [data-stale="true"] {{ display:none!important; }}
     .stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp p,.stApp label,.stApp li,.stApp span,.stApp strong {{ color:#f1f5f9!important; }}
     .stApp small,.stApp [data-testid="stCaptionContainer"] p {{ color:#cbd5e1!important; }}
     .block-container {{ padding-top:1.2rem; padding-bottom:2rem; }}
@@ -44,6 +43,21 @@ def apply_theme(mk: str):
     div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width:0!important; flex:1 1 0!important; }}
     div[data-testid="stHorizontalBlock"] button {{ padding:0.45rem 0.25rem!important; font-size:0.84rem!important; border-radius:10px!important; }}
     </style>""", unsafe_allow_html=True)
+
+def render_footer():
+    st.divider()
+    s_on = st.session_state.get("sound_on", True)
+    if st.button("🔊 Effets sonores : Activés (couper)" if s_on else "🔇 Effets sonores : Coupés (activer)", key="btn_mute_ss", use_container_width=True):
+        st.session_state["sound_on"] = not s_on
+        st.rerun()
+    st.caption("🔞 **Réservé aux +18 ans.** SmartStake est un outil statistique d'aide à la décision : aucune prise de pari n'est effectuée et aucun gain n'est garanti. Jouer comporte des risques : endettement, isolement, dépendance. Aide : **09 74 75 13 13** (appel non surtaxé) ou [joueurs-info-service.fr](https://joueurs-info-service.fr)")
+    with st.expander("⚖️ Mentions légales, CGU & Confidentialité (RGPD)", expanded=False):
+        st.markdown("""
+* **Éditeur :** SmartStake • Contact : `tonybillaut.tech@gmail.com` • Hébergement sécurisé (Streamlit Cloud & Supabase EU).
+* **Nature du service :** Logiciel d'analyse mathématique et de simulation de gestion de bankroll. SmartStake n'est pas un opérateur de jeux d'argent (ANJ) et n'encaisse aucune mise.
+* **Données personnelles (RGPD) :** Seuls votre identifiant, votre code PIN chiffré (SHA-256) et votre historique de simulation sont conservés. Suppression intégrale sur simple demande par e-mail.
+* **Propriété intellectuelle :** Algorithmes, architecture et interface protégés © 2026 SmartStake.
+        """)
     st.components.v1.html("""<script>
     try {
       const win = window.parent, doc = win.document;
@@ -88,19 +102,4 @@ def apply_theme(mk: str):
       }
     } catch(e) {}
     </script>""", height=0)
-
-def render_footer():
-    st.divider()
-    s_on = st.session_state.get("sound_on", True)
-    if st.button("🔊 Effets sonores : Activés (couper)" if s_on else "🔇 Effets sonores : Coupés (activer)", key="btn_mute_ss", use_container_width=True):
-        st.session_state["sound_on"] = not s_on
-        st.rerun()
-    st.caption("🔞 **Réservé aux +18 ans.** SmartStake est un outil statistique d'aide à la décision : aucune prise de pari n'est effectuée et aucun gain n'est garanti. Jouer comporte des risques : endettement, isolement, dépendance. Aide : **09 74 75 13 13** (appel non surtaxé) ou [joueurs-info-service.fr](https://joueurs-info-service.fr)")
-    with st.expander("⚖️ Mentions légales, CGU & Confidentialité (RGPD)", expanded=False):
-        st.markdown("""
-* **Éditeur :** SmartStake • Contact : `tonybillaut.tech@gmail.com` • Hébergement sécurisé (Streamlit Cloud & Supabase EU).
-* **Nature du service :** Logiciel d'analyse mathématique et de simulation de gestion de bankroll. SmartStake n'est pas un opérateur de jeux d'argent (ANJ) et n'encaisse aucune mise.
-* **Données personnelles (RGPD) :** Seuls votre identifiant, votre code PIN chiffré (SHA-256) et votre historique de simulation sont conservés. Suppression intégrale sur simple demande par e-mail.
-* **Propriété intellectuelle :** Algorithmes, architecture et interface protégés © 2026 SmartStake.
-        """)
     
