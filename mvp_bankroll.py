@@ -9,7 +9,8 @@ from ui_shell import make_token, play_confirm_sound, apply_theme, render_footer
 
 st.set_page_config(page_title="SmartStake — Value Bet & Bankroll IA", page_icon="⚽", layout="centered")
 is_android = st.query_params.get("platform", "") == "android"
-apply_theme("analyse")
+st_tab = st.query_params.get("tab", "")
+apply_theme(st_tab or "analyse")
 st.title("⚽ SmartStake")
 st.caption("v14.0 • V2 à 👑 V7 Apex & 🌌 V8 Oracle • 37 Ligues")
 
@@ -66,9 +67,9 @@ for _, mn, _ in pkgutil.iter_modules(["onglets"]):
 
 nav = [("⚽ Analyse", "analyse", None)] + pan_nav + [("📊 Backtest", "backtest", None), ("📂 CSV", "donnees", None)] + extra
 labels, mods = [item[0] for item in nav], [item[1] for item in nav]
-st_tab = st.query_params.get("tab", "")
 if st.session_state.get("active_tab") not in labels: st.session_state["active_tab"] = labels[mods.index(st_tab)] if st_tab in mods else next(iter(labels))
-ci = labels.index(st.session_state["active_tab"]); _, cm, cfn = nav[ci]; apply_theme(cm)
+ci = labels.index(st.session_state["active_tab"]); _, cm, cfn = nav[ci]
+if cm != (st_tab or "analyse"): apply_theme(cm)
 
 for rs in range(0, len(labels), 3):
     cols = st.columns(3)
@@ -98,3 +99,4 @@ cp, cn = st.columns(2)
 if ci > 0 and cp.button(f"◀ {labels[ci-1]}", key="nav_prev", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci-1], mods[ci-1]; st.rerun()
 if ci < len(labels) - 1 and cn.button(f"{labels[ci+1]} ▶", key="nav_next", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci+1], mods[ci+1]; st.rerun()
 render_footer()
+                
