@@ -1,3 +1,4 @@
+import time
 import streamlit as st
 import pandas as pd
 from database import load_db, save_db
@@ -83,8 +84,13 @@ def render_analyse(*args):
         if any(x in algo for x in ("V6", "V7", "V8")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
-        with st.spinner("Calcul IA en cours..."):
-            t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
+        bar = st.progress(0.20, text="⏳ 1/3 • Chargement des statistiques des équipes...")
+        time.sleep(0.12)
+        bar.progress(0.55, text=f"🧠 2/3 • Exécution du moteur {' '.join(algo.split()[:2])}...")
+        t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
+        bar.progress(0.90, text="💎 3/3 • Comparaison aux cotes bookmakers & calcul Kelly...")
+        time.sleep(0.10)
+        bar.empty()
         st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
     res = st.session_state.get("last_ana")
