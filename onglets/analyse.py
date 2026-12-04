@@ -6,6 +6,7 @@ from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
 from ana_core import pick_opt, eval_match
 from ana_cup import render_cup
 from ana_view import render_ana_result
+from ocr_cotes import scan_bookmaker_image, match_teams_in_league
 
 def _dd_factor(u):
     dd_on = bool(st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)))
@@ -44,6 +45,19 @@ def render_analyse(*args):
 
     st.subheader("⚽ Analyse Prédictive & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
+
+    with st.expander("📸 Remplissage express par capture bookmaker", expanded=False):
+        cap_img = st.file_uploader("Importer une capture d'écran (Winamax, Betclic, Unibet...)", type=["png", "jpg", "jpeg", "webp"], key="ocr_img_up")
+        if cap_img is not None and st.button("⚡ Extraire Ligue, Équipes & Cotes", type="primary", use_container_width=True):
+            with st.spinner("Lecture IA de la capture en cours..."):
+                res_ocr = scan_bookmaker_image(cap_img.getvalue(), cap_img.type)
+            if res_ocr.get("err"): st.error(res_ocr["err"])
+            else:
+                if res_ocr.get("ligue"): st.session_state["a_lig"] = res_ocr["ligue"]
+                st.session_state["_ocr_teams"] = (res_ocr.get("home_raw", ""), res_ocr.get("away_raw", ""))
+                st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
+                st.rerun()
+
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)", False, key="tgl_cup"): render_cup(db, user, u, cap, is_pro, essai, dd_m); return
 
     cdf = st.session_state.get("custom_df")
@@ -58,6 +72,14 @@ def render_analyse(*args):
 
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
     eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
+
+    ocr_t = st.session_state.pop("_ocr_teams", None)
+    if isinstance(ocr_t, tuple) and len(ocr_t) == 2:
+        m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
+        if m1: st.session_state["a_eq1"] = m1
+        if m2: st.session_state["a_eq2"] = m2
+        st.success(f"📸 **Capture reconnue :** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]} • Cotes pré-remplies !")
+
     lv8, lv7, lv6 = ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
     moteurs = [lv8, lv7, lv6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
     cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, "🤖 V4 Méta-IA")]
@@ -96,4 +118,4 @@ def render_analyse(*args):
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-    
+        
