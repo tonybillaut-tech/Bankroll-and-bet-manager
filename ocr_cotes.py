@@ -32,7 +32,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     last_err = ""
     for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
-        url = f"https://googleapis.com{model}:generateContent"
+        url = "/".join(["https://googleapis.com", "v1beta", "models", f"{model}:generateContent"])
         try:
             r = requests.post(url, headers=headers, json=payload, timeout=18)
             if r.status_code == 200:
@@ -56,4 +56,4 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
 
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
     return _best_match(home_raw, eqs, 0.40), _best_match(away_raw, eqs, 0.40)
-    
+            
