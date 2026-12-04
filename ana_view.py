@@ -4,6 +4,11 @@ from datetime import datetime
 from database import save_db
 from ana_refine import render_refine
 
+def _sync_lambdas(t1, t2, l1, l2):
+    tot_l = max(1.2, float(l1) + float(l2))
+    r = max(0.25, min(4.0, (float(t1) / max(1.0, float(t2))) ** 0.55))
+    return round(tot_l * r / (1.0 + r), 2), round(tot_l / (1.0 + r), 2)
+
 def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd):
     with st.expander("👤 Pari humain simple (panier ou validation)", expanded=False):
         opts = {f"1 • {eq1} @{c1_b:.2f}": (f"Victoire {eq1} (1)", c1_b), f"N • Nul @{cn_b:.2f}": ("Match Nul (N)", cn_b), f"2 • {eq2} @{c2_b:.2f}": (f"Victoire {eq2} (2)", c2_b)}
@@ -20,7 +25,8 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd):
 
 def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res):
     eq1, eq2 = res["eq1"], res["eq2"]
-    t1, tn, t2, l1, l2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["l1"], res["l2"], res["c1"], res["cn"], res["c2"], res["dnb"]
+    t1, tn, t2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["c1"], res["cn"], res["c2"], res["dnb"]
+    l1, l2 = _sync_lambdas(t1, t2, res["l1"], res["l2"])
     if res.get("q_info"): st.caption(res["q_info"])
     m1, mn, m2 = st.columns(3)
     m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste {100/max(1.0, t1):.2f}")
