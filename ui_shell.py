@@ -24,7 +24,6 @@ def apply_theme(mk: str):
         st.session_state["sound_on"] = True
     k = "panier" if "panier" in mk else ("bankroll" if ("bank" in mk or "hist" in mk) else ("stats" if "stat" in mk else ("vip" if ("vip" in mk or "abo" in mk) else ("guide" if ("info" in mk or "guide" in mk) else mk))))
     bg, acc, brd = _TH.get(k, _TH["analyse"])
-    muted_js = "false" if st.session_state["sound_on"] else "true"
     st.markdown(f"""<style>
     .stApp {{ background:{bg}!important; background-attachment:fixed!important; color:#f1f5f9!important; }}
     [data-stale="true"] {{ display:none!important; }}
@@ -45,15 +44,14 @@ def apply_theme(mk: str):
     div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width:0!important; flex:1 1 0!important; }}
     div[data-testid="stHorizontalBlock"] button {{ padding:0.45rem 0.25rem!important; font-size:0.84rem!important; border-radius:10px!important; }}
     </style>""", unsafe_allow_html=True)
-    st.components.v1.html(f"""<script>
-    try {{
+    st.components.v1.html("""<script>
+    try {
       const win = window.parent, doc = win.document;
-      win._ssMuted = {muted_js};
-      if (!doc._ssSoundV5) {{
-        doc._ssSoundV5 = true;
+      if (!doc._ssSoundV6) {
+        doc._ssSoundV6 = true;
         win._ssLastBeep = 0;
-        const beep = (notes) => {{
-          if (win._ssMuted) return;
+        const beep = (notes) => {
+          if (win.localStorage && win.localStorage.getItem('ss_muted') === '1') return;
           const nowMs = Date.now();
           if (nowMs - win._ssLastBeep < 280) return;
           win._ssLastBeep = nowMs;
@@ -62,7 +60,7 @@ def apply_theme(mk: str):
           if (!win._ssCtx) win._ssCtx = new C();
           if (win._ssCtx.state === 'suspended') win._ssCtx.resume();
           const c = win._ssCtx, n = c.currentTime;
-          notes.forEach(([f, d, u]) => {{
+          notes.forEach(([f, d, u]) => {
             const o = c.createOscillator(), g = c.createGain();
             o.type = 'triangle'; o.frequency.setValueAtTime(f, n + d);
             g.gain.setValueAtTime(0.001, n + d);
@@ -70,24 +68,25 @@ def apply_theme(mk: str):
             g.gain.exponentialRampToValueAtTime(0.001, n + d + u);
             o.connect(g); g.connect(c.destination);
             o.start(n + d); o.stop(n + d + u + 0.02);
-          }});
-        }};
-        doc.addEventListener('click', (e) => {{
+          });
+        };
+        doc.addEventListener('click', (e) => {
           const el = e.target && e.target.closest ? e.target.closest('button, [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"], [data-testid="stFormSubmitButton"] button') : null;
           if (!el) return;
           const t = (el.innerText || el.textContent || '').replace(/\\uFE0F/g, '').trim();
-          if (t.includes('Effets sonores')) {{
-            win._ssMuted = t.includes('Activés');
-            if (!win._ssMuted) beep([[587.33, 0, 0.12], [880, 0.09, 0.22]]);
+          if (t.includes('Effets sonores')) {
+            const muteNow = t.includes('Activés');
+            if (win.localStorage) win.localStorage.setItem('ss_muted', muteNow ? '1' : '0');
+            if (!muteNow) beep([[587.33, 0, 0.12], [880, 0.09, 0.22]]);
             return;
-          }}
-          if (t.includes('\\u{{1F5D1}}') || /suppr|retirer|effacer/i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
+          }
+          if (t.includes('\\u{1F5D1}') || /suppr|retirer|effacer/i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
           else if (/lancer|analyse|duel|tournoi|affiner/i.test(t) && !t.startsWith('\\u26BD')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
-          else if (/valider|\\u25B6|\\u{{1F4E5}}|\\u2705|\\u274C/u.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
+          else if (/valider|\\u25B6|\\u{1F4E5}|\\u2705|\\u274C/u.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
           else if (/ajouter/i.test(t)) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
-        }}, true);
-      }}
-    }} catch(e) {{}}
+        }, true);
+      }
+    } catch(e) {}
     </script>""", height=0)
 
 def render_footer():
