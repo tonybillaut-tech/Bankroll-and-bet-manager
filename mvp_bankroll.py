@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import importlib, pkgutil, inspect, hashlib, hmac
 from database import load_db, save_db, hash_pin
 from moteur import get_cap
@@ -12,6 +13,24 @@ is_android = st.query_params.get("platform", "") == "android"
 def make_token(u: str, ph: str) -> str:
     sec = st.secrets.get("SUPABASE_KEY", "smartstake_secret_2026").encode("utf-8")
     return hmac.new(sec, f"{u.lower()}:{ph}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+def play_confirm_sound():
+    components.html("""<script>
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      [[587.33, 0, 0.14], [880.00, 0.11, 0.28]].forEach(([f, d, dur]) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(f, now + d);
+        g.gain.setValueAtTime(0.001, now + d);
+        g.gain.exponentialRampToValueAtTime(0.18, now + d + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, now + d + dur);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(now + d); o.stop(now + d + dur + 0.02);
+      });
+    } catch(e) {}
+    </script>""", height=0, width=0)
 
 def render_footer():
     st.divider()
@@ -121,17 +140,8 @@ for rs in range(0, len(labels), 3):
 
 st.divider()
 if st.session_state.get("flash_msg"):
-    st.success(st.session_state.pop("flash_msg"))
+    fmsg = st.session_state.pop("flash_msg")
+    st.success(fmsg)
+    if str(fmsg).startswith(("✅", "▶️")):
+        play_confirm_sound()
 
-if cm == "analyse": render_analyse(user, db, cap, is_pro)
-elif cm == "backtest": render_backtest()
-elif cm == "donnees": render_donnees()
-elif cfn:
-    np_ = len(inspect.signature(cfn).parameters)
-    _ = cfn() if np_ == 0 else (cfn(db, user) if np_ == 2 else (cfn(ud, db, cap) if np_ == 3 else cfn(db, user, is_pro, is_android)))
-
-st.divider()
-cp, cn = st.columns(2)
-if ci > 0 and cp.button(f"◀ {labels[ci-1]}", key="nav_prev", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci-1], mods[ci-1]; st.rerun()
-if ci < len(labels) - 1 and cn.button(f"{labels[ci+1]} ▶", key="nav_next", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci+1], mods[ci+1]; st.rerun()
-render_footer()
