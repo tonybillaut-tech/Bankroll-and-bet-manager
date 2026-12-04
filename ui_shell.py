@@ -49,8 +49,8 @@ def apply_theme(mk: str):
     try {{
       const win = window.parent, doc = win.document;
       win._ssMuted = {muted_js};
-      if (!doc._ssSoundV4) {{
-        doc._ssSoundV4 = true;
+      if (!doc._ssSoundV5) {{
+        doc._ssSoundV5 = true;
         win._ssLastBeep = 0;
         const beep = (notes) => {{
           if (win._ssMuted) return;
@@ -76,6 +76,11 @@ def apply_theme(mk: str):
           const el = e.target && e.target.closest ? e.target.closest('button, [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"], [data-testid="stFormSubmitButton"] button') : null;
           if (!el) return;
           const t = (el.innerText || el.textContent || '').replace(/\\uFE0F/g, '').trim();
+          if (t.includes('Effets sonores')) {{
+            win._ssMuted = t.includes('Activés');
+            if (!win._ssMuted) beep([[587.33, 0, 0.12], [880, 0.09, 0.22]]);
+            return;
+          }}
           if (t.includes('\\u{{1F5D1}}') || /suppr|retirer|effacer/i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
           else if (/lancer|analyse|duel|tournoi|affiner/i.test(t) && !t.startsWith('\\u26BD')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
           else if (/valider|\\u25B6|\\u{{1F4E5}}|\\u2705|\\u274C/u.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
