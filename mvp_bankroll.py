@@ -6,7 +6,7 @@ from onglets.analyse import render_analyse
 from onglets.backtest import render_backtest
 from onglets.donnees import render_donnees
 from ui_shell import make_token, play_confirm_sound, apply_theme, render_footer
-from i18n import get_lang, set_lang, t, render_lang_selector
+from i18n import get_lang, t, render_lang_selector
 
 st.set_page_config(page_title="SmartStake — Value Bet & Bankroll AI", page_icon="⚽", layout="centered")
 lang = get_lang()
@@ -14,12 +14,9 @@ is_android = st.query_params.get("platform", "") == "android"
 st_tab = st.query_params.get("tab", "")
 apply_theme(st_tab or "analyse")
 
-c_head, c_lang = st.columns([3, 2])
-with c_head:
-    st.title("⚽ SmartStake")
-    st.caption(t("subtitle"))
-with c_lang:
-    render_lang_selector()
+render_lang_selector()
+st.title("⚽ SmartStake")
+st.caption(t("subtitle"))
 
 db = load_db()
 if "user" not in st.session_state: st.session_state["user"] = ""
@@ -140,4 +137,4 @@ if ci > 0 and cp.button(f"◀ {labels[ci-1]}", key="nav_prev", use_container_wid
 if ci < len(labels) - 1 and cn.button(f"{labels[ci+1]} ▶", key="nav_next", use_container_width=True):
     st.session_state["active_tab"], st.query_params["tab"] = labels[ci+1], mods[ci+1]; st.rerun()
 render_footer()
-    
+                       
