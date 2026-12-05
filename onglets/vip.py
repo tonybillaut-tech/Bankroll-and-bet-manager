@@ -1,126 +1,144 @@
 import streamlit as st
-import hashlib, hmac
-from database import save_db, redeem_vip_code
+from datetime import datetime
+from utils import (
+    get_user_tier, set_user_tier, get_user_trial_info, start_free_trial,
+    get_user_promo_credits, use_promo_credit, add_promo_credits,
+    get_referral_code, apply_referral_code, redeem_promo_code,
+    get_pro_checkout_url, get_oracle_checkout_url,
+    verify_stripe_session, get_stripe_portal_url, STRIPE_ENABLED
+)
 
-STRIPE_PRO_Y = st.secrets.get("STRIPE_LINK", "https://stripe.com")
-STRIPE_PRO_M = st.secrets.get("STRIPE_LINK_PRO_M", STRIPE_PRO_Y)
-STRIPE_ORC_M = st.secrets.get("STRIPE_LINK_ORACLE_M", STRIPE_PRO_Y)
-STRIPE_ORC_Y = st.secrets.get("STRIPE_LINK_ORACLE_Y", STRIPE_PRO_Y)
-CODE_PROMO_VIP = str(st.secrets.get("VIP_CODE", "SMARTSTAKE2026")).strip().upper()
-CODE_PROMO_ORC = str(st.secrets.get("ORACLE_CODE", "ORACLE2026")).strip().upper()
+def render_vip_tab(user, sb):
+    email = user.get("email", "")
+    tier = get_user_tier(email, sb)
+    is_pro = tier in ("pro", "oracle")
+    is_oracle = (tier == "oracle")
+    is_android = st.query_params.get("platform") == "android"
 
-def _vip_sig(username: str, tier: str = "pro") -> str:
-    secret = st.secrets.get("SUPABASE_KEY", "smartstake_secret_2026").encode("utf-8")
-    return hmac.new(secret, f"{tier}:{username.lower()}".encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+    # Retour automatique depuis Google Play Billing
+    gp_tier = st.query_params.get("gp_tier")
+    if gp_tier in ("pro", "oracle") and email and tier != gp_tier:
+        set_user_tier(email, gp_tier, sb)
+        st.query_params.pop("gp_tier", None)
+        st.success(f"🎉 Abonnement Google Play **{gp_tier.upper()}** activé ! Bienvenue dans l'espace VIP.")
+        st.rerun()
 
-def _pay_link(base_url: str, user: str) -> str:
-    sep = "&" if "?" in base_url else "?"
-    return f"{base_url}{sep}client_reference_id={user}" if "://stripe.com" in base_url else base_url
+    # Retour automatique depuis Stripe Checkout
+    session_id = st.query_params.get("session_id")
+    if session_id and email:
+        ok, new_tier, msg = verify_stripe_session(session_id, email, sb)
+        st.query_params.pop("session_id", None)
+        if ok:
+            st.success(msg)
+            st.rerun()
+        else:
+            st.warning(msg)
 
-def _trigger_gp(prod_id: str, plan_id: str):
-    st.components.v1.html(f"""<script>
-    try {{
-      const w = window.parent;
-      if (w.AndroidBilling) {{ w.AndroidBilling.buy('{prod_id}', '{plan_id}'); }}
-      else if (window.AndroidBilling) {{ window.AndroidBilling.buy('{prod_id}', '{plan_id}'); }}
-    }} catch(e) {{}}
-    </script>""", height=0)
+    st.markdown("### 💎 SmartStake VIP — Pro & Oracle")
+    st.caption("Débloquez toute la puissance de l'IA prédictive, les Value Bets en direct et le coaching personnalisé.")
 
-def render_vip(db, user, is_pro, is_android=False):
-    st.subheader("💎 Offres & Abonnements SmartStake")
-    u_data = db.get(user, {}) if isinstance(db, dict) else {}
-    tier = str(u_data.get("vip_tier") or ("oracle" if u_data.get("is_oracle") else ("pro" if is_pro else "free"))).lower()
-
-    gp_t = st.query_params.get("gp_tier", "")
-    if is_android and gp_t in ("pro", "oracle"):
-        u_data["is_pro"] = True
-        u_data["vip_tier"] = gp_t
-        if gp_t == "oracle": u_data["is_oracle"] = True
-        db[user] = u_data; save_db(db)
-        is_pro, tier = True, gp_t
-        del st.query_params["gp_tier"]
-        st.balloons()
-
-    if st.query_params.get("vip_ok") in ("1", "oracle"):
-        t_req = "oracle" if st.query_params.get("vip_ok") == "oracle" else "pro"
-        sig = st.query_params.get("sig", "")
-        if sig and hmac.compare_digest(sig, _vip_sig(user, t_req)):
-            u_data["is_pro"] = True
-            u_data["vip_tier"] = t_req
-            if t_req == "oracle": u_data["is_oracle"] = True
-            db[user] = u_data; save_db(db)
-            is_pro, tier = True, t_req
-            for k in ("vip_ok", "sig"):
-                if k in st.query_params: del st.query_params[k]
-            st.balloons()
-
-    if tier == "oracle":
-        st.success(f"🌌 **Statut VIP ORACLE actif** pour **{user}** — Accès intégral aux **7 moteurs IA** dont **🌌 V8 Oracle**, **👑 V7 Apex** et **⚛️ V6 Quant**.")
+    if is_oracle:
+        st.success("🌌 **Statut actuel : VIP ORACLE** — Accès intégral illimité à toutes les fonctionnalités.")
     elif is_pro:
-        st.success(f"👑 **Statut VIP PRO actif** pour **{user}** — Accès illimité jusqu'à **👑 V7 Apex** et **⚛️ V6 Quant** *(passe à **🌌 VIP Oracle** ci-dessous pour débloquer **🌌 V8 Oracle**)*.")
+        st.info("👑 **Statut actuel : VIP PRO** — Accès aux pronostics IA, Kelly fractionné et alertes Value Bets.")
     else:
-        restants = max(0, 10 - int(u_data.get("essai") or 0))
-        st.warning(f"🆓 **Mode Découverte** : il te reste **{restants} analyse(s) gratuite(s)** sur 10 (moteurs V2 à 🦖 V5 Darwin).")
+        trial_info = get_user_trial_info(email, sb)
+        if trial_info.get("active"):
+            st.info(f"🎁 **Essai gratuit VIP Pro actif** — Il vous reste **{trial_info.get('days_left', 0)} jour(s)** d'accès complet.")
+        elif not trial_info.get("used"):
+            if st.button("🎁 Activer mon essai gratuit de 7 jours (VIP Pro)", type="primary", use_container_width=True):
+                if start_free_trial(email, sb):
+                    st.success("✅ Essai gratuit de 7 jours activé !")
+                    st.rerun()
 
+    # Tableau comparatif
     st.markdown("""
 
-    | Fonctionnalité | 🆓 Découverte | 👑 VIP Pro | 🌌 VIP Oracle |
-    | :--- | :---: | :---: | :---: |
-    | **Tarif Mensuel** | **0 €** | **4,90 € / mois** | **9,90 € / mois** |
-    | **Tarif Annuel** *(Économie -49 %)* | **0 €** | **29,90 € / an** | **59,90 € / an** |
-    | **📸 Scan Capture Bookmaker IA en 1 clic** | 10 essais | ✅ Illimité | ✅ Illimité |
-    | **Moteurs ⚡ V2, 🧬 V3, 🤖 V4 & 🦖 V5 Darwin** | 10 essais | ✅ Illimité | ✅ Illimité |
-    | **⚛️ V6 Quant & 👑 V7 Apex + Mode Coupe 🏆** | 🔒 | ✅ Inclus | ✅ Inclus |
-    | **🔬 Spécialisation Chirurgicale Top 3 IA** | 🔒 | ✅ Inclus | ✅ Inclus |
-    | **🌌 V8 Oracle (Évolution dirigée & Smart Money)** | 🔒 | 🔒 | ✅ **Exclusif** |
-    """)
+| Fonctionnalité | Gratuit | 👑 VIP Pro | 🌌 VIP Oracle |
+| :--- | :---: | :---: | :---: |
+| Suivi Bankroll & Statistiques | ✅ | ✅ | ✅ |
+| Calculateur de mise & Cotes | ✅ | ✅ | ✅ |
+| Pronostics IA & Probabilités réelles | 2 / jour | Illimité | Illimité + Multi-modèles |
+| Détecteur Value Bets (+EV) | ❌ | ✅ | ✅ + Alertes temps réel |
+| Critère de Kelly automatique | ❌ | ✅ | ✅ + Gestion multi-bankrolls |
+| Scan Ticket OCR (Photo bookmaker) | 3 / mois | Illimité | Illimité |
+| Coach IA & Analyse de biais | ❌ | Basique | ✅ Illimité + Rapports PDF |
+""")
 
+    st.divider()
+
+    # Boutons de souscription (Google Play natif sur Android / Stripe sur Web)
     if is_android:
         c_pro, c_orc = st.columns(2)
         with c_pro:
             st.markdown("#### 👑 VIP Pro")
             st.caption("4,90 €/mois • ou **29,90 €/an** (-49 %)")
-            if st.button("👑 VIP Pro • 4,90 €/mois", key="gp_pro_m", use_container_width=True):
-                _trigger_gp("vip_pro", "pro-mensuel")
-            if st.button("👑 VIP Pro • 29,90 €/an", key="gp_pro_y", type="secondary" if is_pro else "primary", use_container_width=True):
-                _trigger_gp("vip_pro", "pro-annuel")
+            st.link_button("👑 VIP Pro • 4,90 €/mois", "?platform=android&tab=vip&gp_buy=vip_pro:pro-mensuel", use_container_width=True)
+            st.link_button("👑 VIP Pro • 29,90 €/an", "?platform=android&tab=vip&gp_buy=vip_pro:pro-annuel", type="secondary" if is_pro else "primary", use_container_width=True)
         with c_orc:
             st.markdown("#### 🌌 VIP Oracle")
             st.caption("9,90 €/mois • ou **59,90 €/an** (-49 %)")
-            if st.button("🌌 VIP Oracle • 9,90 €/mois", key="gp_orc_m", type="primary", use_container_width=True):
-                _trigger_gp("vip_oracle", "oracle-mensuel")
-            if st.button("🌌 VIP Oracle • 59,90 €/an", key="gp_orc_y", use_container_width=True):
-                _trigger_gp("vip_oracle", "oracle-annuel")
+            st.link_button("🌌 VIP Oracle • 9,90 €/mois", "?platform=android&tab=vip&gp_buy=vip_oracle:oracle-mensuel", type="primary", use_container_width=True)
+            st.link_button("🌌 VIP Oracle • 59,90 €/an", "?platform=android&tab=vip&gp_buy=vip_oracle:oracle-annuel", use_container_width=True)
         st.caption("🔒 Paiement sécurisé via Google Play • Résiliable à tout moment dans vos abonnements Google Play.")
     else:
-        c_pro, c_orc = st.columns(2)
-        with c_pro:
+        c1, c2 = st.columns(2)
+        with c1:
             st.markdown("#### 👑 VIP Pro")
-            st.caption("4,90 €/mois • ou **29,90 €/an** (-49 %)")
-            st.link_button("👑 VIP Pro • 4,90 €/mois", _pay_link(STRIPE_PRO_M, user), use_container_width=True)
-            st.link_button("👑 VIP Pro • 29,90 €/an", _pay_link(STRIPE_PRO_Y, user), type="secondary" if is_pro else "primary", use_container_width=True)
-        with c_orc:
-            st.markdown("#### 🌌 VIP Oracle")
-            st.caption("9,90 €/mois • ou **59,90 €/an** (-49 %)")
-            st.link_button("🌌 VIP Oracle • 9,90 €/mois", _pay_link(STRIPE_ORC_M, user), type="primary", use_container_width=True)
-            st.link_button("🌌 VIP Oracle • 59,90 €/an", _pay_link(STRIPE_ORC_Y, user), use_container_width=True)
-        st.caption("🔒 Paiement sécurisé par carte bancaire via Stripe • Activation immédiate.")
-
-    st.caption("⚠️ *Les performances affichées dans l'Arène IA proviennent de simulations historiques (backtests) et ne garantissent pas les résultats futurs.*")
-    st.divider()
-    with st.expander("🎟️ Activer un Code Promo / Accès Testeur", expanded=True):
-        code_in = st.text_input("Entre ton code d'activation", key="vip_code_input").strip().upper()
-        if st.button("Valider le code", use_container_width=True):
-            if code_in and code_in in {CODE_PROMO_ORC, "ORACLE2026"}:
-                u_data.update(is_pro=True, is_oracle=True, vip_tier="oracle")
-                db[user] = u_data; save_db(db)
-                st.success("✅ Code **VIP ORACLE** validé ! Accès intégral à **🌌 V8 Oracle**, **👑 V7 Apex** et **⚛️ V6 Quant**.")
-                st.rerun()
-            elif code_in and (code_in in {CODE_PROMO_VIP, "SMARTSTAKE2026"} or redeem_vip_code(code_in, user)):
-                u_data.update(is_pro=True, vip_tier="pro")
-                db[user] = u_data; save_db(db)
-                st.success("✅ Code **VIP PRO** validé ! **👑 V7 Apex** & **⚛️ V6 Quant** débloqués.")
-                st.rerun()
+            st.caption("**4,90 € / mois** ou **29,90 € / an** (2 mois offerts)")
+            if STRIPE_ENABLED:
+                url_pro_m = get_pro_checkout_url(email, annual=False)
+                url_pro_y = get_pro_checkout_url(email, annual=True)
+                if url_pro_m:
+                    st.link_button("👑 Passer VIP Pro (4,90 €/mois)", url_pro_m, use_container_width=True)
+                if url_pro_y:
+                    st.link_button("👑 Passer VIP Pro Annuel (29,90 €/an)", url_pro_y, type="primary", use_container_width=True)
             else:
-                st.error("Code invalide.")
-                
+                st.warning("Configuration Stripe en attente.")
+
+        with c2:
+            st.markdown("#### 🌌 VIP Oracle")
+            st.caption("**9,90 € / mois** ou **59,90 € / an** (2 mois offerts)")
+            if STRIPE_ENABLED:
+                url_orc_m = get_oracle_checkout_url(email, annual=False)
+                url_orc_y = get_oracle_checkout_url(email, annual=True)
+                if url_orc_m:
+                    st.link_button("🌌 Passer VIP Oracle (9,90 €/mois)", url_orc_m, use_container_width=True)
+                if url_orc_y:
+                    st.link_button("🌌 Passer VIP Oracle Annuel (59,90 €/an)", url_orc_y, type="primary", use_container_width=True)
+            else:
+                st.warning("Configuration Stripe en attente.")
+
+        if is_pro and STRIPE_ENABLED:
+            portal_url = get_stripe_portal_url(email)
+            if portal_url:
+                st.link_button("⚙️ Gérer ou résilier mon abonnement (Portail Stripe)", portal_url, use_container_width=True)
+
+    st.divider()
+
+    # Code promo & Parrainage
+    with st.expander("🎟️ Code Promo & Parrainage"):
+        col_p1, col_p2 = st.columns(2)
+        with col_p1:
+            promo_input = st.text_input("Entrer un code promo", key="vip_promo_code").strip()
+            if st.button("Appliquer le code", key="btn_apply_promo", use_container_width=True):
+                if promo_input:
+                    ok, msg = redeem_promo_code(email, promo_input, sb)
+                    if ok:
+                        st.success(msg)
+                        st.rerun()
+                    else:
+                        st.error(msg)
+        with col_p2:
+            ref_code = get_referral_code(email, sb)
+            st.text_input("Votre code de parrainage à partager", value=ref_code, disabled=True)
+            friend_code = st.text_input("Code d'un parrain", key="vip_friend_code").strip()
+            if st.button("Valider le parrainage", key="btn_apply_ref", use_container_width=True):
+                if friend_code:
+                    ok, msg = apply_referral_code(email, friend_code, sb)
+                    if ok:
+                        st.success(msg)
+                        st.rerun()
+                    else:
+                        st.error(msg)
+                                                 
