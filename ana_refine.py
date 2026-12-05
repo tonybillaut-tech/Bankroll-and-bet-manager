@@ -67,11 +67,11 @@ def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
                 avg_p = sum(it[f"p{side_k.lower()}"] for it in res["ref"]) / len(res["ref"])
                 if base_vbs and top_lbl not in base_vbs:
                     st.error(f"🛑 **Contradiction frontale** : l'analyse classique voit **{base_vbs[0]}** mais la spécialisation vote **{top_lbl}** → **Abstention conseillée (0 €)**.")
-                elif mkt[side_k] < avg_p * 0.48 and (avg_p - mkt[side_k]) >= 22.0:
-                    st.warning(f"⚡ **Alerte Cote Fraîche ({mkt[side_k]}% marché vs {avg_p:.1f}% IA)** : anomalie majeure de cote (info compo/blessé probable) → réduire la mise Kelly à **50%**.")
+                elif mkt[side_k] < avg_p * 0.62:
+                    st.warning(f"⚡ **Alerte Cote Fraîche ({mkt[side_k]}% marché vs {avg_p:.1f}% IA)** : forte méfiance des bookmakers (info compo/blessé probable) → réduire la mise Kelly à **50%**.")
                 elif nb_v >= 2:
                     coef = 100 if nb_v == 3 else 75
                     st.success(f"✅ **Signal Confirmé ({nb_v}/3)** sur **{top_lbl}** → Confiance Kelly conseillée : **{coef}%**.")
                 else:
                     st.warning(f"⚠️ **Signal Isolé (1/3)** sur **{top_lbl}** → Prudence : réduire la mise Kelly à **50%**.")
-                    
+        
