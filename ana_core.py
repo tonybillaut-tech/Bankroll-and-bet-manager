@@ -27,6 +27,9 @@ def pick_opt(titre, opts, key, idx=0):
 
 def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     df_s = df.tail(120).reset_index(drop=True)
+    teams_s = set(df_s["HomeTeam"]).union(df_s["AwayTeam"])
+    if eq1 not in teams_s or eq2 not in teams_s:
+        df_s = df.reset_index(drop=True)
     if "V8" in algo:
         oc = predict_v8_oracle(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, v4c=v4c)
         if oc:
