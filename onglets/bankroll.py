@@ -1,6 +1,7 @@
 import streamlit as st
 from database import load_db, save_db
 from bk_view import render_bk_table
+from i18n import get_lang
 
 def _get_uid(db):
     if isinstance(db, dict):
@@ -20,7 +21,8 @@ def count_recent_losses(paris: list) -> int:
     return streak
 
 def render_bankroll(user_data, db, capital_actuel):
-    st.subheader("💰 Gestion de Bankroll")
+    fr = (get_lang() == "fr")
+    st.subheader("💰 Gestion de Bankroll" if fr else "💰 Bankroll Management")
     fresh_db = load_db() or db
     uid = _get_uid(fresh_db)
     u_fresh = fresh_db.get(uid, user_data) if uid else user_data
@@ -34,23 +36,47 @@ def render_bankroll(user_data, db, capital_actuel):
             mise, cote = float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0), float(p.get("Cote", 1.0) or 1.0)
             mises_en_cours += mise; gains_potentiels += mise * cote
 
-    st.metric("💰 Montant de la Bankroll", f"{capital_actuel:.2f} €", delta=f"{round(capital_actuel - cap_depart, 2):+.2f} € vs départ ({cap_depart:.2f} €)")
+    st.metric(
+        "💰 Montant de la Bankroll" if fr else "💰 Current Bankroll",
+        f"{capital_actuel:.2f} €",
+        delta=f"{round(capital_actuel - cap_depart, 2):+.2f} € {'vs départ' if fr else 'vs start'} ({cap_depart:.2f} €)"
+    )
     c1, c2 = st.columns(2)
-    c1.metric("📈 Si gain(s)", f"{round(capital_actuel + gains_potentiels, 2):.2f} €", delta=f"+{gains_potentiels:.2f} €" if mises_en_cours > 0 else "Aucun pari en cours")
-    c2.metric("📉 Si perte(s)", f"{round(capital_actuel, 2):.2f} €", delta=f"-{mises_en_cours:.2f} € engagés" if mises_en_cours > 0 else "0.00 € en jeu", delta_color="inverse" if mises_en_cours > 0 else "off")
+    c1.metric(
+        "📈 Si gain(s)" if fr else "📈 If won",
+        f"{round(capital_actuel + gains_potentiels, 2):.2f} €",
+        delta=f"+{gains_potentiels:.2f} €" if mises_en_cours > 0 else ("Aucun pari en cours" if fr else "No pending bets")
+    )
+    c2.metric(
+        "📉 Si perte(s)" if fr else "📉 If lost",
+        f"{round(capital_actuel, 2):.2f} €",
+        delta=f"-{mises_en_cours:.2f} € {'engagés' if fr else 'at risk'}" if mises_en_cours > 0 else ("0.00 € en jeu" if fr else "0.00 € at risk"),
+        delta_color="inverse" if mises_en_cours > 0 else "off"
+    )
 
     pertes_suite = count_recent_losses(paris)
     dd_default = bool(st.session_state.get("anti_drawdown", u_fresh.get("anti_drawdown", False)))
-    dd_on = st.toggle("🛡️ Bouclier Anti-Drawdown (mise ÷ 2 après 3 pertes d'affilée)", value=dd_default, key="tgl_anti_dd")
+    dd_on = st.toggle(
+        "🛡️ Bouclier Anti-Drawdown (mise ÷ 2 après 3 pertes d'affilée)" if fr else "🛡️ Anti-Drawdown Shield (stake ÷ 2 after 3 consecutive losses)",
+        value=dd_default,
+        key="tgl_anti_dd"
+    )
     if dd_on != dd_default:
         st.session_state["anti_drawdown"] = dd_on; u_fresh["anti_drawdown"] = dd_on
         if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
     st.session_state["dd_factor"] = 0.5 if (dd_on and pertes_suite >= 3) else 1.0
     if dd_on:
-        st.warning(f"🛡️ **Bouclier actif ({pertes_suite} pertes)** : mises réduites de **50 %**.") if pertes_suite >= 3 else st.caption(f"🛡️ Bouclier armé • Série : **{pertes_suite} / 3** perte(s).")
+        if pertes_suite >= 3:
+            st.warning(f"🛡️ **Bouclier actif ({pertes_suite} pertes)** : mises réduites de **50 %**." if fr else f"🛡️ **Shield active ({pertes_suite} losses)**: stakes reduced by **50%**.")
+        else:
+            st.caption(f"🛡️ Bouclier armé • Série : **{pertes_suite} / 3** perte(s)." if fr else f"🛡️ Shield armed • Streak: **{pertes_suite} / 3** loss(es).")
 
     r_cur = float(st.session_state.get("risque_max", u_fresh.get("risque_max") or 5.0))
-    st.caption(f"🎯 Profil de risque Kelly : **{r_cur:.1f} %** *(Prudent 2% • Équilibré 5% • Offensif 8%)*")
+    st.caption(
+        f"🎯 Profil de risque Kelly : **{r_cur:.1f} %** *(Prudent 2% • Équilibré 5% • Offensif 8%)*"
+        if fr else
+        f"🎯 Kelly risk profile: **{r_cur:.1f}%** *(Conservative 2% • Balanced 5% • Aggressive 8%)*"
+    )
     rc1, rc2, rc3 = st.columns(3)
     for col_r, lbl_r, val_r in ((rc1, "🛡️ 2 %", 2.0), (rc2, "⚖️ 5 %", 5.0), (rc3, "🔥 8 %", 8.0)):
         if col_r.button(lbl_r, key=f"rk_p_{int(val_r)}", type="primary" if abs(r_cur - val_r) < 0.1 else "secondary", use_container_width=True):
@@ -58,15 +84,26 @@ def render_bankroll(user_data, db, capital_actuel):
             if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
             st.rerun()
 
-    with st.expander("⚙️ Modifier la Bankroll ou le Risque précis", expanded=False):
-        nouveau_solde = st.number_input("Nouveau solde de Bankroll (€)", 1.0, 100000.0, float(capital_actuel), step=5.0, key="in_bk_act")
-        r_custom = st.number_input("Risque max personnalisé (%)", 1.0, 10.0, r_cur, step=0.5, key="in_bk_rsk")
-        if st.button("💾 Enregistrer ces paramètres", type="primary", use_container_width=True):
+    with st.expander("⚙️ Modifier la Bankroll ou le Risque précis" if fr else "⚙️ Edit Bankroll or Exact Risk", expanded=False):
+        nouveau_solde = st.number_input("Nouveau solde de Bankroll (€)" if fr else "New Bankroll balance (€)", 1.0, 100000.0, float(capital_actuel), step=5.0, key="in_bk_act")
+        r_custom = st.number_input("Risque max personnalisé (%)" if fr else "Custom max risk (%)", 1.0, 10.0, r_cur, step=0.5, key="in_bk_rsk")
+        if st.button("💾 Enregistrer ces paramètres" if fr else "💾 Save settings", type="primary", use_container_width=True):
             u_fresh["capital_depart"] = max(0.0, round(cap_depart + (float(nouveau_solde) - float(capital_actuel)), 2))
             u_fresh["risque_max"] = float(r_custom); st.session_state["risque_max"] = float(r_custom)
             if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-            st.session_state["flash_msg"] = f"💾 Paramètres enregistrés ({float(nouveau_solde):.2f} € • Risque {float(r_custom):.1f} %)"; st.rerun()
+            st.session_state["flash_msg"] = (
+                f"💾 Paramètres enregistrés ({float(nouveau_solde):.2f} € • Risque {float(r_custom):.1f} %)"
+                if fr else
+                f"💾 Settings saved ({float(nouveau_solde):.2f} € • Risk {float(r_custom):.1f}%)"
+            )
+            st.rerun()
 
-    if paris: render_bk_table(fresh_db, uid, u_fresh, paris)
-    else: st.info("Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse.")
-    
+    if paris:
+        render_bk_table(fresh_db, uid, u_fresh, paris)
+    else:
+        st.info(
+            "Aucun pari enregistré pour le moment. Lance une analyse dans l'onglet ⚽ Analyse."
+            if fr else
+            "No bets recorded yet. Run an analysis in the ⚽ Analysis tab."
+        )
+        
