@@ -5,6 +5,36 @@ from quant import evolve_quant
 from apex import evolve_apex
 from oracle import evolve_oracle
 
+def get_refine_factor(res, dnb):
+    ref = res.get("ref")
+    if not ref:
+        return 1.0, ""
+    eq1, eq2, c1, cn, c2 = res["eq1"], res["eq2"], res["c1"], res["cn"], res["c2"]
+    tot_b = max(1.0, res["t1"] + res["tn"] + res["t2"])
+    base_c = [(f"1 DNB ({eq1})", 1.0 + res["t2"]/max(1.0, res["t1"]), c1*(cn-1)/cn), (f"2 DNB ({eq2})", 1.0 + res["t1"]/max(1.0, res["t2"]), c2*(cn-1)/cn)] if dnb else [(f"Victoire {eq1} (1)", tot_b/max(1.0, res["t1"]), c1), ("Match Nul (N)", tot_b/max(1.0, res["tn"]), cn), (f"Victoire {eq2} (2)", tot_b/max(1.0, res["t2"]), c2)]
+    base_edges = {lbl: ((cr / ct) - 1.0) * 100.0 for lbl, ct, cr in base_c if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50}
+    inv_s = (1.0 / c1) + (1.0 / cn) + (1.0 / c2)
+    mkt = {"1": round((1.0 / c1) * 100 / inv_s, 1), "N": round((1.0 / cn) * 100 / inv_s, 1), "2": round((1.0 / c2) * 100 / inv_s, 1)}
+    votes = {}
+    for it in ref:
+        if it["vb"]:
+            votes[it["vb"][1]] = votes.get(it["vb"][1], 0) + 1
+    if not votes:
+        return 0.0, "Abstention 3/3"
+    top_lbl, nb_v = max(votes.items(), key=lambda x: x[1])
+    side_k = "1" if "(1)" in top_lbl or "1 DNB" in top_lbl else ("2" if "(2)" in top_lbl or "2 DNB" in top_lbl else "N")
+    avg_p = sum(it[f"p{side_k.lower()}"] for it in ref) / len(ref)
+    edge_base = base_edges.get(top_lbl, 0.0)
+    if base_edges and top_lbl not in base_edges:
+        return 0.0, "Contradiction"
+    if mkt[side_k] < avg_p * 0.65 or edge_base >= 45.0:
+        return 0.50, "Cote Fraîche 50%"
+    if nb_v == 3:
+        return 1.0, "Confirmé 3/3"
+    if nb_v == 2:
+        return 0.75, "Confirmé 2/3 (75%)"
+    return 0.50, "Isolé 1/3 (50%)"
+
 def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
     if st.button(f"🔬 Entraîner & Affiner le Top 3 IA sur {eq1} vs {eq2}", key="btn_ref_t3", use_container_width=True):
         bar = st.progress(0.05, text=f"📂 1/5 • Extraction des confrontations de {eq1} & {eq2}...")
