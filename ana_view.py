@@ -2,7 +2,7 @@ import streamlit as st
 import math
 from datetime import datetime
 from database import save_db
-from ana_refine import render_refine
+from ana_refine import render_refine, get_refine_factor
 
 def _sync_lambdas(t1, t2, l1, l2):
     tot_l = max(1.2, float(l1) + float(l2))
@@ -31,6 +31,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     eq1, eq2 = res["eq1"], res["eq2"]
     t1, tn, t2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["c1"], res["cn"], res["c2"], res["dnb"]
     l1, l2 = _sync_lambdas(t1, t2, res["l1"], res["l2"])
+    ref_mult, ref_tag = get_refine_factor(res, dnb) if is_pro else (1.0, "")
     if res.get("q_info"): st.caption(res["q_info"])
     m1, mn, m2 = st.columns(3)
     m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste {100/max(1.0, t1):.2f}")
@@ -43,13 +44,18 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         edge = ((c_re / c_th) - 1.0) * 100.0
         if edge >= 8.0 and c_re >= 1.50:
             found = True
-            mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m, 2)
-            st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
+            mise_raw = min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m
+            mise = round(mise_raw * ref_mult, 2)
+            tag_str = f" • *({ref_tag})*" if ref_tag and ref_mult < 1.0 else ""
+            st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**{tag_str}")
             ab1, ab2 = st.columns(2)
             e_pan = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": mise, "Statut": "🛒 Panier"}
             e_val = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"}
             ab1.button("🛒 Ajouter au panier", key=f"br_{eq1}_{eq2}_{idx}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_pan, f"🛒 Ajouté au panier : {lbl} @ {c_re:.2f}"))
-            ab2.button(f"📥 Valider ({mise:.2f} €)", key=f"sv_{eq1}_{eq2}_{idx}", type="primary", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_val, f"✅ Pari validé : {lbl} @ {c_re:.2f} ({mise:.2f} €)"))
+            if mise > 0:
+                ab2.button(f"📥 Valider ({mise:.2f} €)", key=f"sv_{eq1}_{eq2}_{idx}", type="primary", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_val, f"✅ Pari validé : {lbl} @ {c_re:.2f} ({mise:.2f} €)"))
+            else:
+                ab2.button("🛑 Abstention (0 €)", key=f"sv_blk_{eq1}_{eq2}_{idx}", disabled=True, use_container_width=True)
     if not found:
         st.warning("🛡️ **Aucun Value Bet détecté** *(validation directe IA bloquée — ajout au panier autorisé pour suivre les cotes ou combiner)*.")
         best_l, _, best_re = max(cands, key=lambda x: x[2] / x[1])
@@ -62,3 +68,4 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
         for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
         st.caption(f"🛡️ Risque max : **{r_pct:.1f} %** *(réglable dans 📜 Bankroll)*")
+    
