@@ -41,10 +41,9 @@ def run_full_autocheck(user: str = ""):
     ))
 
     # 3. Flux Matchs & Bankroll
-    df_test, code_test, v4c = None, None, {}
+    df_test, v4c = None, {}
     try:
         first_lig = next(iter(CHAMPIONNATS.values()))
-        code_test = next(iter(first_lig))
         v4c = get_v4_params(db, first_lig)
         df_test, err = fetch_matches(first_lig)
         u = db.get(user, {"capital_depart": 20.0, "paris": []})
@@ -61,8 +60,7 @@ def run_full_autocheck(user: str = ""):
     # 4. Moteurs IA (V2 à V8 Oracle)
     if df_test is not None and len(df_test) >= 20:
         try:
-            eqs = sorted(set(df_test["HomeTeam"]).union(df_test["AwayTeam"]))
-            eq1, eq2 = eqs[0], eqs[1]
+            eq1, eq2 = str(df_test.iloc[-1]["HomeTeam"]), str(df_test.iloc[-1]["AwayTeam"])
             dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
             tested = []
             for eng in ("⚡ V2 Classique", "🧬 V3 Dixon-Coles", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant", "👑 V7 Apex", "🌌 V8 Oracle"):
@@ -109,4 +107,4 @@ def render_autocheck_panel(user: str = ""):
                 st.error("⚠️ **Anomalie détectée** — regarde le détail ci-dessous :" if fr else "⚠️ **Issue detected** — see details below:")
             for name, ok, detail in res:
                 st.markdown(f"{'✅' if ok else '❌'} **{name}** : `{detail}`")
-          
+        
