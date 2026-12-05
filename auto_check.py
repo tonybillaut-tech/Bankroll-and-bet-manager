@@ -60,7 +60,8 @@ def run_full_autocheck(user: str = ""):
     # 4. Moteurs IA (V2 à V8 Oracle)
     if df_test is not None and len(df_test) >= 20:
         try:
-            eq1, eq2 = str(df_test.iloc[-1]["HomeTeam"]), str(df_test.iloc[-1]["AwayTeam"])
+            eqs = sorted(set(df_test["HomeTeam"]).union(df_test["AwayTeam"]))
+            eq1, eq2 = eqs[0], eqs[1]
             dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
             tested = []
             for eng in ("⚡ V2 Classique", "🧬 V3 Dixon-Coles", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant", "👑 V7 Apex", "🌌 V8 Oracle"):
@@ -107,4 +108,4 @@ def render_autocheck_panel(user: str = ""):
                 st.error("⚠️ **Anomalie détectée** — regarde le détail ci-dessous :" if fr else "⚠️ **Issue detected** — see details below:")
             for name, ok, detail in res:
                 st.markdown(f"{'✅' if ok else '❌'} **{name}** : `{detail}`")
-        
+                
