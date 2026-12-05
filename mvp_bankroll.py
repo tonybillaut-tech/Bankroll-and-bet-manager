@@ -45,6 +45,14 @@ if not st.session_state["user"]:
 
 user = st.session_state["user"]; st.session_state["user_id"] = user
 ud = db.get(user, {"capital_depart": 20.0, "paris": [], "is_pro": False, "essai": 0})
+if is_android and st.query_params.get("gp_tier") in ("pro", "oracle"):
+    gp_t = st.query_params["gp_tier"]
+    ud.update(is_pro=True, vip_tier=gp_t, is_oracle=(gp_t == "oracle"))
+    db[user] = ud; save_db(db)
+    del st.query_params["gp_tier"]
+    st.session_state["active_tab"] = "💎 VIP"
+    st.session_state["flash_msg"] = f"✅ Abonnement **VIP {gp_t.upper()}** activé via Google Play !"
+
 cap, is_pro, ef = get_cap(ud), bool(ud.get("is_pro", False)), int(ud.get("essai") or 0)
 c1, c2, c3 = st.columns(3)
 c1.markdown(f"👤 **{user}** {'👑 `VIP PRO`' if is_pro else f'🆓 `Essai ({ef}/10)`'}"); c2.markdown(f"💰 Capital : **{cap:.2f} €**")
@@ -99,4 +107,4 @@ cp, cn = st.columns(2)
 if ci > 0 and cp.button(f"◀ {labels[ci-1]}", key="nav_prev", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci-1], mods[ci-1]; st.rerun()
 if ci < len(labels) - 1 and cn.button(f"{labels[ci+1]} ▶", key="nav_next", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci+1], mods[ci+1]; st.rerun()
 render_footer()
-                                               
+                    
