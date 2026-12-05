@@ -17,11 +17,15 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd):
         lbl_m, cote_m = opts[ch]
         b1, b2 = st.columns(2)
         if b1.button("🛒 Panier", key=f"m_br_{eq1}_{eq2}", use_container_width=True):
-            u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Cote_init": round(float(cote_m), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": round(float(m_val), 2), "Statut": "🛒 Panier"})
-            db[user] = u; save_db(db); st.session_state["flash_msg"] = f"🛒 Ajouté au panier : {lbl_m} @ {cote_m:.2f}"; st.rerun()
+            with st.spinner("Ajout..."):
+                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Cote_init": round(float(cote_m), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": round(float(m_val), 2), "Statut": "🛒 Panier"})
+                db[user] = u; save_db(db)
+            st.session_state["flash_msg"] = f"🛒 Ajouté au panier : {lbl_m} @ {cote_m:.2f}"; st.rerun()
         if b2.button(f"📥 Valider ({m_val:.2f} €)", key=f"m_ok_{eq1}_{eq2}", use_container_width=True):
-            u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
-            db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari humain validé : {lbl_m} @ {cote_m:.2f}"; st.rerun()
+            with st.spinner("Validation..."):
+                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
+                db[user] = u; save_db(db)
+            st.session_state["flash_msg"] = f"✅ Pari humain validé : {lbl_m} @ {cote_m:.2f}"; st.rerun()
 
 def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res):
     eq1, eq2 = res["eq1"], res["eq2"]
@@ -35,25 +39,31 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     tot = max(1.0, t1 + tn + t2)
     cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1_b*(cn_b-1)/cn_b), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2_b*(cn_b-1)/cn_b)] if dnb else [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1_b), ("Match Nul (N)", tot/max(1.0, tn), cn_b), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2_b)]
     found = False
-    for lbl, c_th, c_re in cands:
+    for idx, (lbl, c_th, c_re) in enumerate(cands):
         edge = ((c_re / c_th) - 1.0) * 100.0
         if edge >= 8.0 and c_re >= 1.50:
             found = True
             mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m, 2)
             st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
             ab1, ab2 = st.columns(2)
-            if ab1.button("🛒 Ajouter au panier", key=f"br_{lbl}", use_container_width=True):
-                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": mise, "Statut": "🛒 Panier"})
-                db[user] = u; save_db(db); st.session_state["flash_msg"] = f"🛒 Ajouté au panier : {lbl} @ {c_re:.2f}"; st.rerun()
-            if ab2.button(f"📥 Valider ({mise:.2f} €)", key=f"sv_{lbl}", type="primary", use_container_width=True):
-                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
-                db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari validé : {lbl} @ {c_re:.2f} ({mise:.2f} €)"; st.rerun()
+            if ab1.button("🛒 Ajouter au panier", key=f"br_{eq1}_{eq2}_{idx}", use_container_width=True):
+                with st.spinner("Ajout au panier..."):
+                    u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": mise, "Statut": "🛒 Panier"})
+                    db[user] = u; save_db(db)
+                st.session_state["flash_msg"] = f"🛒 Ajouté au panier : {lbl} @ {c_re:.2f}"; st.rerun()
+            if ab2.button(f"📥 Valider ({mise:.2f} €)", key=f"sv_{eq1}_{eq2}_{idx}", type="primary", use_container_width=True):
+                with st.spinner("Validation du pari..."):
+                    u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
+                    db[user] = u; save_db(db)
+                st.session_state["flash_msg"] = f"✅ Pari validé : {lbl} @ {c_re:.2f} ({mise:.2f} €)"; st.rerun()
     if not found:
         st.warning("🛡️ **Aucun Value Bet détecté** *(validation directe IA bloquée — ajout au panier autorisé pour suivre les cotes ou combiner)*.")
         best_l, _, best_re = max(cands, key=lambda x: x[2] / x[1])
         if st.button(f"🛒 Ajouter au panier IA ({best_l} @{best_re:.2f})", key=f"br_ia_w_{eq1}_{eq2}", use_container_width=True):
-            u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", code_fd), "Moteur": res.get("moteur", "🤖 IA"), "Match": f"{eq1} vs {eq2}", "Pronostic": best_l, "Cote": round(float(best_re), 2), "Cote_init": round(float(best_re), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": 0.0, "Statut": "🛒 Panier"})
-            db[user] = u; save_db(db); st.session_state["flash_msg"] = f"🛒 Ajouté au panier IA : {best_l} @ {best_re:.2f}"; st.rerun()
+            with st.spinner("Ajout au panier..."):
+                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", code_fd), "Moteur": res.get("moteur", "🤖 IA"), "Match": f"{eq1} vs {eq2}", "Pronostic": best_l, "Cote": round(float(best_re), 2), "Cote_init": round(float(best_re), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": 0.0, "Statut": "🛒 Panier"})
+                db[user] = u; save_db(db)
+            st.session_state["flash_msg"] = f"🛒 Ajouté au panier IA : {best_l} @ {best_re:.2f}"; st.rerun()
     manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, res.get("code", code_fd))
     if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
     gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
