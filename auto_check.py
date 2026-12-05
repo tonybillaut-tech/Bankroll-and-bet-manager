@@ -87,6 +87,15 @@ def run_full_autocheck(user: str = ""):
     except Exception as e:
         results.append(("📸 Matching Équipes OCR" if fr else "📸 OCR Team Matcher", False, str(e)))
 
+    # 6. Journal Auto-Train Nocturne
+    try:
+        t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
+        has_logs = isinstance(t_logs, list) and len(t_logs) > 0
+        last_dt = f"{t_logs[0].get('date', '—')} ({len(t_logs)} cycles)" if has_logs else "Aucun log trouvé"
+        results.append(("🧬 Auto-Train Nocturne" if fr else "🧬 Nightly Auto-Train", has_logs, last_dt))
+    except Exception as e:
+        results.append(("🧬 Auto-Train Nocturne" if fr else "🧬 Nightly Auto-Train", False, str(e)))
+
     elapsed = round(time.time() - t0, 2)
     return results, elapsed
 
@@ -94,9 +103,9 @@ def render_autocheck_panel(user: str = ""):
     fr = (get_lang() == "fr")
     with st.expander("🩺 Diagnostic & Auto-Check Système (Admin)" if fr else "🩺 System Health & Auto-Check (Admin)", expanded=False):
         st.caption(
-            "Teste automatiquement la base de données, les 9 onglets, le flux de matchs, les 7 moteurs IA et l'OCR."
+            "Teste automatiquement la base de données, les 9 onglets, le flux de matchs, les 7 moteurs IA, l'OCR et l'Auto-Train."
             if fr else
-            "Automatically tests database, all 9 tabs, match feed, all 7 AI engines, and OCR matching."
+            "Automatically tests database, all 9 tabs, match feed, all 7 AI engines, OCR matching, and Nightly Auto-Train."
         )
         if st.button("▶️ Lancer l'Auto-Check complet" if fr else "▶️ Run Full Auto-Check", type="primary", use_container_width=True, key="btn_run_autocheck"):
             with st.spinner("Diagnostic en cours..." if fr else "Running diagnostics..."):
@@ -108,4 +117,4 @@ def render_autocheck_panel(user: str = ""):
                 st.error("⚠️ **Anomalie détectée** — regarde le détail ci-dessous :" if fr else "⚠️ **Issue detected** — see details below:")
             for name, ok, detail in res:
                 st.markdown(f"{'✅' if ok else '❌'} **{name}** : `{detail}`")
-                
+                     
