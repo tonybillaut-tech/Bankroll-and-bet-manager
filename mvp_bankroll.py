@@ -137,5 +137,10 @@ if ci > 0 and cp.button(f"◀ {labels[ci-1]}", key="nav_prev", use_container_wid
     st.session_state["active_tab"], st.query_params["tab"] = labels[ci-1], mods[ci-1]; st.rerun()
 if ci < len(labels) - 1 and cn.button(f"{labels[ci+1]} ▶", key="nav_next", use_container_width=True):
     st.session_state["active_tab"], st.query_params["tab"] = labels[ci+1], mods[ci+1]; st.rerun()
+
+if str(user).lower() == "frexitony":
+    from auto_check import render_autocheck_panel
+    render_autocheck_panel(user)
+
 render_footer()
-                         
+                
