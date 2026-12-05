@@ -7,6 +7,7 @@ from ana_core import pick_opt, eval_match
 from ana_cup import render_cup
 from ana_view import render_ana_result
 from ocr_cotes import scan_bookmaker_image, match_teams_in_league
+from i18n import get_lang
 
 def _dd_factor(u):
     dd_on = bool(st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)))
@@ -19,6 +20,8 @@ def _dd_factor(u):
     return (0.5 if (dd_on and st_k >= 3) else 1.0), st_k
 
 def render_analyse(*args):
+    lang = get_lang()
+    fr = (lang == "fr")
     db = load_db()
     user, is_pro_f, cap_arg = "", False, None
     if isinstance(db, dict):
@@ -41,19 +44,32 @@ def render_analyse(*args):
         if draft.get("eq2"): st.session_state["a_eq2"] = draft["eq2"]
         c3 = draft.get("c3") or [None, None, None]
         st.session_state["_keep_cotes"] = (c3[0], c3[1], c3[2])
-        st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — ajuste les cotes puis valide !")
+        st.info(
+            f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — ajuste les cotes puis valide !"
+            if fr else
+            f"✏️ **Match reopened: {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — adjust odds then submit!"
+        )
 
-    st.subheader("⚽ Analyse Prédictive & Value Bets")
-    if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
+    st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
+    if dd_m < 1.0:
+        st.warning(
+            f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**."
+            if fr else
+            f"🛡️ **Anti-Drawdown Shield ({dd_s} losses)**: stakes reduced to **50%**."
+        )
 
-    with st.expander("📸 Remplissage express par capture bookmaker", expanded=False):
-        cap_img = st.file_uploader("Importer une capture d'écran (Winamax, Betclic, Unibet...)", type=["png", "jpg", "jpeg", "webp"], key="ocr_img_up")
-        if cap_img is not None and st.button("⚡ Extraire Ligue, Équipes & Cotes", type="primary", use_container_width=True):
-            ocr_bar = st.progress(0.20, text="🖼️ 1/3 • Optimisation & compression de la capture...")
+    with st.expander("📸 Remplissage express par capture bookmaker" if fr else "📸 Express fill via bookmaker screenshot", expanded=False):
+        cap_img = st.file_uploader(
+            "Importer une capture d'écran (Winamax, Betclic, Unibet...)" if fr else "Upload a screenshot (Bet365, Winamax, Unibet, DraftKings...)",
+            type=["png", "jpg", "jpeg", "webp"],
+            key="ocr_img_up"
+        )
+        if cap_img is not None and st.button("⚡ Extraire Ligue, Équipes & Cotes" if fr else "⚡ Extract League, Teams & Odds", type="primary", use_container_width=True):
+            ocr_bar = st.progress(0.20, text="🖼️ 1/3 • Optimisation & compression de la capture..." if fr else "🖼️ 1/3 • Optimizing & compressing screenshot...")
             time.sleep(0.10)
-            ocr_bar.progress(0.55, text="🤖 2/3 • Lecture IA de la ligue, des équipes & des cotes...")
+            ocr_bar.progress(0.55, text="🤖 2/3 • Lecture IA de la ligue, des équipes & des cotes..." if fr else "🤖 2/3 • AI reading league, teams & odds...")
             res_ocr = scan_bookmaker_image(cap_img.getvalue(), cap_img.type)
-            ocr_bar.progress(0.95, text="✅ 3/3 • Synchronisation avec SmartStake...")
+            ocr_bar.progress(0.95, text="✅ 3/3 • Synchronisation avec SmartStake..." if fr else "✅ 3/3 • Syncing with SmartStake...")
             time.sleep(0.08)
             ocr_bar.empty()
             if res_ocr.get("err"): st.error(res_ocr["err"])
@@ -63,17 +79,19 @@ def render_analyse(*args):
                 st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
                 st.rerun()
 
-    if st.toggle("🏆 Mode Coupe (2 championnats / divisions)", False, key="tgl_cup"): render_cup(db, user, u, cap, is_pro, essai, dd_m); return
+    if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode (2 leagues / divisions)", False, key="tgl_cup"):
+        render_cup(db, user, u, cap, is_pro, essai, dd_m); return
 
     cdf = st.session_state.get("custom_df")
-    ligue = pick_opt("🏟️ Compétition", (["📂 Ligue Perso (CSV)"] if isinstance(cdf, pd.DataFrame) and len(cdf) >= 10 else []) + list(CHAMPIONNATS.keys()), "a_lig")
+    custom_lbl = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
+    ligue = pick_opt("🏟️ Compétition" if fr else "🏟️ Competition", ([custom_lbl] if isinstance(cdf, pd.DataFrame) and len(cdf) >= 10 else []) + list(CHAMPIONNATS.keys()), "a_lig")
     if ligue.startswith("📂"): df, v4c, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), ""
     else:
         fd = CHAMPIONNATS.get(ligue)
         code_fd, v4c = next(iter(fd)), get_v4_params(db, fd)
-        with st.spinner("Chargement..."): df, err = fetch_matches(fd)
-        if df.empty: st.error(f"⚠️ Flux indisponible ({err})."); return
-        st.caption(f"✅ **{len(df)} matchs** • Calibration IA active")
+        with st.spinner("Chargement..." if fr else "Loading..."): df, err = fetch_matches(fd)
+        if df.empty: st.error(f"⚠️ Flux indisponible ({err})." if fr else f"⚠️ Feed unavailable ({err})."); return
+        st.caption(f"✅ **{len(df)} matchs** • Calibration IA active" if fr else f"✅ **{len(df)} matches** • AI calibration active")
 
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
     eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
@@ -83,46 +101,50 @@ def render_analyse(*args):
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
         if m1: st.session_state["a_eq1"] = m1
         if m2: st.session_state["a_eq2"] = m2
-        st.success(f"📸 **Capture reconnue :** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]} • Cotes pré-remplies !")
+        st.success(
+            f"📸 **Capture reconnue :** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]} • Cotes pré-remplies !"
+            if fr else
+            f"📸 **Screenshot recognized:** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]} • Odds pre-filled!"
+        )
 
-    lv8, lv7, lv6 = ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
-    moteurs = [lv8, lv7, lv6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
-    cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, "🤖 V4 Méta-IA")]
+    lv8 = "🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"
+    lv7 = "👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"
+    lv6 = "⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)"
+    m4 = "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"
+    m2 = "⚡ V2 Classique" if fr else "⚡ V2 Classic"
+    moteurs = [lv8, lv7, lv6, "🦖 V5 Darwin", m4, "🧬 V3 Dixon-Coles", m2]
+    cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, m4)]
     if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7), (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8)])
     _, best_m = max(cb)
     if st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs: st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
-    algo = st.selectbox(f"🧠 Moteur IA (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
+    algo = st.selectbox(f"🧠 {'Moteur IA' if fr else 'AI Engine'} (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
 
     c_eq1, c_eq2 = st.columns(2)
-    with c_eq1: eq1 = pick_opt("🏠 Domicile", eqs, "a_eq1", 0)
-    with c_eq2: eq2 = pick_opt("✈️ Extérieur", eqs, "a_eq2", 1)
-    if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
+    with c_eq1: eq1 = pick_opt("🏠 Domicile" if fr else "🏠 Home", eqs, "a_eq1", 0)
+    with c_eq2: eq2 = pick_opt("✈️ Extérieur" if fr else "✈️ Away", eqs, "a_eq2", 1)
+    if eq1 == eq2: st.warning("Choisis deux équipes différentes." if fr else "Please select two different teams."); return
 
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
     with st.form("ana_cotes_form", clear_on_submit=False):
         k1, kn, k2 = st.columns(3)
-        c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05)
-        cn_b = kn.number_input("Cote N", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05)
-        c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=kc2, placeholder="3.40", step=0.05)
-        dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
-        submitted = st.form_submit_button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True)
+        c1_b = k1.number_input("Cote 1" if fr else "Odds 1 (Home)", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05)
+        cn_b = kn.number_input("Cote N" if fr else "Odds X (Draw)", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05)
+        c2_b = k2.number_input("Cote 2" if fr else "Odds 2 (Away)", 1.01, 50.0, value=kc2, placeholder="3.40", step=0.05)
+        dnb = st.toggle("🔄 Remboursé si Nul (DNB)" if fr else "🔄 Draw No Bet (DNB)", False)
+        submitted = st.form_submit_button("🚀 Lancer l'analyse & détecter les Value Bets" if fr else "🚀 Run Analysis & Detect Value Bets", type="primary", use_container_width=True)
 
     if submitted:
-        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider."); return
+        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds before submitting."); return
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
-        if any(x in algo for x in ("V6", "V7", "V8")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
-        if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
+        if any(x in algo for x in ("V6", "V7", "V8")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !" if fr else "🔒 Reserved for VIP Pro members!"); return
+        if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées." if fr else "🔒 10 free analyses used up."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
-        bar = st.progress(0.20, text="⏳ 1/3 • Chargement des statistiques des équipes...")
+        bar = st.progress(0.20, text="⏳ 1/3 • Chargement des statistiques des équipes..." if fr else "⏳ 1/3 • Loading team statistics...")
         time.sleep(0.12)
-        bar.progress(0.55, text=f"🧠 2/3 • Exécution du moteur {' '.join(algo.split()[:2])}...")
+        bar.progress(0.55, text=f"🧠 2/3 • {'Exécution du moteur' if fr else 'Running engine'} {' '.join(algo.split()[:2])}...")
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
-        bar.progress(0.90, text="💎 3/3 • Comparaison aux cotes bookmakers & calcul Kelly...")
+        bar.progress(0.90, text="💎 3/3 • Comparaison aux cotes bookmakers & calcul Kelly..." if fr else "💎 3/3 • Comparing bookmaker odds & Kelly sizing...")
         time.sleep(0.10)
         bar.empty()
         st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
-    res = st.session_state.get("last_ana")
-    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
-        render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-        
