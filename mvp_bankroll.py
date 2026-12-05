@@ -6,13 +6,20 @@ from onglets.analyse import render_analyse
 from onglets.backtest import render_backtest
 from onglets.donnees import render_donnees
 from ui_shell import make_token, play_confirm_sound, apply_theme, render_footer
+from i18n import get_lang, set_lang, t, render_lang_selector
 
-st.set_page_config(page_title="SmartStake — Value Bet & Bankroll IA", page_icon="⚽", layout="centered")
+st.set_page_config(page_title="SmartStake — Value Bet & Bankroll AI", page_icon="⚽", layout="centered")
+lang = get_lang()
 is_android = st.query_params.get("platform", "") == "android"
 st_tab = st.query_params.get("tab", "")
 apply_theme(st_tab or "analyse")
-st.title("⚽ SmartStake")
-st.caption("v14.0 • V2 à 👑 V7 Apex & 🌌 V8 Oracle • 37 Ligues")
+
+c_head, c_lang = st.columns([3, 2])
+with c_head:
+    st.title("⚽ SmartStake")
+    st.caption(t("subtitle"))
+with c_lang:
+    render_lang_selector()
 
 db = load_db()
 if "user" not in st.session_state: st.session_state["user"] = ""
@@ -23,21 +30,29 @@ if not st.session_state["user"]:
         if m and hmac.compare_digest(st_k, make_token(m, str(db[m].get("pin_hash", "")))): st.session_state["user"] = m
 
 if not st.session_state["user"]:
-    t1, t2 = st.tabs(["🔐 Connexion", "📝 Créer un compte"])
+    t1, t2 = st.tabs([
+        "🔐 Connexion" if lang == "fr" else "🔐 Sign In",
+        "📝 Créer un compte" if lang == "fr" else "📝 Create Account"
+    ])
     with t1:
-        ui, pi = st.text_input("Identifiant", key="login_u").strip(), st.text_input("Code PIN", type="password", key="login_p").strip()
-        stay = st.checkbox("🔒 Rester connecté", value=True)
-        if st.button("Se connecter", type="primary", use_container_width=True):
+        ui = st.text_input("Identifiant" if lang == "fr" else "Username", key="login_u").strip()
+        pi = st.text_input("Code PIN" if lang == "fr" else "PIN Code", type="password", key="login_p").strip()
+        stay = st.checkbox("🔒 Rester connecté" if lang == "fr" else "🔒 Keep me signed in", value=True)
+        if st.button("Se connecter" if lang == "fr" else "Sign In", type="primary", use_container_width=True):
             mu = next((k for k in db if k != "_v4_meta" and k.lower() == ui.lower()), None)
             if mu and (not db[mu].get("pin_hash") or db[mu].get("pin_hash") == hash_pin(pi)):
                 st.session_state["user"] = mu
                 if stay: st.query_params["u"], st.query_params["t"] = mu, make_token(mu, str(db[mu].get("pin_hash", "")))
                 st.rerun()
-            else: st.error("Identifiant ou PIN incorrect.")
+            else:
+                st.error("Identifiant ou PIN incorrect." if lang == "fr" else "Invalid username or PIN.")
     with t2:
-        nu, np_i, cd = st.text_input("Identifiant", key="reg_u").strip(), st.text_input("Code PIN (4-8 car.)", type="password", key="reg_p").strip(), st.number_input("Capital (€)", 5.0, 50000.0, 20.0, step=5.0)
-        if st.button("Créer mon compte", type="primary", use_container_width=True):
-            if len(nu) < 3 or nu == "_v4_meta" or any(k.lower() == nu.lower() for k in db) or len(np_i) < 4: st.warning("Vérifie l'identifiant (≥3 car.) et le PIN (≥4 car.).")
+        nu = st.text_input("Identifiant" if lang == "fr" else "Username", key="reg_u").strip()
+        np_i = st.text_input("Code PIN (4-8 car.)" if lang == "fr" else "PIN Code (4-8 chars)", type="password", key="reg_p").strip()
+        cd = st.number_input("Capital (€)" if lang == "fr" else "Starting Bankroll (€)", 5.0, 50000.0, 20.0, step=5.0)
+        if st.button("Créer mon compte" if lang == "fr" else "Create Account", type="primary", use_container_width=True):
+            if len(nu) < 3 or nu == "_v4_meta" or any(k.lower() == nu.lower() for k in db) or len(np_i) < 4:
+                st.warning("Vérifie l'identifiant (≥3 car.) et le PIN (≥4 car.)." if lang == "fr" else "Check username (≥3 chars) and PIN (≥4 chars).")
             else:
                 ph = hash_pin(np_i); db[nu] = {"capital_depart": float(cd), "paris": [], "is_pro": False, "essai": 0, "pin_hash": ph}; save_db(db)
                 st.session_state["user"] = nu; st.query_params["u"], st.query_params["t"] = nu, make_token(nu, ph); st.rerun()
@@ -51,12 +66,18 @@ if is_android and st.query_params.get("gp_tier") in ("pro", "oracle"):
     db[user] = ud; save_db(db)
     del st.query_params["gp_tier"]
     st.session_state["active_tab"] = "💎 VIP"
-    st.session_state["flash_msg"] = f"✅ Abonnement **VIP {gp_t.upper()}** activé via Google Play !"
+    st.session_state["flash_msg"] = (
+        f"✅ Abonnement **VIP {gp_t.upper()}** activé via Google Play !"
+        if lang == "fr" else
+        f"✅ **VIP {gp_t.upper()}** subscription activated via Google Play!"
+    )
 
 cap, is_pro, ef = get_cap(ud), bool(ud.get("is_pro", False)), int(ud.get("essai") or 0)
+trial_lbl = f"🆓 `Essai ({ef}/10)`" if lang == "fr" else f"🆓 `Trial ({ef}/10)`"
+vip_badge = "🌌 `VIP ORACLE`" if ud.get("is_oracle") else ("👑 `VIP PRO`" if is_pro else trial_lbl)
 c1, c2, c3 = st.columns(3)
-c1.markdown(f"👤 **{user}** {'👑 `VIP PRO`' if is_pro else f'🆓 `Essai ({ef}/10)`'}"); c2.markdown(f"💰 Capital : **{cap:.2f} €**")
-if c3.button("🚪 Quitter", use_container_width=True):
+c1.markdown(f"👤 **{user}** {vip_badge}"); c2.markdown(f"{t('capital_label')} **{cap:.2f} €**")
+if c3.button(t("logout_btn"), use_container_width=True):
     st.session_state["user"] = st.session_state["user_id"] = ""
     for qp in ("u", "t", "tab"):
         if qp in st.query_params: del st.query_params[qp]
@@ -69,13 +90,23 @@ for _, mn, _ in pkgutil.iter_modules(["onglets"]):
             mod = importlib.import_module(f"onglets.{mn}")
             fn = next((v for k, v in inspect.getmembers(mod, inspect.isfunction) if k.startswith("render_")), None)
             if fn:
-                if "panier" in mn: pan_nav.append(("🛒 Panier", mn, fn))
-                else: extra.append(("📜 Bankroll" if ("bank" in mn or "hist" in mn) else ("📈 Stats" if "stat" in mn else ("💎 VIP" if ("vip" in mn or "abo" in mn) else ("📘 Guide" if ("info" in mn or "guide" in mn) else ("🛡️ Charte" if "charte" in mn else f"📌 {mn.capitalize()}")))), mn, fn))
+                if "panier" in mn:
+                    pan_nav.append((t("nav_panier"), mn, fn))
+                else:
+                    lbl = (
+                        t("nav_bankroll") if ("bank" in mn or "hist" in mn) else
+                        (t("nav_stats") if "stat" in mn else
+                        (t("nav_vip") if ("vip" in mn or "abo" in mn) else
+                        (t("nav_guide") if ("info" in mn or "guide" in mn) else
+                        (t("nav_charte") if "charte" in mn else f"📌 {mn.capitalize()}"))))
+                    )
+                    extra.append((lbl, mn, fn))
         except Exception: pass
 
-nav = [("⚽ Analyse", "analyse", None)] + pan_nav + [("📊 Backtest", "backtest", None), ("📂 CSV", "donnees", None)] + extra
+nav = [(t("nav_analyse"), "analyse", None)] + pan_nav + [(t("nav_backtest"), "backtest", None), (t("nav_csv"), "donnees", None)] + extra
 labels, mods = [item[0] for item in nav], [item[1] for item in nav]
-if st.session_state.get("active_tab") not in labels: st.session_state["active_tab"] = labels[mods.index(st_tab)] if st_tab in mods else next(iter(labels))
+if st.session_state.get("active_tab") not in labels:
+    st.session_state["active_tab"] = labels[mods.index(st_tab)] if st_tab in mods else next(iter(labels))
 ci = labels.index(st.session_state["active_tab"]); _, cm, cfn = nav[ci]
 if cm != (st_tab or "analyse"): apply_theme(cm)
 
@@ -104,7 +135,9 @@ elif cfn:
 
 st.divider()
 cp, cn = st.columns(2)
-if ci > 0 and cp.button(f"◀ {labels[ci-1]}", key="nav_prev", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci-1], mods[ci-1]; st.rerun()
-if ci < len(labels) - 1 and cn.button(f"{labels[ci+1]} ▶", key="nav_next", use_container_width=True): st.session_state["active_tab"], st.query_params["tab"] = labels[ci+1], mods[ci+1]; st.rerun()
+if ci > 0 and cp.button(f"◀ {labels[ci-1]}", key="nav_prev", use_container_width=True):
+    st.session_state["active_tab"], st.query_params["tab"] = labels[ci-1], mods[ci-1]; st.rerun()
+if ci < len(labels) - 1 and cn.button(f"{labels[ci+1]} ▶", key="nav_next", use_container_width=True):
+    st.session_state["active_tab"], st.query_params["tab"] = labels[ci+1], mods[ci+1]; st.rerun()
 render_footer()
-                    
+    
