@@ -1,5 +1,6 @@
 import hashlib, hmac
 import streamlit as st
+from i18n import get_lang
 
 _TH = {
     "analyse": ("radial-gradient(circle at 50% 0%,#0d3b29 0%,#091c16 42%,#0b0f14 100%)", "#10b981", "rgba(16,185,129,0.28)"),
@@ -45,24 +46,44 @@ def apply_theme(mk: str):
     </style>""", unsafe_allow_html=True)
 
 def render_footer():
+    fr = (get_lang() == "fr")
     st.divider()
     s_on = st.session_state.get("sound_on", True)
-    if st.button("🔊 Effets sonores : Activés (couper)" if s_on else "🔇 Effets sonores : Coupés (activer)", key="btn_mute_ss", use_container_width=True):
+    btn_sound = (
+        ("🔊 Effets sonores : Activés (couper)" if s_on else "🔇 Effets sonores : Coupés (activer)")
+        if fr else
+        ("🔊 Sound effects: On (mute)" if s_on else "🔇 Sound effects: Muted (unmute)")
+    )
+    if st.button(btn_sound, key="btn_mute_ss", use_container_width=True):
         st.session_state["sound_on"] = not s_on
         st.rerun()
-    st.caption("🔞 **Réservé aux +18 ans.** SmartStake est un outil statistique d'aide à la décision : aucune prise de pari n'est effectuée et aucun gain n'est garanti. Jouer comporte des risques : endettement, isolement, dépendance. Aide : **09 74 75 13 13** (appel non surtaxé) ou [joueurs-info-service.fr](https://joueurs-info-service.fr)")
-    with st.expander("⚖️ Mentions légales, CGU & Confidentialité (RGPD)", expanded=False):
-        st.markdown("""
+
+    if fr:
+        st.caption("🔞 **Réservé aux +18 ans.** SmartStake est un outil statistique d'aide à la décision : aucune prise de pari n'est effectuée et aucun gain n'est garanti. Jouer comporte des risques : endettement, isolement, dépendance. Aide : **09 74 75 13 13** (appel non surtaxé) ou [joueurs-info-service.fr](https://joueurs-info-service.fr)")
+    else:
+        st.caption("🔞 **18+ Only.** SmartStake is a statistical decision-support tool: no real-money bets are placed and no profits are guaranteed. Gambling involves risks: debt, isolation, addiction. Need help? Visit [begambleaware.org](https://begambleaware.org) or call **1-800-GAMBLER**.")
+
+    with st.expander("⚖️ Mentions légales, CGU & Confidentialité (RGPD)" if fr else "⚖️ Legal Notice, Terms & Privacy Policy (GDPR)", expanded=False):
+        if fr:
+            st.markdown("""
 * **Éditeur :** SmartStake • Contact : `tonybillaut.tech@gmail.com` • Hébergement sécurisé (Streamlit Cloud & Supabase EU).
 * **Nature du service :** Logiciel d'analyse mathématique et de simulation de gestion de bankroll. SmartStake n'est pas un opérateur de jeux d'argent (ANJ) et n'encaisse aucune mise.
 * **Données personnelles (RGPD) :** Seuls votre identifiant, votre code PIN chiffré (SHA-256) et votre historique de simulation sont conservés. Suppression intégrale sur simple demande par e-mail.
 * **Propriété intellectuelle :** Algorithmes, architecture et interface protégés © 2026 SmartStake.
-        """)
+            """)
+        else:
+            st.markdown("""
+* **Publisher:** SmartStake • Contact: `tonybillaut.tech@gmail.com` • Secure hosting (Streamlit Cloud & Supabase EU).
+* **Nature of Service:** Mathematical sports analytics and bankroll simulation software. SmartStake is not a licensed gambling operator and does not accept real-money wagers.
+* **Personal Data (GDPR):** Only your username, encrypted PIN (SHA-256), and simulation history are stored. Full account deletion available anytime upon email request.
+* **Intellectual Property:** Algorithms, architecture, and interface protected © 2026 SmartStake.
+            """)
+
     st.components.v1.html("""<script>
     try {
       const win = window.parent, doc = win.document;
-      if (!doc._ssSoundV6) {
-        doc._ssSoundV6 = true;
+      if (!doc._ssSoundV7) {
+        doc._ssSoundV7 = true;
         win._ssLastBeep = 0;
         const beep = (notes) => {
           if (win.localStorage && win.localStorage.getItem('ss_muted') === '1') return;
@@ -88,18 +109,18 @@ def render_footer():
           const el = e.target && e.target.closest ? e.target.closest('button, [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-secondary"], [data-testid="stFormSubmitButton"] button') : null;
           if (!el) return;
           const t = (el.innerText || el.textContent || '').replace(/\\uFE0F/g, '').trim();
-          if (t.includes('Effets sonores')) {
-            const muteNow = t.includes('Activés');
+          if (t.includes('Effets sonores') || t.includes('Sound effects')) {
+            const muteNow = t.includes('Activés') || t.includes('On (mute)');
             if (win.localStorage) win.localStorage.setItem('ss_muted', muteNow ? '1' : '0');
             if (!muteNow) beep([[587.33, 0, 0.12], [880, 0.09, 0.22]]);
             return;
           }
-          if (t.includes('\\u{1F5D1}') || /suppr|retirer|effacer/i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
-          else if (/lancer|analyse|duel|tournoi|affiner/i.test(t) && !t.startsWith('\\u26BD')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
-          else if (/valider|\\u25B6|\\u{1F4E5}|\\u2705|\\u274C/u.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
-          else if (/ajouter/i.test(t)) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
+          if (t.includes('\\u{1F5D1}') || /suppr|retirer|effacer|delete|remove|del\./i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
+          else if (/lancer|analyse|analysis|duel|tournoi|tournament|affiner|run|start/i.test(t) && !t.startsWith('\\u26BD')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
+          else if (/valider|place bet|settle|submit|\\u25B6|\\u{1F4E5}|\\u2705|\\u274C/iu.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
+          else if (/ajouter|add to/i.test(t)) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
         }, true);
       }
     } catch(e) {}
     </script>""", height=0)
-    
+        
