@@ -17,10 +17,29 @@ def _pay_link(base_url: str, user: str) -> str:
     sep = "&" if "?" in base_url else "?"
     return f"{base_url}{sep}client_reference_id={user}" if "://stripe.com" in base_url else base_url
 
+def _trigger_gp(prod_id: str, plan_id: str):
+    st.components.v1.html(f"""<script>
+    try {{
+      const w = window.parent;
+      if (w.AndroidBilling) {{ w.AndroidBilling.buy('{prod_id}', '{plan_id}'); }}
+      else if (window.AndroidBilling) {{ window.AndroidBilling.buy('{prod_id}', '{plan_id}'); }}
+    }} catch(e) {{}}
+    </script>""", height=0)
+
 def render_vip(db, user, is_pro, is_android=False):
     st.subheader("💎 Offres & Abonnements SmartStake")
     u_data = db.get(user, {}) if isinstance(db, dict) else {}
     tier = str(u_data.get("vip_tier") or ("oracle" if u_data.get("is_oracle") else ("pro" if is_pro else "free"))).lower()
+
+    gp_t = st.query_params.get("gp_tier", "")
+    if is_android and gp_t in ("pro", "oracle"):
+        u_data["is_pro"] = True
+        u_data["vip_tier"] = gp_t
+        if gp_t == "oracle": u_data["is_oracle"] = True
+        db[user] = u_data; save_db(db)
+        is_pro, tier = True, gp_t
+        del st.query_params["gp_tier"]
+        st.balloons()
 
     if st.query_params.get("vip_ok") in ("1", "oracle"):
         t_req = "oracle" if st.query_params.get("vip_ok") == "oracle" else "pro"
@@ -49,6 +68,7 @@ def render_vip(db, user, is_pro, is_android=False):
     | :--- | :---: | :---: | :---: |
     | **Tarif Mensuel** | **0 €** | **4,90 € / mois** | **9,90 € / mois** |
     | **Tarif Annuel** *(Économie -49 %)* | **0 €** | **29,90 € / an** | **59,90 € / an** |
+    | **📸 Scan Capture Bookmaker IA en 1 clic** | 10 essais | ✅ Illimité | ✅ Illimité |
     | **Moteurs ⚡ V2, 🧬 V3, 🤖 V4 & 🦖 V5 Darwin** | 10 essais | ✅ Illimité | ✅ Illimité |
     | **⚛️ V6 Quant & 👑 V7 Apex + Mode Coupe 🏆** | 🔒 | ✅ Inclus | ✅ Inclus |
     | **🔬 Spécialisation Chirurgicale Top 3 IA** | 🔒 | ✅ Inclus | ✅ Inclus |
@@ -56,7 +76,22 @@ def render_vip(db, user, is_pro, is_android=False):
     """)
 
     if is_android:
-        st.info("📱 **Abonnements Google Play :** sélectionne ton palier directement dans l'application Android ou active un code testeur ci-dessous.")
+        c_pro, c_orc = st.columns(2)
+        with c_pro:
+            st.markdown("#### 👑 VIP Pro")
+            st.caption("4,90 €/mois • ou **29,90 €/an** (-49 %)")
+            if st.button("👑 VIP Pro • 4,90 €/mois", key="gp_pro_m", use_container_width=True):
+                _trigger_gp("vip_pro", "pro-mensuel")
+            if st.button("👑 VIP Pro • 29,90 €/an", key="gp_pro_y", type="secondary" if is_pro else "primary", use_container_width=True):
+                _trigger_gp("vip_pro", "pro-annuel")
+        with c_orc:
+            st.markdown("#### 🌌 VIP Oracle")
+            st.caption("9,90 €/mois • ou **59,90 €/an** (-49 %)")
+            if st.button("🌌 VIP Oracle • 9,90 €/mois", key="gp_orc_m", type="primary", use_container_width=True):
+                _trigger_gp("vip_oracle", "oracle-mensuel")
+            if st.button("🌌 VIP Oracle • 59,90 €/an", key="gp_orc_y", use_container_width=True):
+                _trigger_gp("vip_oracle", "oracle-annuel")
+        st.caption("🔒 Paiement sécurisé via Google Play • Résiliable à tout moment dans vos abonnements Google Play.")
     else:
         c_pro, c_orc = st.columns(2)
         with c_pro:
@@ -88,4 +123,4 @@ def render_vip(db, user, is_pro, is_android=False):
                 st.rerun()
             else:
                 st.error("Code invalide.")
-            
+                
