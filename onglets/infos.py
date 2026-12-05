@@ -83,4 +83,21 @@ def render_guide():
 * **24/7 Cloud Training:** every night at **04:30 UTC**, evolutionary engines recalculate and save their top genomes across **37 global leagues** (viewable in **📊 Backtest > 🏆 Top 10**).
 * **🔊 Sound Feedback:** a toggle at the bottom of the screen lets you enable or mute subtle audio cues during analyses, confirmations, and deletions.
             """)
-            
+
+    with st.expander("📖 6. Lexique & Jargon expliqué" if fr else "📖 6. Betting & AI Glossary", expanded=True):
+        if fr:
+            st.markdown("""
+* **💎 Value Bet (+EV) :** pari dont la cote proposée par le bookmaker est **supérieure à la cote juste** calculée par l'IA (ex. cote bookmaker `2.40` alors que l'IA estime la vraie cote à `2.05`, soit `+17 %` d'avantage mathématique).
+* **⚖️ Cote Juste (Fair Odds) :** cote théorique reflétant exactement la probabilité estimée par l'algorithme (`100 ÷ Probabilité %`), sans marge de bookmaker.
+* **📐 Critère de Kelly :** formule mathématique qui calcule le **pourcentage optimal de ta bankroll** à miser en fonction de ton avantage (*edge*) et de la cote, afin de maximiser la croissance du capital tout en limitant le risque de ruine.
+* **🧬 Modèle Dixon-Coles :** modèle statistique de référence dans le football qui améliore la loi de Poisson classique en corrigeant la probabilité des scores faibles et serrés (`0-0`, `1-0`, `0-1`, `1-1`).
+* **⚽ Expected Goals (`xG`) :** indicateur mesurant la qualité réelle des occasions de but créées et concédées par chaque équipe plutôt que le simple score final.
+* **💼 Smart Money :** mouvements de cotes provoqués par les mises importantes des parieurs professionnels et syndicats sur le marché international.
+* **📈 ROI (Retour sur Investissement) :** pourcentage de bénéfice net par rapport au total des sommes misées (`Profit net ÷ Total misé × 100`).
+* **📉 Variance & Drawdown :** baisse temporaire du capital due au hasard statistique à court terme. Le **Bouclier Anti-Drawdown** réduit automatiquement les mises de 50 % après 3 pertes d'affilée.
+* **🔄 DNB (Draw No Bet) :** pari « Remboursé si Nul » — si le match se termine sur un score de parité, la mise est intégralement remboursée (cote 1.00).
+* **📸 OCR (Reconnaissance Optique) :** technologie d'IA qui lit automatiquement le texte et les cotes sur une capture d'écran de bookmaker.
+            """)
+        else:
+            st.markdown("""
+* **💎 Value Bet (+EV):** a bet where the bookmaker's odds are **higher than the fair odds** calculated by the AI (e.g., bookmaker offers `2.40` while the AI estimates fair odds at `2.05`, giving a `+17%` mathematical edge).
