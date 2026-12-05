@@ -20,8 +20,7 @@ def _dd_factor(u):
     return (0.5 if (dd_on and st_k >= 3) else 1.0), st_k
 
 def render_analyse(*args):
-    lang = get_lang()
-    fr = (lang == "fr")
+    fr = (get_lang() == "fr")
     db = load_db()
     user, is_pro_f, cap_arg = "", False, None
     if isinstance(db, dict):
@@ -44,33 +43,19 @@ def render_analyse(*args):
         if draft.get("eq2"): st.session_state["a_eq2"] = draft["eq2"]
         c3 = draft.get("c3") or [None, None, None]
         st.session_state["_keep_cotes"] = (c3[0], c3[1], c3[2])
-        st.info(
-            f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — ajuste les cotes puis valide !"
-            if fr else
-            f"✏️ **Match reopened: {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — adjust odds then submit!"
-        )
+        st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — ajuste les cotes !" if fr else f"✏️ **Match reopened: {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — adjust odds!")
 
     st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
     if dd_m < 1.0:
-        st.warning(
-            f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**."
-            if fr else
-            f"🛡️ **Anti-Drawdown Shield ({dd_s} losses)**: stakes reduced to **50%**."
-        )
+        st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**." if fr else f"🛡️ **Anti-Drawdown Shield ({dd_s} losses)**: stakes at **50%**.")
 
     with st.expander("📸 Remplissage express par capture bookmaker" if fr else "📸 Express fill via bookmaker screenshot", expanded=False):
-        cap_img = st.file_uploader(
-            "Importer une capture d'écran (Winamax, Betclic, Unibet...)" if fr else "Upload a screenshot (Bet365, Winamax, Unibet, DraftKings...)",
-            type=["png", "jpg", "jpeg", "webp"],
-            key="ocr_img_up"
-        )
+        cap_img = st.file_uploader("Importer une capture d'écran" if fr else "Upload a screenshot", type=["png", "jpg", "jpeg", "webp"], key="ocr_img_up")
         if cap_img is not None and st.button("⚡ Extraire Ligue, Équipes & Cotes" if fr else "⚡ Extract League, Teams & Odds", type="primary", use_container_width=True):
-            ocr_bar = st.progress(0.20, text="🖼️ 1/3 • Optimisation & compression de la capture..." if fr else "🖼️ 1/3 • Optimizing & compressing screenshot...")
+            ocr_bar = st.progress(0.25, text="🖼️ 1/3 • Optimisation..." if fr else "🖼️ 1/3 • Optimizing...")
             time.sleep(0.10)
-            ocr_bar.progress(0.55, text="🤖 2/3 • Lecture IA de la ligue, des équipes & des cotes..." if fr else "🤖 2/3 • AI reading league, teams & odds...")
+            ocr_bar.progress(0.60, text="🤖 2/3 • Lecture IA..." if fr else "🤖 2/3 • AI Reading...")
             res_ocr = scan_bookmaker_image(cap_img.getvalue(), cap_img.type)
-            ocr_bar.progress(0.95, text="✅ 3/3 • Synchronisation avec SmartStake..." if fr else "✅ 3/3 • Syncing with SmartStake...")
-            time.sleep(0.08)
             ocr_bar.empty()
             if res_ocr.get("err"): st.error(res_ocr["err"])
             else:
@@ -83,8 +68,8 @@ def render_analyse(*args):
         render_cup(db, user, u, cap, is_pro, essai, dd_m); return
 
     cdf = st.session_state.get("custom_df")
-    custom_lbl = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
-    ligue = pick_opt("🏟️ Compétition" if fr else "🏟️ Competition", ([custom_lbl] if isinstance(cdf, pd.DataFrame) and len(cdf) >= 10 else []) + list(CHAMPIONNATS.keys()), "a_lig")
+    c_lbl = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
+    ligue = pick_opt("🏟️ Compétition" if fr else "🏟️ Competition", ([c_lbl] if isinstance(cdf, pd.DataFrame) and len(cdf) >= 10 else []) + list(CHAMPIONNATS.keys()), "a_lig")
     if ligue.startswith("📂"): df, v4c, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), ""
     else:
         fd = CHAMPIONNATS.get(ligue)
@@ -101,17 +86,10 @@ def render_analyse(*args):
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
         if m1: st.session_state["a_eq1"] = m1
         if m2: st.session_state["a_eq2"] = m2
-        st.success(
-            f"📸 **Capture reconnue :** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]} • Cotes pré-remplies !"
-            if fr else
-            f"📸 **Screenshot recognized:** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]} • Odds pre-filled!"
-        )
+        st.success(f"📸 **Capture reconnue :** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}" if fr else f"📸 **Screenshot recognized:** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}")
 
-    lv8 = "🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"
-    lv7 = "👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"
-    lv6 = "⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)"
-    m4 = "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"
-    m2 = "⚡ V2 Classique" if fr else "⚡ V2 Classic"
+    lv8, lv7, lv6 = ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
+    m4, m2 = ("🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"), ("⚡ V2 Classique" if fr else "⚡ V2 Classic")
     moteurs = [lv8, lv7, lv6, "🦖 V5 Darwin", m4, "🧬 V3 Dixon-Coles", m2]
     cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, m4)]
     if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7), (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8)])
@@ -122,7 +100,7 @@ def render_analyse(*args):
     c_eq1, c_eq2 = st.columns(2)
     with c_eq1: eq1 = pick_opt("🏠 Domicile" if fr else "🏠 Home", eqs, "a_eq1", 0)
     with c_eq2: eq2 = pick_opt("✈️ Extérieur" if fr else "✈️ Away", eqs, "a_eq2", 1)
-    if eq1 == eq2: st.warning("Choisis deux équipes différentes." if fr else "Please select two different teams."); return
+    if eq1 == eq2: st.warning("Choisis deux équipes différentes." if fr else "Select two different teams."); return
 
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
     with st.form("ana_cotes_form", clear_on_submit=False):
@@ -134,17 +112,19 @@ def render_analyse(*args):
         submitted = st.form_submit_button("🚀 Lancer l'analyse & détecter les Value Bets" if fr else "🚀 Run Analysis & Detect Value Bets", type="primary", use_container_width=True)
 
     if submitted:
-        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds before submitting."); return
+        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds."); return
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
-        if any(x in algo for x in ("V6", "V7", "V8")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !" if fr else "🔒 Reserved for VIP Pro members!"); return
+        if any(x in algo for x in ("V6", "V7", "V8")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !" if fr else "🔒 VIP Pro only!"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées." if fr else "🔒 10 free analyses used up."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
-        bar = st.progress(0.20, text="⏳ 1/3 • Chargement des statistiques des équipes..." if fr else "⏳ 1/3 • Loading team statistics...")
-        time.sleep(0.12)
-        bar.progress(0.55, text=f"🧠 2/3 • {'Exécution du moteur' if fr else 'Running engine'} {' '.join(algo.split()[:2])}...")
-        t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
-        bar.progress(0.90, text="💎 3/3 • Comparaison aux cotes bookmakers & calcul Kelly..." if fr else "💎 3/3 • Comparing bookmaker odds & Kelly sizing...")
+        bar = st.progress(0.25, text="⏳ 1/3 • Chargement..." if fr else "⏳ 1/3 • Loading...")
         time.sleep(0.10)
+        bar.progress(0.65, text=f"🧠 2/3 • {'Exécution' if fr else 'Running'} {' '.join(algo.split()[:2])}...")
+        t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         bar.empty()
         st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
+    res = st.session_state.get("last_ana")
+    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
+        render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
+        
