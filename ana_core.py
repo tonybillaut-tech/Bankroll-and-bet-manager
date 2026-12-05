@@ -25,6 +25,13 @@ def pick_opt(titre, opts, key, idx=0):
                 st.rerun()
     return st.session_state[key]
 
+def _safe_probs(res_tuple):
+    t1, tn, t2, l1, l2, inf = res_tuple
+    tot = float(t1) + float(tn) + float(t2)
+    if tot < 90.0:
+        return 38.0, 31.0, 31.0, max(0.8, float(l1)), max(0.8, float(l2)), inf
+    return float(t1), float(tn), float(t2), float(l1), float(l2), inf
+
 def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     df_s = df.tail(120).reset_index(drop=True)
     teams_s = set(df_s["HomeTeam"]).union(df_s["AwayTeam"])
@@ -33,22 +40,22 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     if "V8" in algo:
         oc = predict_v8_oracle(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, v4c=v4c)
         if oc:
-            return oc["p1"]*100.0, oc["pn"]*100.0, oc["p2"]*100.0, oc["lam_h"], oc["lam_a"], f"🌌 Oracle • Accord 4 IA : {oc['agree']}%{oc['sharp_tag']}"
+            return _safe_probs((oc["p1"]*100.0, oc["pn"]*100.0, oc["p2"]*100.0, oc["lam_h"], oc["lam_a"], f"🌌 Oracle • Accord 4 IA : {oc['agree']}%{oc['sharp_tag']}"))
     if "V7" in algo:
         ax = predict_v7_apex(df_s, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac)
         if ax:
             wd, cs = int(round(ax["w_d"] * 100)), int(round(ax["consensus"] * 100))
-            return ax["p1"]*100.0, ax["pn"]*100.0, ax["p2"]*100.0, ax["lam_h"], ax["lam_a"], f"👑 Apex • Fusion : {wd}% 🦖 / {100-wd}% ⚛️ • Consensus : {cs}%"
+            return _safe_probs((ax["p1"]*100.0, ax["pn"]*100.0, ax["p2"]*100.0, ax["lam_h"], ax["lam_a"], f"👑 Apex • Fusion : {wd}% 🦖 / {100-wd}% ⚛️ • Consensus : {cs}%"))
     elif "V6" in algo:
         qr = predict_v6_quant(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, cloud_params=qc)
         if qr:
             rd = qr.get("rest_days")
             inf = f"⚛️ Quant • Repos : {eq1} ({rd[0]}j) vs {eq2} ({rd[1]}j)" if isinstance(rd, (tuple, list)) and len(rd) >= 2 and all(rd) else ""
-            return qr["p1"]*100.0, qr["pn"]*100.0, qr["p2"]*100.0, qr["lam_h"], qr["lam_a"], inf
-    if "V4" in algo: return (*calc_v4_meta(df_s, eq1, eq2, C_val=v4c.get("C", 0.5), alpha=v4c.get("alpha", 0.8)), "")
-    if "V3" in algo: return (*calc_v3_dixon_coles(df_s, eq1, eq2), "")
-    if "V2" in algo: return (*calc_v2(df_s, eq1, eq2), "")
-    return (*calc_v5_darwin(df_s, eq1, eq2, cloud_genome=dg), "")
+            return _safe_probs((qr["p1"]*100.0, qr["pn"]*100.0, qr["p2"]*100.0, qr["lam_h"], qr["lam_a"], inf))
+    if "V4" in algo: return _safe_probs((*calc_v4_meta(df_s, eq1, eq2, C_val=v4c.get("C", 0.5), alpha=v4c.get("alpha", 0.8)), ""))
+    if "V3" in algo: return _safe_probs((*calc_v3_dixon_coles(df_s, eq1, eq2), ""))
+    if "V2" in algo: return _safe_probs((*calc_v2(df_s, eq1, eq2), ""))
+    return _safe_probs((*calc_v5_darwin(df_s, eq1, eq2, cloud_genome=dg), ""))
 
 def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
