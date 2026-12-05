@@ -43,13 +43,17 @@ def render_guide():
 * **🥊 Last 10 Matches Challenge:** compare your real ROI against the AI in **📈 Stats**.
         """)
 
-    with st.expander("📖 4. Lexique & Jargon expliqué" if fr else "📖 4. Betting & AI Glossary", expanded=True):
+    with st.expander("📖 4. Dictionnaire du Parieur & Jargon IA" if fr else "📖 4. Bettor's Dictionary & AI Glossary", expanded=True):
         st.markdown("""
 * **💰 Bankroll :** capital total dédié exclusivement à tes analyses et simulations de paris, séparé de ton budget quotidien.
 * **💎 Value Bet (+EV) :** pari dont la cote bookmaker est **supérieure à la cote juste** de l'IA (avantage mathématique positif).
 * **📊 Edge (Avantage) :** écart en pourcentage entre la cote proposée par le bookmaker et la cote juste estimée par l'IA (ex. `+12 %` d'edge). SmartStake exige un edge minimum de **+8 %** pour valider une opportunité.
 * **⚖️ Cote Juste (Fair Odds) :** cote théorique reflétant la probabilité réelle (`100 ÷ Probabilité %`), sans marge bookmaker.
 * **📐 Critère de Kelly :** formule calculant le **pourcentage optimal de ta bankroll** à miser selon ton *edge* et la cote.
+* **📉 CLV (Closing Line Value) :** comparaison entre la cote que tu as prise et la cote finale au coup d'envoi — l'indicateur n°1 des parieurs professionnels.
+* **🏦 Overround / TRJ :** marge prélevée par le bookmaker sur l'ensemble des cotes d'un match (souvent `5 %` à `12 %`).
+* **🎫 Combiné (Accumulateur) :** ticket regroupant plusieurs sélections dont les cotes se multiplient (haut risque, encadré par SmartStake).
+* **🚫 Martingale :** stratégie dangereuse consistant à doubler sa mise après chaque perte pour tenter de se refaire (formellement déconseillée par SmartStake).
 * **⏪ Backtest :** simulation historique permettant de tester la rentabilité d'un algorithme IA sur des milliers de matchs passés avant de l'utiliser.
 * **📂 Fichier CSV :** tableau de données (type Excel) permettant d'importer tes propres championnats, divisions inférieures ou coupes dans SmartStake.
 * **🧬 Modèle Dixon-Coles :** modèle Poisson amélioré corrigeant les probabilités des scores serrés (`0-0`, `1-0`, `0-1`, `1-1`).
@@ -65,6 +69,10 @@ def render_guide():
 * **📊 Edge:** percentage advantage between the bookmaker's odds and the AI's fair odds (e.g., `+12%` edge). SmartStake requires at least a **+8% edge** to flag an opportunity.
 * **⚖️ Fair Odds:** theoretical odds reflecting true probability (`100 ÷ Probability %`), with zero bookmaker margin.
 * **📐 Kelly Criterion:** formula computing the **optimal bankroll fraction** to stake based on your edge and odds.
+* **📉 CLV (Closing Line Value):** comparison between the odds you took and the final closing odds at kickoff — the #1 benchmark used by sharp bettors.
+* **🏦 Overround / Vig:** the bookmaker's built-in margin across all outcomes of a match (typically `5%` to `12%`).
+* **🎫 Accumulator (Parlay / Acca):** single slip combining multiple selections where odds multiply together (high variance, safeguarded by SmartStake).
+* **🚫 Martingale:** dangerous staking system that doubles the bet size after every loss to chase recovery (strictly discouraged by SmartStake).
 * **⏪ Backtest:** historical simulation testing how profitable an AI engine would have been over thousands of past matches.
 * **📂 CSV File:** spreadsheet data file (like Excel) letting you import your own leagues, lower divisions, or custom cups into SmartStake.
 * **🧬 Dixon-Coles Model:** refined Poisson model adjusting probabilities for low-scoring outcomes (`0-0`, `1-0`, `0-1`, `1-1`).
