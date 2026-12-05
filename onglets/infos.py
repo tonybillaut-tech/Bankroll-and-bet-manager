@@ -45,9 +45,13 @@ def render_guide():
 
     with st.expander("📖 4. Lexique & Jargon expliqué" if fr else "📖 4. Betting & AI Glossary", expanded=True):
         st.markdown("""
+* **💰 Bankroll :** capital total dédié exclusivement à tes analyses et simulations de paris, séparé de ton budget quotidien.
 * **💎 Value Bet (+EV) :** pari dont la cote bookmaker est **supérieure à la cote juste** de l'IA (avantage mathématique positif).
+* **📊 Edge (Avantage) :** écart en pourcentage entre la cote proposée par le bookmaker et la cote juste estimée par l'IA (ex. `+12 %` d'edge). SmartStake exige un edge minimum de **+8 %** pour valider une opportunité.
 * **⚖️ Cote Juste (Fair Odds) :** cote théorique reflétant la probabilité réelle (`100 ÷ Probabilité %`), sans marge bookmaker.
-* **📐 Critère de Kelly :** formule calculant le **pourcentage optimal de ta bankroll** à miser selon ton avantage et la cote.
+* **📐 Critère de Kelly :** formule calculant le **pourcentage optimal de ta bankroll** à miser selon ton *edge* et la cote.
+* **⏪ Backtest :** simulation historique permettant de tester la rentabilité d'un algorithme IA sur des milliers de matchs passés avant de l'utiliser.
+* **📂 Fichier CSV :** tableau de données (type Excel) permettant d'importer tes propres championnats, divisions inférieures ou coupes dans SmartStake.
 * **🧬 Modèle Dixon-Coles :** modèle Poisson amélioré corrigeant les probabilités des scores serrés (`0-0`, `1-0`, `0-1`, `1-1`).
 * **⚽ Expected Goals (`xG`) :** mesure la qualité réelle des occasions de but créées et concédées.
 * **💼 Smart Money :** mouvements de cotes provoqués par les mises des parieurs professionnels sur le marché mondial.
@@ -56,9 +60,13 @@ def render_guide():
 * **🔄 DNB (Draw No Bet) :** pari « Remboursé si Nul » (cote `1.00` en cas d'égalité).
 * **📸 OCR :** lecture automatique par IA des ligues, équipes et cotes depuis une capture d'écran.
         """ if fr else """
+* **💰 Bankroll:** total capital dedicated exclusively to your betting simulations, kept strictly separate from everyday living expenses.
 * **💎 Value Bet (+EV):** a bet whose bookmaker odds are **higher than the AI's fair odds** (positive expected value).
+* **📊 Edge:** percentage advantage between the bookmaker's odds and the AI's fair odds (e.g., `+12%` edge). SmartStake requires at least a **+8% edge** to flag an opportunity.
 * **⚖️ Fair Odds:** theoretical odds reflecting true probability (`100 ÷ Probability %`), with zero bookmaker margin.
 * **📐 Kelly Criterion:** formula computing the **optimal bankroll fraction** to stake based on your edge and odds.
+* **⏪ Backtest:** historical simulation testing how profitable an AI engine would have been over thousands of past matches.
+* **📂 CSV File:** spreadsheet data file (like Excel) letting you import your own leagues, lower divisions, or custom cups into SmartStake.
 * **🧬 Dixon-Coles Model:** refined Poisson model adjusting probabilities for low-scoring outcomes (`0-0`, `1-0`, `0-1`, `1-1`).
 * **⚽ Expected Goals (`xG`):** metric measuring the true quality of scoring chances created and conceded.
 * **💼 Smart Money:** odds movements driven by high-volume wagers from sharp bettors on global markets.
