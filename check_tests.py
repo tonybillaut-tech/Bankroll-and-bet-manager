@@ -53,9 +53,15 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     uid_res = ana_blocks._resolve_uid(db, user)
     u_sim = copy.deepcopy(db.get(uid_res, {"capital_depart": 20.0, "paris": []})) if uid_res else {"capital_depart": 20.0, "paris": []}
     c_bef = get_cap(u_sim)
-    st.session_state["_chk_sk"] = 0.63
-    ana_blocks._do_add_bet({}, "", u_sim, {"Match": "A vs B", "Pronostic": "1", "Cote": 2.0, "Mise (€)": 0.50, "Statut": "⏳ En cours"}, "", "_chk_sk")
-    st.session_state.pop("_chk_sk", None)
+    orig_load, orig_save = ana_blocks.load_db, ana_blocks.save_db
+    try:
+        ana_blocks.load_db = lambda: {uid_res: u_sim} if uid_res else {}
+        ana_blocks.save_db = lambda d: None
+        st.session_state["_chk_sk"] = 0.63
+        ana_blocks._do_add_bet({}, uid_res, u_sim, {"Match": "A vs B", "Pronostic": "1", "Cote": 2.0, "Mise (€)": 0.50, "Statut": "⏳ En cours"}, "", "_chk_sk")
+    finally:
+        ana_blocks.load_db, ana_blocks.save_db = orig_load, orig_save
+        st.session_state.pop("_chk_sk", None)
     last_m = float((u_sim.get("paris") or [{}])[-1].get("Mise (€)", 0.0))
     c_aft = get_cap(u_sim)
     s_ok = kickoff_sort_key({"Kickoff": "06/12/2026 14:00"}, 1, now_paris()) < kickoff_sort_key({"Kickoff": "06/12/2026 21:00"}, 0, now_paris())
