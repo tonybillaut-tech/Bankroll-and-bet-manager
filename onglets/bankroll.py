@@ -118,4 +118,13 @@ def render_bankroll(user_data, db, capital_actuel):
             if fr else
             "No bets recorded yet. Run an analysis in the ⚽ Analysis tab."
         )
-        
+
+def selftest(db: dict, user: str, fr: bool):
+    uid = _get_uid(db) or user
+    u = db.get(uid, {}) if isinstance(db, dict) else {}
+    cap_dep = float(u.get("capital_depart") or 20.0)
+    r_cur = float(u.get("risque_max") or 5.0)
+    new_dep = max(0.0, round(cap_dep - 0.01, 2))
+    ok = bool(uid) and (new_dep >= 0.0) and (1.0 <= r_cur <= 10.0)
+    return ("💰 SelfTest Bankroll" if fr else "💰 Bankroll SelfTest", ok, f"UID: {uid or 'KO'} • Risque {r_cur:.1f}% OK")
+            
