@@ -1,10 +1,12 @@
+import importlib
 import streamlit as st
 from database import load_db
 from i18n import get_lang
-from hof_view import render_hall_of_fame
-from stats_perso import render_stats_perso
+import hof_view, stats_perso
 
 def render_stats(user_data, db, capital_actuel):
+    importlib.reload(hof_view)
+    importlib.reload(stats_perso)
     fr = (get_lang() == "fr")
     st.subheader("📈 Statistiques, Hall of Fame & Duel IA" if fr else "📈 Stats, Hall of Fame & AI Duel")
     st.markdown("<style>div[data-testid='stVegaLiteChart']{pointer-events:none!important;touch-action:pan-y!important;}</style>", unsafe_allow_html=True)
@@ -14,7 +16,10 @@ def render_stats(user_data, db, capital_actuel):
     u = fresh_db.get(uid) if (uid and isinstance(fresh_db.get(uid), dict)) else (user_data if isinstance(user_data, dict) else {})
     cap_dep = float(u.get("capital_depart") or 20.0)
     paris = u.get("paris") if isinstance(u.get("paris"), list) else []
-    render_hall_of_fame(fresh_db, uid, fr)
+    hof_view.render_hall_of_fame(fresh_db, uid, fr)
     st.divider()
-    render_stats_perso(paris, cap_dep, fr)
-    
+    try:
+        stats_perso.render_stats_perso(paris, cap_dep, fr)
+    except Exception as e:
+        st.error(f"Erreur stats : {e}")
+        
