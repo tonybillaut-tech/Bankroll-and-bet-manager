@@ -1,5 +1,6 @@
+import re
 import streamlit as st
-from datetime import datetime
+from datetime import datetime, timedelta
 from database import load_db, save_db
 from moteur import get_cap
 from i18n import get_lang, t
@@ -21,6 +22,53 @@ def _dd_factor(u):
         elif "✅" in s or "Gagné" in s: break
     return 0.5 if (dd_on and st_k >= 3) else 1.0
 
+def _is_kickoff_expired(pb: dict, now: datetime) -> bool:
+    ko = str(pb.get("Kickoff") or "").strip()
+    if not ko:
+        m_par = re.search(r"\(([^)]*\d{1,2}[:h]\d{2}[^)]*)\)$", str(pb.get("Match", "")))
+        if m_par:
+            ko = m_par.group(1).strip()
+    if not ko:
+        return False
+
+    ref_dt = now
+    raw_added = str(pb.get("Date") or "").strip()
+    for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            ref_dt = datetime.strptime(raw_added[:len(fmt) + 2].strip(), fmt)
+            break
+        except Exception:
+            pass
+
+    ko_clean = ko.lower().replace("h", ":")
+    m_time = re.search(r"(\d{1,2}):(\d{2})", ko_clean)
+    hh, mm = (int(m_time.group(1)), int(m_time.group(2))) if m_time else (23, 59)
+    if not (0 <= hh <= 23 and 0 <= mm <= 59):
+        return False
+
+    m_date = re.search(r"(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?", ko_clean)
+    if m_date:
+        day, month = int(m_date.group(1)), int(m_date.group(2))
+        yr_raw = m_date.group(3)
+        year = (2000 + int(yr_raw)) if (yr_raw and len(yr_raw) == 2) else (int(yr_raw) if yr_raw else ref_dt.year)
+        try:
+            ko_dt = datetime(year, month, day, hh, mm)
+            if not yr_raw and (ko_dt - ref_dt).days < -180:
+                ko_dt = datetime(year + 1, month, day, hh, mm)
+            return now > ko_dt
+        except Exception:
+            return False
+
+    if any(w in ko_clean for w in ("demain", "tomorrow", "manana")):
+        base_d = (ref_dt + timedelta(days=1)).date()
+        return now > datetime(base_d.year, base_d.month, base_d.day, hh, mm)
+
+    if m_time:
+        base_d = ref_dt.date()
+        return now > datetime(base_d.year, base_d.month, base_d.day, hh, mm)
+
+    return False
+
 def render_panier(*args):
     fr = (get_lang() == "fr")
     st.subheader("🛒 Mon Panier & Créateur de Combinés" if fr else "🛒 My Bet Slip & Accumulator Builder")
@@ -31,6 +79,26 @@ def render_panier(*args):
     r_cur = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     dd_m = _dd_factor(u)
     paris = u.get("paris") if isinstance(u.get("paris"), list) else []
+
+    now = datetime.now()
+    kept_paris, expired_names = [], []
+    for p in paris:
+        if isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in ("🛒", "Panier", "📝", "Brouillon")) and _is_kickoff_expired(p, now):
+            expired_names.append(str(p.get("Match", "Match")))
+        else:
+            kept_paris.append(p)
+
+    if expired_names:
+        paris = kept_paris
+        u["paris"] = paris
+        if uid:
+            db[uid] = u
+            save_db(db)
+        st.info(
+            f"🧹 **{len(expired_names)} match(s) expiré(s) retiré(s) automatiquement du panier :** {', '.join(expired_names)}"
+            if fr else
+            f"🧹 **{len(expired_names)} expired match(es) automatically removed from slip:** {', '.join(expired_names)}"
+        )
 
     items = [(i, p) for i, p in enumerate(paris) if any(k in str(p.get("Statut", "")) for k in ("🛒", "Panier", "📝", "Brouillon"))]
     if not items:
@@ -67,7 +135,8 @@ def render_panier(*args):
                 sel_cb.append((idx_b, pb, c_cur, has_val))
             bc1, bc2, bc3 = st.columns((1.6, 1.6, 0.8))
             if bc1.button("✏️ Rouvrir" if fr else "✏️ Reopen", key=f"pn_ed_{idx_b}", use_container_width=True):
-                pts = m_b.split(" vs ", 1)
+                clean_m = re.sub(r"\s*\([^)]*\)\s*$", "", m_b).strip()
+                pts = clean_m.split(" vs ", 1)
                 st.session_state["edit_draft"] = {"code": pb.get("Code", ""), "eq1": pts[0] if pts else "", "eq2": pts[1] if len(pts) > 1 else "", "c3": pb.get("Cotes3")}
                 st.session_state["active_tab"], st.query_params["tab"] = t("nav_analyse"), "analyse"; st.rerun()
             if has_val:
@@ -93,9 +162,9 @@ def render_panier(*args):
         )
         if no_val:
             st.warning(
-                f"🛡️ **Validation combinée IA bloquée** : **{', '.join(no_val)}** n'a pas encore de **Value Bet favorable** (écart ≥ +8 % requis).\n\n👉 Clique sur **✏️ Rouvrir** pour actualiser les cotes si elles ont monté, ou saisis le pronostic en mode **👤 Humain**."
+                f"🛡️ **Validation combinée IA bloquée** : **{', '.join(no_val)}** n'a pas encore de **Value Bet favorable** (écart ≥ +5 % requis).\n\n👉 Clique sur **✏️ Rouvrir** pour actualiser les cotes si elles ont monté, ou saisis le pronostic en mode **👤 Humain**."
                 if fr else
-                f"🛡️ **AI combo placement locked**: **{', '.join(no_val)}** does not have a **positive Value Bet** yet (≥ +8% edge required).\n\n👉 Click **✏️ Reopen** to update odds if they moved up, or enter the selection in **👤 Manual** mode."
+                f"🛡️ **AI combo placement locked**: **{', '.join(no_val)}** does not have a **positive Value Bet** yet (≥ +5% edge required).\n\n👉 Click **✏️ Reopen** to update odds if they moved up, or enter the selection in **👤 Manual** mode."
             )
         else:
             k_cb = min(max(0.50, round(cap * (r_cur / 350.0) * dd_m, 2)), max(0.50, float(cap)))
@@ -112,9 +181,4 @@ def render_panier(*args):
                 u["paris"] = paris
                 if uid: db[uid] = u; save_db(db)
                 st.session_state["flash_msg"] = (
-                    f"✅ Ticket Combiné validé ({len(sel_cb)} matchs • Cote {c_tot:.2f}) !"
-                    if fr else
-                    f"✅ Accumulator placed ({len(sel_cb)} matches • Odds {c_tot:.2f})!"
-                )
-                st.rerun()
-                         
+                
