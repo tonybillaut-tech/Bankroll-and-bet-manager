@@ -4,7 +4,7 @@ from datetime import datetime
 from database import load_db, save_db
 from moteur import get_cap
 from i18n import get_lang, t
-from panier_clean import is_kickoff_expired
+from panier_clean import is_kickoff_expired, now_paris
 
 def _get_uid(db):
     if isinstance(db, dict):
@@ -34,7 +34,7 @@ def render_panier(*args):
     dd_m = _dd_factor(u)
     paris = u.get("paris") if isinstance(u.get("paris"), list) else []
 
-    now = datetime.now()
+    now = now_paris()
     kept_paris, expired_names = [], []
     for p in paris:
         if isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in ("🛒", "Panier", "📝", "Brouillon")) and is_kickoff_expired(p, now):
@@ -60,14 +60,21 @@ def render_panier(*args):
 
     for idx_b, pb in items:
         m_b, pr_b = pb.get("Match", "Match"), pb.get("Pronostic") or ""
+        ko_b = str(pb.get("Kickoff") or "").strip()
+        dt_b = str(pb.get("Date") or "").strip()
         c_init, ms_b = float(pb.get("Cote_init", pb.get("Cote", 1.0)) or 1.0), float(pb.get("Mise (€)", pb.get("Mise", 0.0)) or 0.0)
         c_cur = float(pb.get("Cote", c_init) or c_init)
         is_h = "Humain" in str(pb.get("Moteur", ""))
         has_val = is_h or ms_b > 0.0
+        time_line = (
+            f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** `{ko_b}`"
+            if ko_b else
+            (f"📅 **{'Ajouté le' if fr else 'Added on'} :** `{dt_b}`" if dt_b else "")
+        )
 
         with st.container(border=True):
             badge = ("👤 Humain" if is_h else f"{pb.get('Moteur', '🤖 IA')} • {'💎 Value' if has_val else '⏳ Attente'}") if fr else ("👤 Manual" if is_h else f"{pb.get('Moteur', '🤖 AI')} • {'💎 Value' if has_val else '⏳ Waiting'}")
-            st.markdown(f"**{m_b}** `{badge}`\n\n👉 `{pr_b}` • {c_init:.2f} → **{c_cur:.2f}** (`{c_cur - c_init:+.2f}`) • **{ms_b:.2f} €**")
+            st.markdown(f"**{m_b}** `{badge}`\n\n{time_line}\n\n👉 `{pr_b}` • {c_init:.2f} → **{c_cur:.2f}** (`{c_cur - c_init:+.2f}`) • **{ms_b:.2f} €**")
             if len(items) >= 2 and st.toggle("🎫 Combiné" if fr else "🎫 Accumulator", key=f"pn_tgl_{idx_b}"):
                 sel_cb.append((idx_b, pb, c_cur, has_val))
             bc1, bc2, bc3 = st.columns((1.6, 1.6, 0.8))
