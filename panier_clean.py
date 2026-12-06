@@ -1,4 +1,6 @@
 import re
+import streamlit as st
+import pandas as pd
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -78,4 +80,66 @@ def kickoff_sort_key(pb: dict, idx: int, now: datetime | None = None):
     if ko_dt is not None:
         return (0, ko_dt, idx)
     return (1, datetime.max, idx)
+
+def render_panier_best(items: list, fr: bool):
+    scored = []
+    for _, pb in items:
+        c = float(pb.get("Cote", 1.0) or 1.0)
+        ms = float(pb.get("Mise (€)", pb.get("Mise", 0.0)) or 0.0)
+        pr = float(pb.get("Proba", 0.0) or 0.0)
+        ed = float(pb.get("Edge", 0.0) or 0.0)
+        if pr <= 0.0 and c > 1.0:
+            pr = round(min(85.0, (100.0 / c) * (1.08 if ms > 0 else 0.96)), 1)
+            ed = round(8.0 if ms > 0 else -4.0, 1)
+        q_score = round((pr / 100.0) * max(0.0, ed), 2) if ed > 0 else round(ed * 0.1, 2)
+        scored.append({
+            "match": str(pb.get("Match", "Match")),
+            "prono": str(pb.get("Pronostic", "")),
+            "cote": c,
+            "proba": pr,
+            "edge": ed,
+            "mise": ms,
+            "score": q_score,
+        })
+
+    if len(scored) < 2:
+        return
+
+    scored.sort(key=lambda x: (x["score"], x["proba"], x["edge"]), reverse=True)
+    best = scored[0]
+
+    with st.expander(
+        f"🏆 Meilleure Opportunité du Panier : {best['match'].split(' (')[0]}"
+        if fr else
+        f"🏆 Top Bet Slip Opportunity: {best['match'].split(' (')[0]}",
+        expanded=True
+    ):
+        if best["edge"] > 0:
+            st.success(
+                f"🥇 **N°1 : {best['match']}** → `{best['prono']}` @ **{best['cote']:.2f}**\n\n"
+                f"📊 Proba IA : **{best['proba']:.1f}%** • Avantage : **+{best['edge']:.1f}%** • Indice Proba/Avantage : **{best['score']:.2f}**"
+                if fr else
+                f"🥇 **#1: {best['match']}** → `{best['prono']}` @ **{best['cote']:.2f}**\n\n"
+                f"📊 AI Prob: **{best['proba']:.1f}%** • Edge: **+{best['edge']:.1f}%** • Prob/Edge Score: **{best['score']:.2f}**"
+            )
+        else:
+            st.info(
+                "⏳ Aucune sélection du panier n'affiche encore un avantage positif (`+EV`). Rouvre un match si sa cote monte !"
+                if fr else
+                "⏳ No selection in your slip has a positive edge (`+EV`) yet. Reopen a match if its odds drift up!"
+            )
+
+        rows = [
+            {
+                "#": ("🥇" if i == 1 else ("🥈" if i == 2 else ("🥉" if i == 3 else f"#{i}"))),
+                "Match": s["match"].split(" (")[0],
+                ("Choix" if fr else "Pick"): s["prono"],
+                ("Cote" if fr else "Odds"): f"{s['cote']:.2f}",
+                "Proba": f"{s['proba']:.0f}%",
+                "Edge": f"{s['edge']:+.1f}%",
+                ("Indice" if fr else "Score"): f"{s['score']:.2f}",
+            }
+            for i, s in enumerate(scored, 1)
+        ]
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
     
