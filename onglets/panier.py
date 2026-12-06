@@ -4,7 +4,7 @@ from datetime import datetime
 from database import load_db, save_db
 from moteur import get_cap
 from i18n import get_lang, t
-from panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key
+from panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render_panier_best
 
 def _get_uid(db):
     if isinstance(db, dict):
@@ -57,6 +57,7 @@ def render_panier(*args):
         return
 
     st.caption(f"💰 Capital : **{cap:.2f} €** • Risque max : **{r_cur:.1f} %** • **{len(items)}** sélection(s) *(tri chrono)*" if fr else f"💰 Bankroll: **{cap:.2f} €** • Max risk: **{r_cur:.1f}%** • **{len(items)}** selection(s) *(chrono order)*")
+    render_panier_best(items, fr)
     sel_cb = []
 
     for idx_b, pb in items:
