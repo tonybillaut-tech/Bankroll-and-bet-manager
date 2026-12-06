@@ -134,4 +134,11 @@ def render_analyse(*args):
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
+
+def selftest(db: dict, user: str, fr: bool):
+    from ana_blocks import _calc_manual_rec
+    u = db.get(user, {}) if (isinstance(db, dict) and user in db) else {}
+    rec, _ = _calc_manual_rec(20.0, 2.10, u, fr)
+    ok = (len(CHAMPIONNATS) >= 30) and (0.50 <= rec <= 20.0)
+    return ("⚽ SelfTest Analyse & Manuel" if fr else "⚽ Analysis & Manual SelfTest", ok, f"{len(CHAMPIONNATS)} ligues • Mise manuel {rec:.2f} €")
     
