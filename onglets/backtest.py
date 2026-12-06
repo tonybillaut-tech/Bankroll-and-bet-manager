@@ -137,4 +137,7 @@ def render_backtest():
         diff_e = round(du["cb"] - du["ca"], 2)
         win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
         st.info(f"**🥊 Verdict ({du['lig']}) — {win_txt}**\n\n• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
-        
+
+def selftest(db: dict, user: str, fr: bool):
+    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
+                
