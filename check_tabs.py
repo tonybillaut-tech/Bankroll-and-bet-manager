@@ -35,6 +35,7 @@ def _call_render_fn(r_fn, db: dict, user: str):
 def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
     tested, errors = [], []
     noop = lambda *a, **k: None
+    pick_first = lambda opts: (lambda seq: seq[0] if seq else None)(list(opts))
     ui_mocks = {
         "write": noop, "markdown": noop, "caption": noop, "text": noop, "code": noop,
         "subheader": noop, "header": noop, "title": noop, "divider": noop,
@@ -48,9 +49,9 @@ def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
         "text_input": lambda *a, **k: str(k.get("value", "")),
         "text_area": lambda *a, **k: str(k.get("value", "")),
         "number_input": lambda *a, **k: k.get("value") if k.get("value") is not None else float(k.get("min_value", 1.0)),
-        "selectbox": lambda l, opts, *a, **k: (list(opts)[0] if list(opts) else ""),
+        "selectbox": lambda l, opts, *a, **k: pick_first(opts),
         "multiselect": lambda l, opts, *a, **k: list(k.get("default", [])),
-        "radio": lambda l, opts, *a, **k: (list(opts)[0] if list(opts) else ""),
+        "radio": lambda l, opts, *a, **k: pick_first(opts),
         "slider": lambda l, mn=0, mx=10, val=None, *a, **k: (val if val is not None else mn),
         "file_uploader": lambda *a, **k: None,
         "columns": _dummy_cols, "tabs": _dummy_tabs,
