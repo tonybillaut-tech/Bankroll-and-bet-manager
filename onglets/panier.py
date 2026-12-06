@@ -8,10 +8,17 @@ from panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render
 
 def _get_uid(db):
     if isinstance(db, dict):
-        vu = {k.lower(): k for k in db if k != "_v4_meta"}
-        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")] + list(st.session_state.values()):
-            if isinstance(v, str) and v.strip().lower() in vu: return vu[v.strip().lower()]
-    return st.session_state.get("user_id", "")
+        vu = {k.lower().strip(): k for k in db if k != "_v4_meta"}
+        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login", "current_user")] + list(st.session_state.values()):
+            if isinstance(v, str):
+                s = v.strip().lower()
+                if s in vu:
+                    return vu[s]
+                if f"user_{s}" in vu:
+                    return vu[f"user_{s}"]
+                if s.startswith("user_") and s[5:] in vu:
+                    return vu[s[5:]]
+    return str(st.session_state.get("user_id") or st.session_state.get("user") or "").strip()
 
 def _dd_factor(u):
     dd_on = bool(st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)))
@@ -23,12 +30,30 @@ def _dd_factor(u):
         elif "✅" in s or "Gagné" in s: break
     return 0.5 if (dd_on and st_k >= 3) else 1.0
 
+def _del_panier_item(uid: str, idx: int, label: str, fr: bool):
+    db_now = load_db()
+    if isinstance(db_now, dict) and uid in db_now and isinstance(db_now[uid], dict):
+        plist = db_now[uid].get("paris")
+        if isinstance(plist, list) and 0 <= idx < len(plist):
+            plist.pop(idx)
+            db_now[uid]["paris"] = plist
+            save_db(db_now)
+            st.session_state["flash_msg"] = f"🗑️ Retiré : {label}" if fr else f"🗑️ Removed: {label}"
+
+def _clear_all_panier(uid: str, fr: bool):
+    db_now = load_db()
+    if isinstance(db_now, dict) and uid in db_now and isinstance(db_now[uid], dict):
+        plist = db_now[uid].get("paris") or []
+        db_now[uid]["paris"] = [p for p in plist if not (isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in ("🛒", "Panier", "📝", "Brouillon")))]
+        save_db(db_now)
+        st.session_state["flash_msg"] = "🧹 Panier vidé !" if fr else "🧹 Bet slip cleared!"
+
 def render_panier(*args):
     fr = (get_lang() == "fr")
     st.subheader("🛒 Mon Panier & Créateur de Combinés" if fr else "🛒 My Bet Slip & Accumulator Builder")
     db = load_db()
     uid = _get_uid(db)
-    u = db.get(uid, {}) if uid else {}
+    u = db.get(uid, {}) if (uid and isinstance(db, dict)) else {}
     cap = get_cap(u)
     r_cur = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     dd_m = _dd_factor(u)
@@ -56,7 +81,11 @@ def render_panier(*args):
         st.info("🛒 **Ton panier est vide.** Analyse un match dans **`⚽ Analyse`** puis clique sur **`🛒 Panier`**." if fr else "🛒 **Your bet slip is empty.** Analyze a match in **`⚽ Analysis`** then click **`🛒 Bet Slip`**.")
         return
 
-    st.caption(f"💰 Capital : **{cap:.2f} €** • Risque max : **{r_cur:.1f} %** • **{len(items)}** sélection(s) *(tri chrono)*" if fr else f"💰 Bankroll: **{cap:.2f} €** • Max risk: **{r_cur:.1f}%** • **{len(items)}** selection(s) *(chrono order)*")
+    c_top1, c_top2 = st.columns((2.4, 1.1))
+    c_top1.caption(f"💰 Capital : **{cap:.2f} €** • Risque max : **{r_cur:.1f} %** • **{len(items)}** sélection(s)" if fr else f"💰 Bankroll: **{cap:.2f} €** • Max risk: **{r_cur:.1f}%** • **{len(items)}** selection(s)")
+    if uid:
+        c_top2.button("🧹 Vider" if fr else "🧹 Clear", key="pn_clear_all", on_click=_clear_all_panier, args=(uid, fr), use_container_width=True)
+
     render_panier_best(items, fr)
     sel_cb = []
 
@@ -95,11 +124,7 @@ def render_panier(*args):
                     st.rerun()
             else:
                 bc2.button("🔒 Sans Value" if fr else "🔒 No Value", key=f"pn_lk_{idx_b}", disabled=True, use_container_width=True)
-            if bc3.button("🗑️", key=f"pn_del_{idx_b}", use_container_width=True):
-                paris.pop(idx_b); u["paris"] = paris
-                if uid: db[uid] = u; save_db(db)
-                st.session_state["flash_msg"] = f"🗑️ Retiré : {m_b}" if fr else f"🗑️ Removed: {m_b}"
-                st.rerun()
+            bc3.button("🗑️", key=f"pn_del_{idx_b}", on_click=_del_panier_item, args=(uid, idx_b, str(m_b), fr), use_container_width=True)
 
     if len(sel_cb) >= 2:
         st.divider()
