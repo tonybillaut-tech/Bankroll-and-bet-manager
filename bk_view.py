@@ -28,7 +28,12 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
     if "Code" in df_p.columns:
         df_p["Ligue"] = df_p["Code"].map(_CODE_TO_FLAG).fillna(df_p["Code"])
         df_p = df_p.drop(columns=["Code"])
-    if "Cote_init" in df_p.columns: df_p = df_p.drop(columns=["Cote_init"])
+    for drop_col in ("Cote_init", "Cotes3"):
+        if drop_col in df_p.columns:
+            df_p = df_p.drop(columns=[drop_col])
+    if "Kickoff" in df_p.columns:
+        df_p["Coup d'envoi"] = df_p["Kickoff"].fillna("").astype(str)
+        df_p = df_p.drop(columns=["Kickoff"])
     raw_m = df_p["Moteur"] if "Moteur" in df_p.columns else (df_p["Algo"] if "Algo" in df_p.columns else pd.Series(["—"] * len(df_p)))
     df_p["Moteur"] = raw_m.map(lambda x: fmt_source(x, fr))
 
@@ -75,12 +80,12 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
     col_s, asc_s = sort_map.get(tri, ("_ord", False))
     df_p = df_p.sort_values(col_s, ascending=asc_s).drop(columns=["_ord", "_c_num", "_m_num"], errors="ignore")
 
-    ordre = [c for c in ("Statut", "Ligue", "Match", "Pronostic", "Cote", "Mise (€)", "Gain (€)", "Moteur", "Date") if c in df_p.columns]
+    ordre = [c for c in ("Statut", "Ligue", "Match", "Coup d'envoi", "Pronostic", "Cote", "Mise (€)", "Gain (€)", "Moteur", "Date") if c in df_p.columns]
     autres = [c for c in df_p.columns if c not in ordre and c != "Algo"]
     df_disp = df_p[ordre + autres].reset_index(drop=True)
     if not fr:
         df_disp = df_disp.rename(columns={
-            "Statut": "Status", "Ligue": "League", "Pronostic": "Selection",
+            "Statut": "Status", "Ligue": "League", "Coup d'envoi": "Kickoff", "Pronostic": "Selection",
             "Cote": "Odds", "Mise (€)": "Stake (€)", "Gain (€)": "Profit (€)", "Moteur": "Engine"
         })
     st.dataframe(df_disp, key=f"df_bk_{flt}_{tri}_{st_flt}_{fr}", use_container_width=True, hide_index=True)
@@ -95,8 +100,10 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
         with st.expander(exp_lbl, expanded=True):
             for idx_p, p in en_cours:
                 m_lbl, pr_lbl = p.get("Match", "Match"), p.get("Pronostic") or p.get("Choix") or ""
+                ko_p = str(p.get("Kickoff") or "").strip()
+                ko_badge = f" • 🕒 `{ko_p}`" if (ko_p and ko_p not in m_lbl) else ""
                 ct_val, ms_val = float(p.get("Cote", 1.0) or 1.0), float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0)
-                st.markdown(f"**{m_lbl}** • `{pr_lbl}` *({'Cote' if fr else 'Odds'} {ct_val:.2f} • {ms_val:.2f} €)*")
+                st.markdown(f"**{m_lbl}**{ko_badge} • `{pr_lbl}` *({'Cote' if fr else 'Odds'} {ct_val:.2f} • {ms_val:.2f} €)*")
                 b1, b2, b3, b4 = st.columns(4)
                 btns = (
                     ((b1, "✅ Gagné", "✅ Gagné"), (b2, "❌ Perdu", "❌ Perdu"), (b3, "🔄 Remb.", "🔄 Remboursé"))
@@ -112,4 +119,4 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
                     paris.pop(idx_p); u_fresh["paris"] = paris
                     if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
                     st.session_state["flash_msg"] = f"🗑️ {'Pari supprimé' if fr else 'Bet deleted'}: {m_lbl}"; st.rerun()
-    
+                
