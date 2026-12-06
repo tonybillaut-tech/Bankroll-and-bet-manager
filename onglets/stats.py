@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+from datetime import datetime, timedelta
 from database import load_db
 from moteur import CHAMPIONNATS
 from i18n import get_lang
@@ -17,6 +18,133 @@ def _get_uid(db):
 def _is_human(p: dict) -> bool:
     m = str(p.get("Moteur") or p.get("Algo") or "")
     return ("Humain" in m) or ("Manuel" in m)
+
+def _parse_bet_date(raw_d) -> datetime | None:
+    s = str(raw_d or "").strip()
+    if not s: return None
+    for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s[:len(fmt) + 2].strip(), fmt)
+        except Exception:
+            pass
+    try:
+        return datetime.strptime(s.split()[0], "%d/%m/%Y")
+    except Exception:
+        return None
+
+def _render_hall_of_fame(fresh_db: dict, current_uid: str, fr: bool):
+    now = datetime.now()
+    monday = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    sunday = monday + timedelta(days=6, hours=23, minutes=59, seconds=59)
+    period_str = f"{monday.strftime('%d/%m')} → {sunday.strftime('%d/%m')}"
+
+    qualified = []
+    qualifying = []
+
+    if isinstance(fresh_db, dict):
+        for uname, udata in fresh_db.items():
+            if uname == "_v4_meta" or not isinstance(udata, dict):
+                continue
+            plist = udata.get("paris") if isinstance(udata.get("paris"), list) else []
+            w_bets = []
+            for p in plist:
+                if not isinstance(p, dict): continue
+                st_p = str(p.get("Statut", ""))
+                if not any(k in st_p for k in ("✅", "Gagné", "❌", "Perdu")):
+                    continue
+                dt_p = _parse_bet_date(p.get("Date"))
+                if dt_p and monday <= dt_p <= sunday:
+                    w_bets.append(p)
+
+            if not w_bets:
+                continue
+
+            wins = sum(1 for p in w_bets if "✅" in str(p.get("Statut", "")) or "Gagné" in str(p.get("Statut", "")))
+            losses = len(w_bets) - wins
+            staked = sum(float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0) for p in w_bets)
+            profit = sum(
+                (float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0) * (float(p.get("Cote", 1.0) or 1.0) - 1.0))
+                if ("✅" in str(p.get("Statut", "")) or "Gagné" in str(p.get("Statut", "")))
+                else -float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0)
+                for p in w_bets
+            )
+            roi = round((profit / staked * 100.0), 1) if staked > 0 else 0.0
+            n_hu = sum(1 for p in w_bets if _is_human(p))
+            style = ("👤 Humain" if fr else "👤 Manual") if n_hu == len(w_bets) else (("🤖 IA" if fr else "🤖 AI") if n_hu == 0 else ("⚡ Mixte" if fr else "⚡ Mixed"))
+
+            entry = {
+                "user": uname,
+                "roi": roi,
+                "wins": wins,
+                "losses": losses,
+                "total": len(w_bets),
+                "style": style,
+            }
+            if len(w_bets) >= 3:
+                qualified.append(entry)
+            else:
+                qualifying.append(entry)
+
+    qualified.sort(key=lambda x: (x["roi"], x["wins"], x["total"]), reverse=True)
+    qualifying.sort(key=lambda x: (x["total"], x["roi"]), reverse=True)
+
+    with st.container(border=True):
+        st.markdown(
+            f"### 🏆 Hall of Fame Hebdo ({period_str})"
+            if fr else
+            f"### 🏆 Weekly Hall of Fame ({period_str})"
+        )
+        st.caption(
+            "Classement de la semaine (Lundi → Dimanche) au **ROI %** • **3 paris terminés minimum** (IA + Humain)."
+            if fr else
+            "Weekly leaderboard (Monday → Sunday) ranked by **ROI %** • **Minimum 3 settled bets** (AI + Manual)."
+        )
+
+        if not qualified and not qualifying:
+            st.info(
+                "🏟️ **Aucun pari terminé cette semaine.** Valide au moins **3 paris** dans `⚽ Analyse` puis règle leur résultat dans `📜 Bankroll` pour entrer au classement !"
+                if fr else
+                "🏟️ **No settled bets this week yet.** Place and settle at least **3 bets** to enter the weekly leaderboard!"
+            )
+            return
+
+        if qualified:
+            medals = ["🥇", "🥈", "🥉"]
+            cols_p = st.columns(min(3, len(qualified)))
+            for idx_p, (col_p, pl) in enumerate(zip(cols_p, qualified[:3])):
+                me_tag = " ⭐" if pl["user"].lower() == current_uid.lower() else ""
+                col_p.metric(
+                    f"{medals[idx_p]} {pl['user']}{me_tag}",
+                    f"{pl['roi']:+.1f}% ROI",
+                    f"{pl['wins']}{'G' if fr else 'W'} / {pl['losses']}{'P' if fr else 'L'} ({pl['style']})"
+                )
+
+            rows_hof = []
+            for rank, pl in enumerate(qualified, start=1):
+                rk_icon = medals[rank - 1] if rank <= 3 else f"#{rank}"
+                me_suffix = (" (Toi)" if fr else " (You)") if pl["user"].lower() == current_uid.lower() else ""
+                rows_hof.append({
+                    ("Rang" if fr else "Rank"): rk_icon,
+                    ("Joueur" if fr else "Player"): f"{pl['user']}{me_suffix}",
+                    "ROI": f"{pl['roi']:+.1f}%",
+                    ("Bilan" if fr else "Record"): f"{pl['wins']}{'G' if fr else 'W'} - {pl['losses']}{'P' if fr else 'L'}",
+                    ("Style" if fr else "Style"): pl["style"],
+                })
+            st.dataframe(pd.DataFrame(rows_hof), use_container_width=True, hide_index=True)
+        else:
+            st.caption(
+                "⏳ Aucun joueur n'a encore atteint les **3 paris terminés** cette semaine pour débloquer le podium officiel."
+                if fr else
+                "⏳ No player has reached **3 settled bets** this week yet to unlock the official podium."
+            )
+
+        if qualifying:
+            q_list = ", ".join(f"**{q['user']}** ({q['total']}/3)" for q in qualifying)
+            st.caption(
+                f"🏃 **En qualification (1–2/3 paris) :** {q_list}"
+                if fr else
+                f"🏃 **Qualifying (1–2/3 bets):** {q_list}"
+            )
 
 def _render_duel_10(paris_hu: list, paris_ia: list, fr: bool):
     done_h = [p for p in paris_hu if any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu"))][-10:]
@@ -72,111 +200,4 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
     mise_totale = profit_net = meilleur_gain = 0.0
     cotes_gagnantes = []
     serie_cur = serie_max = 0
-    courbe, cap_run = [cap_dep], cap_dep
-    par_ligue, par_moteur = {}, {}
-    cup_lbl = "🏆 Coupe" if fr else "🏆 Cup"
-
-    for p in plist:
-        if not isinstance(p, dict): continue
-        st_p = str(p.get("Statut", ""))
-        mise = float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0)
-        cote = float(p.get("Cote", 1.0) or 1.0)
-        code = str(p.get("Code") or ("Autre" if fr else "Other"))
-        lig = cup_lbl if code == "CUP" else str(_CODE_TO_LIGUE.get(code, code))
-        mot = str(p.get("Moteur") or p.get("Algo") or ("🤖 IA" if fr else "🤖 AI"))
-        if mot in ("—", "-", "None", "nan", ""): mot = "🤖 IA" if fr else "🤖 AI"
-
-        if "✅" in st_p or "Gagné" in st_p:
-            gagnes += 1
-            gain_p = mise * (cote - 1.0)
-            mise_totale += mise; profit_net += gain_p; cap_run += gain_p
-            courbe.append(round(cap_run, 2)); cotes_gagnantes.append(cote)
-            serie_cur += 1; serie_max = max(serie_max, serie_cur); meilleur_gain = max(meilleur_gain, gain_p)
-            for d_grp, key_g in ((par_ligue, lig), (par_moteur, mot)):
-                d_grp.setdefault(key_g, {"Paris": 0, "Gagnés": 0, "Bilan (€)": 0.0})
-                d_grp[key_g]["Paris"] += 1; d_grp[key_g]["Gagnés"] += 1; d_grp[key_g]["Bilan (€)"] += gain_p
-        elif "❌" in st_p or "Perdu" in st_p:
-            perdus += 1
-            mise_totale += mise; profit_net -= mise; cap_run -= mise
-            courbe.append(round(cap_run, 2)); serie_cur = 0
-            for d_grp, key_g in ((par_ligue, lig), (par_moteur, mot)):
-                d_grp.setdefault(key_g, {"Paris": 0, "Gagnés": 0, "Bilan (€)": 0.0})
-                d_grp[key_g]["Paris"] += 1; d_grp[key_g]["Bilan (€)"] -= mise
-        elif "🔄" in st_p or "Remboursé" in st_p: remb += 1
-        else: encours += 1
-
-    termines = gagnes + perdus
-    winrate = (gagnes / termines * 100.0) if termines > 0 else 0.0
-    roi = (profit_net / mise_totale * 100.0) if mise_totale > 0 else 0.0
-    cote_moy = (sum(cotes_gagnantes) / len(cotes_gagnantes)) if cotes_gagnantes else 0.0
-
-    r1_c1, r1_c2 = st.columns(2)
-    r1_c1.metric(
-        "🎯 Réussite" if fr else "🎯 Win Rate",
-        f"{winrate:.1f}%",
-        f"{gagnes}G / {perdus}P ({remb} remb.)" if fr else f"{gagnes}W / {perdus}L ({remb} void)"
-    )
-    r1_c2.metric("📊 ROI", f"{roi:+.1f}%", f"{profit_net:+.2f} € net")
-
-    r2_c1, r2_c2 = st.columns(2)
-    r2_c1.metric("💎 Cote moy." if fr else "💎 Avg Odds", f"{cote_moy:.2f}" if cote_moy > 0 else "—", f"Max : +{meilleur_gain:.2f} €")
-    r2_c2.metric(
-        "🔥 Série max" if fr else "🔥 Best Streak",
-        f"{serie_max} victoire(s)" if fr else f"{serie_max} win(s)",
-        f"{encours} en cours" if fr else f"{encours} pending"
-    )
-
-    if len(courbe) > 1:
-        st.line_chart(pd.DataFrame({"Bankroll (€)": [float(x) for x in courbe]}), use_container_width=True)
-
-    if par_ligue:
-        rows = [
-            {
-                ("Ligue" if fr else "League"): str(k),
-                ("Paris" if fr else "Bets"): int(v["Paris"]),
-                ("Réussite" if fr else "Win Rate"): f"{(v['Gagnés']/max(1,v['Paris'])*100):.0f}%",
-                ("Bilan (€)" if fr else "Profit (€)"): round(float(v["Bilan (€)"]), 2),
-            }
-            for k, v in sorted(par_ligue.items(), key=lambda x: float(x[1]["Bilan (€)"]), reverse=True)
-        ]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-
-    if show_motors and par_moteur:
-        rows_m = [
-            {
-                ("Moteur" if fr else "Engine"): str(k),
-                ("Paris" if fr else "Bets"): int(v["Paris"]),
-                ("Réussite" if fr else "Win Rate"): f"{(v['Gagnés']/max(1,v['Paris'])*100):.0f}%",
-                ("Bilan (€)" if fr else "Profit (€)"): round(float(v["Bilan (€)"]), 2),
-            }
-            for k, v in sorted(par_moteur.items(), key=lambda x: float(x[1]["Bilan (€)"]), reverse=True)
-        ]
-        st.dataframe(pd.DataFrame(rows_m), use_container_width=True, hide_index=True)
-
-def render_stats(user_data, db, capital_actuel):
-    fr = (get_lang() == "fr")
-    st.subheader("📈 Statistiques & Duel IA vs Humain" if fr else "📈 Statistics & AI vs Human Duel")
-    st.markdown("<style>div[data-testid='stVegaLiteChart']{pointer-events:none!important;touch-action:pan-y!important;}</style>", unsafe_allow_html=True)
-    fresh_db = load_db() or db
-    uid = _get_uid(fresh_db)
-    u = fresh_db.get(uid, user_data) if uid else user_data
-    cap_dep = float(u.get("capital_depart") or 20.0)
-    paris = u.get("paris") if isinstance(u.get("paris"), list) else []
-
-    if not paris:
-        st.info(
-            "Aucun pari enregistré pour le moment. Tes statistiques apparaîtront dès ton premier pari dans ⚽ Analyse."
-            if fr else
-            "No bets recorded yet. Your stats will appear as soon as you place your first bet in ⚽ Analysis."
-        )
-        return
-
-    paris_ia = [p for p in paris if isinstance(p, dict) and not _is_human(p)]
-    paris_hu = [p for p in paris if isinstance(p, dict) and _is_human(p)]
-
-    _render_duel_10(paris_hu, paris_ia, fr)
-    st.divider()
-    _render_block("🤖 Performance des Algorithmes IA" if fr else "🤖 AI Algorithms Performance", paris_ia, cap_dep, show_motors=True, fr=fr)
-    st.divider()
-    _render_block("👤 Performance des Paris Humains" if fr else "👤 Manual Bets Performance", paris_hu, cap_dep, show_motors=False, fr=fr)
-            
+    
