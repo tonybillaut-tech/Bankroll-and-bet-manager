@@ -36,15 +36,45 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
             save_db(fresh)
     st.session_state["flash_msg"] = msg
 
+def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool):
+    r_pct = float(st.session_state.get("risque_max", (u or {}).get("risque_max") or 5.0))
+    dd_on = bool(st.session_state.get("anti_drawdown", (u or {}).get("anti_drawdown", False)))
+    st_k = 0
+    for p in reversed((u or {}).get("paris") or []):
+        if not isinstance(p, dict): continue
+        s = str(p.get("Statut", ""))
+        if "❌" in s or "Perdu" in s: st_k += 1
+        elif "✅" in s or "Gagné" in s: break
+    dd_m = 0.5 if (dd_on and st_k >= 3) else 1.0
+
+    max_cap = max(0.50, float(cap))
+    m_raw = min(float(cap), ((float(cap) * r_pct / 100.0) * (float(cote_m) / 2.0)) / max(0.1, float(cote_m) - 1.0)) * dd_m
+    rec = round(min(max_cap, max(0.50, m_raw)), 2)
+    dd_txt = (" • 🛡️ -50%" if dd_m < 1.0 else "")
+    tag = f"💡 **{'Mise recommandée' if fr else 'Recommended stake'} ({r_pct:.1f}% risk{dd_txt}) : {rec:.2f} €**"
+    return rec, tag
+
 def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff="", probs=(0.0, 0.0, 0.0)):
     fr = (get_lang() == "fr")
     match_lbl = f"{eq1} vs {eq2} ({kickoff})" if kickoff else f"{eq1} vs {eq2}"
     with st.expander("👤 Pari humain simple (panier ou validation)" if fr else "👤 Manual single bet (slip or confirm)", expanded=False):
-        opts = {f"1 • {eq1} @{c1_b:.2f}": (f"Victoire {eq1} (1)", f"{eq1} Win (1)", c1_b, probs[0]), f"N • {'Nul' if fr else 'Draw'} @{cn_b:.2f}": ("Match Nul (N)", "Draw (X)", cn_b, probs[1]), f"2 • {eq2} @{c2_b:.2f}": (f"Victoire {eq2} (2)", f"{eq2} Win (2)", c2_b, probs[2])}
+        opts = {
+            f"1 • {eq1} @{c1_b:.2f}": (f"Victoire {eq1} (1)", f"{eq1} Win (1)", c1_b, probs[0]),
+            f"N • {'Nul' if fr else 'Draw'} @{cn_b:.2f}": ("Match Nul (N)", "Draw (X)", cn_b, probs[1]),
+            f"2 • {eq2} @{c2_b:.2f}": (f"Victoire {eq2} (2)", f"{eq2} Win (2)", c2_b, probs[2]),
+        }
         ch = st.selectbox("Choix" if fr else "Selection", list(opts.keys()), key=f"m_ch_{eq1}_{eq2}")
-        sk_key = f"m_v_{eq1}_{eq2}"
-        m_val = st.number_input("Mise (€)" if fr else "Stake (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.05, key=sk_key)
         lbl_db, lbl_ui, cote_m, pr_m = opts[ch]
+        rec_mise, rec_tag = _calc_manual_rec(cap, float(cote_m), u, fr)
+        st.caption(rec_tag)
+
+        sk_key = f"m_v_{eq1}_{eq2}"
+        last_ch_key = f"_m_last_ch_{eq1}_{eq2}"
+        if st.session_state.get(last_ch_key) != ch or sk_key not in st.session_state:
+            st.session_state[last_ch_key] = ch
+            st.session_state[sk_key] = rec_mise
+
+        m_val = st.number_input("Mise (€)" if fr else "Stake (€)", 0.50, max(1.0, float(cap)), step=0.05, key=sk_key)
         disp = lbl_db if fr else lbl_ui
         edge_m = round(((float(cote_m) * float(pr_m) / 100.0) - 1.0) * 100.0, 1) if pr_m > 0 else 0.0
         b1, b2 = st.columns(2)
@@ -59,4 +89,4 @@ def score_exact_box(l1: float, l2: float, cap: float, r_pct: float, dd_m: float,
     with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}" if fr else f"🎯 Correct Score: {top_s} ({top_p:.1f}%) • Exp. Goals: {l1:.2f} - {l2:.2f}", expanded=True):
         for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *({'Mise' if fr else 'Stake'} : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
         st.caption(f"🛡️ Risque max : **{r_pct:.1f} %**" if fr else f"🛡️ Max risk: **{r_pct:.1f}%**")
-                     
+        
