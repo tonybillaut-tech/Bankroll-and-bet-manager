@@ -4,20 +4,30 @@ from datetime import datetime
 from database import load_db, save_db
 from i18n import get_lang
 
+def _resolve_uid(fresh: dict, fallback: str = "") -> str:
+    if fallback and fallback in fresh and fallback != "_v4_meta":
+        return fallback
+    vu = {k.lower(): k for k in fresh if k != "_v4_meta"}
+    for val in st.session_state.values():
+        if isinstance(val, str):
+            s = val.strip().lower()
+            if s in vu:
+                return vu[s]
+            if f"user_{s}" in vu:
+                return vu[f"user_{s}"]
+    return fallback
+
 def _do_add_bet(db, user, u, entry, msg):
     fresh = load_db() or db or {}
-    uid = user
-    if not uid or uid not in fresh:
-        vu = {k.lower(): k for k in fresh if k != "_v4_meta"}
-        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")] + list(st.session_state.values()):
-            if isinstance(v, str) and v.strip().lower() in vu:
-                uid = vu[v.strip().lower()]
-                break
-    target = fresh.get(uid) if (uid and isinstance(fresh.get(uid), dict)) else u
-    target.setdefault("paris", []).append(entry)
-    if uid:
-        fresh[uid] = target
+    uid = _resolve_uid(fresh, user)
+    if uid and isinstance(fresh.get(uid), dict):
+        fresh[uid].setdefault("paris", []).append(entry)
         save_db(fresh)
+    else:
+        u.setdefault("paris", []).append(entry)
+        if uid:
+            fresh[uid] = u
+            save_db(fresh)
     st.session_state["flash_msg"] = msg
 
 def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff="", probs=(0.0, 0.0, 0.0)):
@@ -48,4 +58,4 @@ def score_exact_box(l1: float, l2: float, cap: float, r_pct: float, dd_m: float,
         for prob, sc in gs[:3]:
             st.write(f"• **{sc}** : **{prob:.1f}%** *({'Mise' if fr else 'Stake'} : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
         st.caption(f"🛡️ Risque max : **{r_pct:.1f} %** *(réglable dans 📜 Bankroll)*" if fr else f"🛡️ Max risk: **{r_pct:.1f}%** *(adjustable in 📜 Bankroll)*")
-      
+        
