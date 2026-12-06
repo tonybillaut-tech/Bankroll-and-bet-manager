@@ -7,14 +7,6 @@ from hof_view import render_hall_of_fame
 
 _CODE_TO_LIGUE = {str(next(iter(v))): str(k) for k, v in CHAMPIONNATS.items() if v}
 
-def _get_uid(db):
-    if isinstance(db, dict):
-        v_users = {k.lower(): k for k in db if k != "_v4_meta"}
-        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")] + list(st.session_state.values()):
-            if isinstance(v, str) and v.strip().lower() in v_users:
-                return v_users[v.strip().lower()]
-    return st.session_state.get("user_id", "")
-
 def _is_human(p: dict) -> bool:
     m = str(p.get("Moteur") or p.get("Algo") or "")
     return ("Humain" in m) or ("Manuel" in m)
@@ -92,16 +84,19 @@ def render_stats(user_data, db, capital_actuel):
     fr = (get_lang() == "fr")
     st.subheader("📈 Statistiques, Hall of Fame & Duel IA" if fr else "📈 Stats, Hall of Fame & AI Duel")
     st.markdown("<style>div[data-testid='stVegaLiteChart']{pointer-events:none!important;touch-action:pan-y!important;}</style>", unsafe_allow_html=True)
-    fresh_db = load_db() or db
-    uid = _get_uid(fresh_db)
-    u = fresh_db.get(uid, user_data) if uid else user_data
+    fresh_db = load_db() or db or {}
+    uid = str(st.session_state.get("user") or st.session_state.get("user_id") or "")
+    u = fresh_db.get(uid) if (uid and isinstance(fresh_db.get(uid), dict)) else (user_data if isinstance(user_data, dict) else {})
     cap_dep = float(u.get("capital_depart") or 20.0)
     paris = u.get("paris") if isinstance(u.get("paris"), list) else []
+
     render_hall_of_fame(fresh_db, uid, fr)
     st.divider()
+
     if not paris:
         st.info("Aucun pari enregistré pour ton compte." if fr else "No bets recorded on your account yet.")
         return
+
     paris_ia = [p for p in paris if isinstance(p, dict) and not _is_human(p)]
     paris_hu = [p for p in paris if isinstance(p, dict) and _is_human(p)]
     _render_duel_10(paris_hu, paris_ia, fr)
@@ -109,4 +104,3 @@ def render_stats(user_data, db, capital_actuel):
     _render_block("🤖 Performance des Algorithmes IA" if fr else "🤖 AI Algorithms Performance", paris_ia, cap_dep, show_motors=True, fr=fr)
     st.divider()
     _render_block("👤 Performance des Paris Humains" if fr else "👤 Manual Bets Performance", paris_hu, cap_dep, show_motors=False, fr=fr)
-        
