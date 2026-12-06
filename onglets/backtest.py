@@ -95,6 +95,8 @@ def render_backtest():
     fc1, fc2 = st.columns(2)
     lbl_a = fc1.selectbox("🥊 IA 1" if fr else "🥊 AI 1", noms_ia, index=3, key="du_ia_1")
     lbl_b = fc2.selectbox("🥊 IA 2" if fr else "🥊 AI 2", noms_ia, index=0, key="du_ia_2")
+    if lbl_a not in algos: lbl_a = noms_ia[3]
+    if lbl_b not in algos: lbl_b = noms_ia[0]
     code_a, code_b = algos[lbl_a], algos[lbl_b]
 
     cur_j = jobs.get("active_duel")
@@ -135,6 +137,4 @@ def render_backtest():
         diff_e = round(du["cb"] - du["ca"], 2)
         win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
         st.info(f"**🥊 Verdict ({du['lig']}) — {win_txt}**\n\n• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
-        c1, c2 = st.columns(2)
-        c1.metric(du["la"], f"{du['ca']:.2f} €", delta=f"{du['ra']:+.1f}% ({du['pa']}{'p' if fr else 'b'})")
-            
+        
