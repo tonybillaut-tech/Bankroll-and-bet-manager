@@ -38,7 +38,12 @@ def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
         del st.session_state[k]
     for kl in ("a_lig", "bt_lig", "cup_l1", "cup_l2"):
         if not st.session_state.get(kl): st.session_state[kl] = first_lig
-    pick_first = lambda opts=None, *a, **k: (lambda seq: seq[0] if seq else first_lig)(list(opts if opts is not None else (k.get("options") or [])))
+    def pick_first(opts=None, *a, **k):
+        raw = opts if opts is not None else (k.get("options") or [])
+        seq = [x for x in list(raw) if x is not None]
+        if not seq: return first_lig
+        idx = min(max(0, int(k.get("index") or 0)), len(seq) - 1)
+        return seq[idx]
     ui_mocks = {
         "write": noop, "markdown": noop, "caption": noop, "text": noop, "code": noop,
         "subheader": noop, "header": noop, "title": noop, "divider": noop,
