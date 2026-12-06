@@ -4,7 +4,7 @@ from datetime import datetime
 from database import load_db, save_db
 from moteur import get_cap
 from i18n import get_lang, t
-from panier_clean import is_kickoff_expired, now_paris
+from panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key
 
 def _get_uid(db):
     if isinstance(db, dict):
@@ -51,11 +51,12 @@ def render_panier(*args):
         st.info(f"🧹 **{len(expired_names)} match(s) expiré(s) retiré(s) :** {', '.join(expired_names)}" if fr else f"🧹 **{len(expired_names)} expired match(es) removed:** {', '.join(expired_names)}")
 
     items = [(i, p) for i, p in enumerate(paris) if any(k in str(p.get("Statut", "")) for k in ("🛒", "Panier", "📝", "Brouillon"))]
+    items.sort(key=lambda pair: kickoff_sort_key(pair[1], pair[0], now))
     if not items:
         st.info("🛒 **Ton panier est vide.** Analyse un match dans **`⚽ Analyse`** puis clique sur **`🛒 Panier`**." if fr else "🛒 **Your bet slip is empty.** Analyze a match in **`⚽ Analysis`** then click **`🛒 Bet Slip`**.")
         return
 
-    st.caption(f"💰 Capital : **{cap:.2f} €** • Risque max : **{r_cur:.1f} %** • **{len(items)}** sélection(s)" if fr else f"💰 Bankroll: **{cap:.2f} €** • Max risk: **{r_cur:.1f}%** • **{len(items)}** selection(s)")
+    st.caption(f"💰 Capital : **{cap:.2f} €** • Risque max : **{r_cur:.1f} %** • **{len(items)}** sélection(s) *(tri chrono)*" if fr else f"💰 Bankroll: **{cap:.2f} €** • Max risk: **{r_cur:.1f}%** • **{len(items)}** selection(s) *(chrono order)*")
     sel_cb = []
 
     for idx_b, pb in items:
@@ -116,4 +117,4 @@ def render_panier(*args):
                 if uid: db[uid] = u; save_db(db)
                 st.session_state["flash_msg"] = f"✅ Combiné validé ({c_tot:.2f}) !" if fr else f"✅ Accumulator placed ({c_tot:.2f})!"
                 st.rerun()
-    
+        
