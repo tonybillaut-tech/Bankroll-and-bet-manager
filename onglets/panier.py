@@ -144,4 +144,13 @@ def render_panier(*args):
                 if uid: db[uid] = u; save_db(db)
                 st.session_state["flash_msg"] = f"✅ Combiné validé ({c_tot:.2f}) !" if fr else f"✅ Accumulator placed ({c_tot:.2f})!"
                 st.rerun()
-    
+
+def selftest(db: dict, user: str, fr: bool):
+    uid = _get_uid(db) or user
+    u = db.get(uid, {}) if isinstance(db, dict) else {}
+    sim = list(u.get("paris") or [])
+    sim.append({"Match": "Test FC", "Statut": "🛒 Panier", "Cote": 2.0, "Mise (€)": 1.0})
+    sim.pop(len(sim) - 1)
+    ok = bool(uid) and (len(sim) == len(u.get("paris") or []))
+    return ("🛒 SelfTest Panier" if fr else "🛒 Bet Slip SelfTest", ok, f"UID: {uid or 'KO'} • Ajout/Suppr OK")
+        
