@@ -1,10 +1,8 @@
-import pkgutil, importlib, inspect
+import pkgutil, importlib, inspect, traceback
 from contextlib import ExitStack
 from unittest.mock import patch
 import streamlit as st
 import database
-import ana_core
-from moteur import CHAMPIONNATS
 
 class _DummyCtx:
     def __enter__(self): return self
@@ -25,10 +23,8 @@ def _call_render_fn(r_fn, db: dict, user: str):
         r_fn({"user": user, "is_pro": True}, 20.0)
         return
     req = [p for p in params if p.default is inspect.Parameter.empty]
-    if len(req) == 0:
-        r_fn()
-    elif len(req) == 3:
-        r_fn(db, user, 20.0)
+    if len(req) == 0: r_fn()
+    elif len(req) == 3: r_fn(db, user, 20.0)
     else:
         pool = {"db": db, "user": user, "uid": user, "capital_actuel": 20.0, "cap": 20.0, "is_pro": True}
         r_fn(*[pool.get(p.name, 20.0) for p in req])
@@ -36,10 +32,7 @@ def _call_render_fn(r_fn, db: dict, user: str):
 def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
     tested, errors = [], []
     noop = lambda *a, **k: None
-    pick_first = lambda opts: (lambda seq: seq[0] if seq else None)(list(opts))
-    first_lig = next(iter(CHAMPIONNATS.keys()))
-    for k_lig in ("a_lig", "bt_lig", "cup_l1", "cup_l2"):
-        st.session_state.setdefault(k_lig, first_lig)
+    pick_first = lambda opts, *a, **k: (lambda seq: seq[0] if seq else None)(list(opts))
     ui_mocks = {
         "write": noop, "markdown": noop, "caption": noop, "text": noop, "code": noop,
         "subheader": noop, "header": noop, "title": noop, "divider": noop,
@@ -56,6 +49,8 @@ def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
         "selectbox": lambda l, opts, *a, **k: pick_first(opts),
         "multiselect": lambda l, opts, *a, **k: list(k.get("default", [])),
         "radio": lambda l, opts, *a, **k: pick_first(opts),
+        "pills": lambda l, opts, *a, **k: pick_first(opts),
+        "segmented_control": lambda l, opts, *a, **k: pick_first(opts),
         "slider": lambda l, mn=0, mx=10, val=None, *a, **k: (val if val is not None else mn),
         "file_uploader": lambda *a, **k: None,
         "columns": _dummy_cols, "tabs": _dummy_tabs,
@@ -67,7 +62,6 @@ def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
     db_snap = database.load_db() or {}
     with ExitStack() as stack:
         stack.enter_context(patch.object(database, "save_db", noop))
-        stack.enter_context(patch.object(ana_core, "pick_opt", lambda l, opts, *a, **k: pick_first(opts)))
         for attr, fn in ui_mocks.items():
             if hasattr(st, attr):
                 stack.enter_context(patch.object(st, attr, fn))
@@ -82,9 +76,10 @@ def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
                 _call_render_fn(r_fn, db_snap, user)
                 tested.append(mn)
             except Exception as e:
-                errors.append(f"{mn} ({type(e).__name__}: {e})")
+                tb = traceback.extract_tb(e.__traceback__)[-1]
+                errors.append(f"{mn} L{tb.lineno} ({type(e).__name__}: {e})")
 
     ok = (len(errors) == 0 and len(tested) >= 8)
     detail = f"{len(tested)} onglets exécutés sans erreur ({', '.join(tested)})" if ok else " | ".join(errors)
     return ("🧪 Exécution réelle des 9 onglets" if fr else "🧪 Live Dry-Run of All 9 Tabs", ok, detail)
-                
+    
