@@ -6,17 +6,21 @@ ADMIN_UID = "FrexiTony"
 
 def _get_uid(db):
     if isinstance(db, dict):
-        vu = {k.lower(): k for k in db if k != "_v4_meta"}
-        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")] + list(st.session_state.values()):
-            if isinstance(v, str) and v.strip().lower() in vu:
-                return vu[v.strip().lower()]
-    return st.session_state.get("user_id", "")
+        vu = {k.lower().strip(): k for k in db if k != "_v4_meta"}
+        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login", "current_user")] + list(st.session_state.values()):
+            if isinstance(v, str):
+                s = v.strip().lower()
+                if s in vu:
+                    return vu[s]
+                if f"user_{s}" in vu:
+                    return vu[f"user_{s}"]
+    return str(st.session_state.get("user_id") or "").strip()
 
 def render_vip(*args):
     fr = (get_lang() == "fr")
     db = load_db()
     uid = _get_uid(db)
-    u = db.get(uid, {}) if uid else {}
+    u = db.get(uid, {}) if (uid and isinstance(db, dict)) else {}
     is_pro = bool(u.get("is_pro", False))
     tier = str(u.get("vip_tier") or ("Pro" if is_pro else "Gratuit"))
     is_android = (str(st.query_params.get("android", "")) == "1")
@@ -78,28 +82,48 @@ def render_vip(*args):
         if st.button("✅ Valider le code" if fr else "✅ Redeem code", type="primary", use_container_width=True, key="btn_vip_redeem"):
             valid_codes = {"SMARTSTAKE2026": "Pro", "VIPPRO2026": "Pro", "ORACLE2026": "Oracle"}
             custom_codes = db.get("_v4_meta", {}).get("vip_codes", {}) if isinstance(db, dict) else {}
-            if isinstance(custom_codes, dict): valid_codes.update({str(k).upper(): str(v) for k, v in custom_codes.items()})
-            if code_in in valid_codes and uid:
+            if isinstance(custom_codes, dict):
+                valid_codes.update({str(k).upper(): str(v) for k, v in custom_codes.items()})
+            if code_in not in valid_codes:
+                st.error("❌ Code invalide ou expiré." if fr else "❌ Invalid or expired code.")
+            elif not uid:
+                st.warning("⚠️ Connecte-toi d'abord à ton compte avant d'activer le code." if fr else "⚠️ Please log in to your account before redeeming the code.")
+            else:
+                if not isinstance(u, dict):
+                    u = {"capital_depart": 20.0, "paris": []}
                 u["is_pro"], u["vip_tier"] = True, valid_codes[code_in]
-                db[uid] = u; save_db(db)
+                db[uid] = u
+                save_db(db)
                 st.success(f"🎉 **Code accepté !** Ton compte **{uid}** est maintenant **VIP {valid_codes[code_in]}**." if fr else f"🎉 **Code accepted!** Your account **{uid}** is now **VIP {valid_codes[code_in]}**.")
                 st.rerun()
-            else:
-                st.error("❌ Code invalide ou expiré." if fr else "❌ Invalid or expired code.")
 
     if uid == ADMIN_UID and isinstance(db, dict):
         st.divider()
-        with st.expander("🛡️ Administration des accès VIP (Admin)" if fr else "🛡️ VIP Access Management (Admin)", expanded=False):
+        with st.expander("🛡️ Administration des accès VIP (Admin)" if fr else "🛡️ VIP Access Management (Admin)", expanded=True):
             users_list = sorted([k for k in db.keys() if k != "_v4_meta" and isinstance(db.get(k), dict)])
             if users_list:
-                sel_u = st.selectbox("Utilisateur" if fr else "User", users_list, key="adm_vip_user")
-                u_t = db.get(sel_u, {})
-                st.caption(f"Statut actuel : **{'VIP ' + str(u_t.get('vip_tier', 'Pro')) if u_t.get('is_pro') else 'Gratuit'}**")
+                st.caption("Comptes enregistrés : " + ", ".join(f"`{x}`" for x in users_list))
+            target_u = st.text_input("Pseudo exact de l'utilisateur" if fr else "Exact username", placeholder="Ex: Camille", key="adm_vip_user_txt").strip()
+            if target_u:
+                matched = next((k for k in users_list if k.lower() in (target_u.lower(), f"user_{target_u.lower()}")), target_u)
+                u_t = db.get(matched, {"capital_depart": 20.0, "paris": []})
+                st.caption(f"Compte ciblé : **`{matched}`** • Statut actuel : **{'VIP ' + str(u_t.get('vip_tier', 'Pro')) if u_t.get('is_pro') else 'Gratuit'}**")
                 c1, c2, c3 = st.columns(3)
                 if c1.button("👑 VIP Pro", key="adm_set_pro", use_container_width=True):
-                    u_t["is_pro"], u_t["vip_tier"] = True, "Pro"; db[sel_u] = u_t; save_db(db); st.rerun()
+                    u_t["is_pro"], u_t["vip_tier"] = True, "Pro"
+                    db[matched] = u_t
+                    save_db(db)
+                    st.success(f"✅ {matched} → VIP Pro !")
+                    st.rerun()
                 if c2.button("🌌 VIP Oracle", key="adm_set_ora", use_container_width=True):
-                    u_t["is_pro"], u_t["vip_tier"] = True, "Oracle"; db[sel_u] = u_t; save_db(db); st.rerun()
+                    u_t["is_pro"], u_t["vip_tier"] = True, "Oracle"
+                    db[matched] = u_t
+                    save_db(db)
+                    st.success(f"✅ {matched} → VIP Oracle !")
+                    st.rerun()
                 if c3.button("🔓 Gratuit", key="adm_set_free", use_container_width=True):
-                    u_t["is_pro"], u_t["vip_tier"] = False, "Gratuit"; db[sel_u] = u_t; save_db(db); st.rerun()
-                         
+                    u_t["is_pro"], u_t["vip_tier"] = False, "Gratuit"
+                    db[matched] = u_t
+                    save_db(db)
+                    st.rerun()
+        
