@@ -28,51 +28,49 @@ def render_vip(*args):
     with st.container(border=True):
         st.markdown("### 🆓 Offre Découverte — **0,00 €**" if fr else "### 🆓 Starter Plan — **€0.00**")
         st.markdown(
-            "• **10 analyses prédictives / mois** sur 37 championnats\n"
+            "• **10 analyses prédictives** sur 37 championnats\n"
             "• Moteurs IA **V2 Classique**, **V3 Dixon-Coles**, **V4 Méta-IA** & **V5 Darwin**\n"
-            "• **Scan OCR Bookmaker**, **Panier Chrono** & gestion complète de **Bankroll**\n"
-            "• Consultation du **Hall of Fame Hebdomadaire**"
+            "• **Scan OCR Bookmaker**, **Panier Chrono** & gestion complète de **Bankroll**"
             if fr else
-            "• **10 predictive analyses / month** across 37 leagues\n"
+            "• **10 predictive analyses** across 37 leagues\n"
             "• **V2 Classic**, **V3 Dixon-Coles**, **V4 Meta-AI** & **V5 Darwin** engines\n"
-            "• **Bookmaker OCR Scan**, **Chrono Bet Slip** & full **Bankroll** tracker\n"
-            "• Access to the **Weekly Hall of Fame**"
+            "• **Bookmaker OCR Scan**, **Chrono Bet Slip** & full **Bankroll** tracker"
         )
 
     with st.container(border=True):
-        st.markdown("### 👑 VIP Pro — **4,90 € / mois**" if fr else "### 👑 VIP Pro — **€4.90 / month**")
+        st.markdown("### 👑 VIP Pro — **4,89 € / mois** • ou **29,99 € / an** *(-49 %)*" if fr else "### 👑 VIP Pro — **€4.89 / mo** • or **€29.99 / yr** *(-49%)*")
         st.markdown(
-            "• **Analyses IA illimitées** sur les 37 ligues + Coupe & CSV perso\n"
-            "• Débloque **⚛️ V6 Quant** & **👑 V7 Apex** (calibres auto-optimisés chaque nuit)\n"
-            "• **🎯 Affinage Top 3 IA & Bouclier Anti-Contradiction** (blocage des faux signaux)\n"
-            "• **⚔️ Duel IA & 🏟️ Tournoi en Arène** + participation au **Hall of Fame**"
+            "• **Analyses IA illimitées** (37 ligues + Coupe & CSV perso)\n"
+            "• Débloque **⚛️ V6 Quant** & **👑 V7 Apex** + **🎯 Affinage Top 3 IA & Anti-Contradiction**\n"
+            "• **⚔️ Duel IA**, **🏟️ Tournoi en Arène** & **🏆 Hall of Fame Hebdo**"
             if fr else
-            "• **Unlimited AI analyses** across 37 leagues + Cup Mode & Custom CSV\n"
-            "• Unlocks **⚛️ V6 Quant** & **👑 V7 Apex** (nightly self-calibrated)\n"
-            "• **🎯 Top 3 AI Refine & Anti-Contradiction Shield** (blocks false value bets)\n"
-            "• **⚔️ AI Duel & 🏟️ Arena Tournament** + **Hall of Fame** eligibility"
+            "• **Unlimited AI analyses** (37 leagues + Cup Mode & Custom CSV)\n"
+            "• Unlocks **⚛️ V6 Quant** & **👑 V7 Apex** + **🎯 Top 3 AI Refine & Anti-Contradiction**\n"
+            "• **⚔️ AI Duel**, **🏟️ Arena Tournament** & **🏆 Weekly Hall of Fame**"
         )
         if is_android:
-            st.link_button("👑 S'abonner VIP Pro (4,90 €/mois)" if fr else "👑 Subscribe VIP Pro (€4.90/mo)", "smartstake://subscribe?sku=vip_pro_monthly", type="primary", use_container_width=True)
+            c1, c2 = st.columns(2)
+            c1.link_button("👑 Mensuel (4,89 €/mois)" if fr else "👑 Monthly (€4.89/mo)", "smartstake://subscribe?sku=vip_pro_monthly", use_container_width=True)
+            c2.link_button("🎁 Annuel (29,99 €/an)" if fr else "🎁 Yearly (€29.99/yr)", "smartstake://subscribe?sku=vip_pro_yearly", type="primary", use_container_width=True)
 
     with st.container(border=True):
-        st.markdown("### 🌌 VIP Oracle — **9,90 € / mois**" if fr else "### 🌌 VIP Oracle — **€9.90 / month**")
+        st.markdown("### 🌌 VIP Oracle — **9,99 € / mois** • ou **59,99 € / an** *(-50 %)*" if fr else "### 🌌 VIP Oracle — **€9.99 / mo** • or **€59.99 / yr** *(-50%)*")
         st.markdown(
             "• **Tout le pack VIP Pro** inclus\n"
             "• Débloque **🌌 V8 Oracle** (moteur hybride bayésien & détection d'anomalies de cotes)\n"
-            "• **Backtest Multi-Ligues Portefeuille EU (Top 8 ligues)** en parallèle\n"
-            "• Accès prioritaire aux nouveaux modèles IA & mises à jour"
+            "• **Backtest Multi-Ligues Portefeuille EU (Top 8 ligues)** & accès prioritaire"
             if fr else
             "• **Everything in VIP Pro** included\n"
             "• Unlocks **🌌 V8 Oracle** (Bayesian hybrid engine & odds anomaly detector)\n"
-            "• **EU Portfolio Multi-League Backtest (Top 8 leagues)** in parallel\n"
-            "• Priority access to new AI models & feature updates"
+            "• **EU Portfolio Multi-League Backtest (Top 8 leagues)** & priority access"
         )
         if is_android:
-            st.link_button("🌌 S'abonner VIP Oracle (9,90 €/mois)" if fr else "🌌 Subscribe VIP Oracle (€9.90/mo)", "smartstake://subscribe?sku=vip_oracle_monthly", use_container_width=True)
+            c1, c2 = st.columns(2)
+            c1.link_button("🌌 Mensuel (9,99 €/mois)" if fr else "🌌 Monthly (€9.99/mo)", "smartstake://subscribe?sku=vip_oracle_monthly", use_container_width=True)
+            c2.link_button("🎁 Annuel (59,99 €/an)" if fr else "🎁 Yearly (€59.99/yr)", "smartstake://subscribe?sku=vip_oracle_yearly", type="primary", use_container_width=True)
 
     if not is_android and not is_pro:
-        st.info("📱 **Les abonnements VIP Pro (4,90 €/mois) et VIP Oracle (9,90 €/mois) se souscrivent directement depuis l'application Android SmartStake via Google Play.**" if fr else "📱 **VIP Pro (€4.90/mo) and VIP Oracle (€9.90/mo) subscriptions are available directly inside the SmartStake Android app via Google Play.**")
+        st.info("📱 **Les abonnements mensuels et annuels VIP Pro (4,89 €/mois ou 29,99 €/an) et VIP Oracle (9,99 €/mois ou 59,99 €/an) se souscrivent directement depuis l'application Android SmartStake via Google Play.**" if fr else "📱 **Monthly and annual VIP Pro (€4.89/mo or €29.99/yr) and VIP Oracle (€9.99/mo or €59.99/yr) subscriptions are available directly inside the SmartStake Android app via Google Play.**")
 
     st.divider()
     with st.expander("🔑 Activer un code promo / testeur VIP" if fr else "🔑 Activate a VIP promo / tester code", expanded=not is_pro):
@@ -104,4 +102,4 @@ def render_vip(*args):
                     u_t["is_pro"], u_t["vip_tier"] = True, "Oracle"; db[sel_u] = u_t; save_db(db); st.rerun()
                 if c3.button("🔓 Gratuit", key="adm_set_free", use_container_width=True):
                     u_t["is_pro"], u_t["vip_tier"] = False, "Gratuit"; db[sel_u] = u_t; save_db(db); st.rerun()
-        
+                         
