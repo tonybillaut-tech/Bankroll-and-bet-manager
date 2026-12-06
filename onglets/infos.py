@@ -10,11 +10,11 @@ def render_guide():
         st.markdown("""
 1. **📸 Scan OCR bookmaker :** importe une capture d'écran (Winamax, Betclic, Unibet...) et clique sur **⚡ Extraire Ligue, Équipes & Cotes** (récupère aussi la date et l'heure du coup d'envoi).
 2. **🏆 Moteur Leader :** SmartStake sélectionne automatiquement l'IA ayant le **meilleur ROI historique** sur le championnat choisi.
-3. **🚦 Feux tricolores (`≥ +5 %`) :** **🟢 Vert** (mise 100 %), **🟡 Jaune** (mise prudente 50 %), **🔴 Rouge** (contradiction bloquée à 0 €).
+3. **📐 Mise Kelly proportionnelle (`EV > 1.05`) :** ta mise s'ajuste automatiquement selon l'**EV**, l'**Alignement Marché** et le consensus IA (bloquée à `0 €` en cas de contradiction frontale).
         """ if fr else """
 1. **📸 Bookmaker OCR Scan:** upload a screenshot (Bet365, Winamax, Unibet, DraftKings...) and click **⚡ Extract League, Teams & Odds** (also extracts kickoff date and time).
 2. **🏆 Leader Engine:** SmartStake automatically selects the AI with the **highest historical ROI** for the chosen league.
-3. **🚦 Traffic-Light Signals (`≥ +5%`):** **🟢 Green** (100% stake), **🟡 Yellow** (cautious 50% stake), **🔴 Red** (contradiction blocked at 0 €).
+3. **📐 Proportional Kelly Stake (`EV > 1.05`):** your stake scales smoothly based on **EV**, **Market Alignment**, and AI consensus (blocked at `0 €` on direct contradictions).
         """)
 
     with st.expander("🧠 2. Les 7 moteurs d'IA (`V2` à `V8 Oracle`)" if fr else "🧠 2. The 7 AI Engines (`V2` to `V8 Oracle`)", expanded=False):
@@ -34,11 +34,11 @@ def render_guide():
 
     with st.expander("🛒 3. Panier Chrono, Top Opportunité & Bankroll" if fr else "🛒 3. Chrono Bet Slip, Top Opportunity & Bankroll", expanded=False):
         st.markdown("""
-* **🛒 Panier intelligent :** classe automatiquement tes matchs par **ordre chronologique**, supprime ceux dont l'heure de coup d'envoi est dépassée et met en avant la **🏆 Meilleure Opportunité** (Indice Proba/Avantage).
+* **🛒 Panier intelligent :** classe automatiquement tes matchs par **ordre chronologique**, supprime ceux dont l'heure de coup d'envoi est dépassée et met en avant la **🏆 Meilleure Opportunité** (Indice EV / Proba / Alignement).
 * **🛡️ Kelly & Bouclier Anti-Drawdown :** règle ton risque (`1 %` à `10 %`) dans **📜 Bankroll** et divise les mises par 2 après 3 pertes d'affilée.
 * **🏆 Hall of Fame & Défi 10 Matchs :** compare ton ROI hebdomadaire aux autres joueurs et affronte l'IA dans **📈 Stats**.
         """ if fr else """
-* **🛒 Smart Bet Slip:** automatically sorts matches in **chronological order**, removes expired kickoffs, and highlights the **🏆 Top Opportunity** (Prob/Edge Score).
+* **🛒 Smart Bet Slip:** automatically sorts matches in **chronological order**, removes expired kickoffs, and highlights the **🏆 Top Opportunity** (EV / Prob / Alignment Score).
 * **🛡️ Kelly & Anti-Drawdown Shield:** set your risk (`1%` to `10%`) in **📜 Bankroll** and halve stakes after 3 consecutive losses.
 * **🏆 Hall of Fame & Last 10 Challenge:** compare your weekly ROI against other players and battle the AI in **📈 Stats**.
         """)
@@ -46,11 +46,13 @@ def render_guide():
     with st.expander("📖 4. Dictionnaire du Parieur & Jargon IA" if fr else "📖 4. Bettor's Dictionary & AI Glossary", expanded=True):
         st.markdown("""
 * **💰 Bankroll :** capital total dédié exclusivement à tes analyses et simulations de paris, séparé de ton budget quotidien.
-* **💎 Value Bet (+EV) :** pari dont la cote bookmaker est **supérieure à la cote juste** de l'IA (avantage mathématique positif).
-* **📊 Edge (Avantage) :** écart en pourcentage entre la cote proposée par le bookmaker et la cote juste estimée par l'IA (ex. `+12 %` d'edge).
-* **🏅 Indice Proba/Avantage :** score qualité affiché dans le **🛒 Panier** (`(Probabilité % ÷ 100) × Edge %`). Plus il est élevé, meilleur est l'équilibre entre **sécurité** (forte chance de passer) et **rentabilité** (edge élevé).
+* **💎 Value Bet (+EV) :** pari dont la cote bookmaker est **supérieure à la cote juste** de l'IA (`EV > 1.00`, avantage mathématique positif).
+* **📈 EV (Expected Value / Espérance de gain) :** rentabilité brute calculée par **`Cote × Probabilité IA`** (ex. une probabilité de `50 %` à une cote de `3.00` donne `EV = 1.50`, soit `+50 %` d'avantage).
+* **🎯 Alignement Marché (Confiance) :** ratio **`(1 ÷ Cote bookmaker) ÷ Probabilité IA`**. Plus il approche de `100 %`, plus le marché confirme ton IA ; s'il chute (ex. cote fraîche anormale), ta mise Kelly baisse automatiquement pour absorber le risque.
+* **📊 Edge (Avantage) :** écart en pourcentage entre la cote proposée par le bookmaker et la cote juste estimée par l'IA (`(EV - 1) × 100`).
+* **🏅 Indice d'Opportunité :** score qualité affiché dans le **🛒 Panier** (`(EV - 1) × Probabilité IA × Alignement Marché × 100`). Il identifie le meilleur équilibre entre **rentabilité**, **probabilité de gain** et **crédibilité de la cote**.
 * **⚖️ Cote Juste (Fair Odds) :** cote théorique reflétant la probabilité réelle (`100 ÷ Probabilité %`), sans marge bookmaker.
-* **📐 Critère de Kelly :** formule calculant le **pourcentage optimal de ta bankroll** à miser selon ton *edge* et la cote.
+* **📐 Critère de Kelly :** formule calculant le **pourcentage optimal de ta bankroll** à miser selon ton *edge*, la cote et la confiance globale.
 * **📉 CLV (Closing Line Value) :** comparaison entre la cote que tu as prise et la cote finale au coup d'envoi — l'indicateur n°1 des parieurs professionnels.
 * **🏦 Overround / TRJ :** marge prélevée par le bookmaker sur l'ensemble des cotes d'un match (souvent `5 %` à `12 %`).
 * **🎫 Combiné (Accumulateur) :** ticket regroupant plusieurs sélections dont les cotes se multiplient (haut risque, encadré par SmartStake).
@@ -66,11 +68,13 @@ def render_guide():
 * **📸 OCR :** lecture automatique par IA des ligues, équipes, cotes et horaires depuis une capture d'écran.
         """ if fr else """
 * **💰 Bankroll:** total capital dedicated exclusively to your betting simulations, kept strictly separate from everyday living expenses.
-* **💎 Value Bet (+EV):** a bet whose bookmaker odds are **higher than the AI's fair odds** (positive expected value).
-* **📊 Edge:** percentage advantage between the bookmaker's odds and the AI's fair odds (e.g., `+12%` edge).
-* **🏅 Prob/Edge Score:** quality score shown in the **🛒 Bet Slip** (`(Probability % ÷ 100) × Edge %`). Higher values identify the best balance between **win safety** and **mathematical edge**.
+* **💎 Value Bet (+EV):** a bet whose bookmaker odds are **higher than the AI's fair odds** (`EV > 1.00`, positive expected value).
+* **📈 EV (Expected Value):** gross return calculated as **`Odds × AI Probability`** (e.g., `50%` probability at `3.00` odds gives `EV = 1.50`, or `+50%` edge).
+* **🎯 Market Alignment (Confidence):** ratio **`(1 ÷ Bookmaker Odds) ÷ AI Probability`**. Closer to `100%` means the market aligns with the AI; if it drops (e.g., anomalous fresh odds), your Kelly stake scales down automatically.
+* **📊 Edge:** percentage advantage between the bookmaker's odds and the AI's fair odds (`(EV - 1) × 100`).
+* **🏅 Opportunity Score:** quality score shown in the **🛒 Bet Slip** (`(EV - 1) × AI Probability × Market Alignment × 100`). Identifies the best balance between **return**, **win probability**, and **odds credibility**.
 * **⚖️ Fair Odds:** theoretical odds reflecting true probability (`100 ÷ Probability %`), with zero bookmaker margin.
-* **📐 Kelly Criterion:** formula computing the **optimal bankroll fraction** to stake based on your edge and odds.
+* **📐 Kelly Criterion:** formula computing the **optimal bankroll fraction** to stake based on your edge, odds, and confidence.
 * **📉 CLV (Closing Line Value):** comparison between the odds you took and the final closing odds at kickoff — the #1 benchmark used by sharp bettors.
 * **🏦 Overround / Vig:** the bookmaker's built-in margin across all outcomes of a match (typically `5%` to `12%`).
 * **🎫 Accumulator (Parlay / Acca):** single slip combining multiple selections where odds multiply together (high variance, safeguarded by SmartStake).
@@ -83,6 +87,3 @@ def render_guide():
 * **📈 ROI:** Return on Investment (`Net Profit ÷ Total Staked × 100`).
 * **📉 Variance & Drawdown:** temporary dip caused by short-term randomness (mitigated by the **Anti-Drawdown Shield**).
 * **🔄 DNB (Draw No Bet):** your stake is refunded (odds `1.00`) if the match ends in a draw.
-* **📸 OCR:** AI vision extraction of leagues, teams, odds, and kickoff times from a bookmaker screenshot.
-        """)
-        
