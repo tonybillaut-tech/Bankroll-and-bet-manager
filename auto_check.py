@@ -46,7 +46,6 @@ def _check_bankroll_params(db: dict, user: str, fr: bool):
     cap_dep = float(u.get("capital_depart") or 20.0)
     r_cur = float(u.get("risque_max") or 5.0)
 
-    # Simulation d'ajustement de solde (-0.01 €) et risque max en mémoire
     sim_u = dict(u)
     target_cap = round(max(0.50, cap_cur - 0.01), 2)
     sim_u["capital_depart"] = max(0.0, round(cap_dep + (target_cap - cap_cur), 2))
@@ -80,8 +79,10 @@ def run_full_autocheck(user: str = "", bar=None):
     except Exception as e: results.append(("🧩 Onglets & Fichiers", False, str(e)))
 
     if bar: bar.progress(0.44, text="🧪 3/7 • Exécution à blanc des 9 onglets..." if fr else "🧪 3/7 • Dry-run of all 9 tabs...")
+    st.session_state["_in_dryrun"] = True
     try: results.append(run_all_tabs_dryrun(user, fr))
     except Exception as e: results.append(("🧪 Exécution des 9 onglets", False, str(e)))
+    finally: st.session_state.pop("_in_dryrun", None)
 
     if bar: bar.progress(0.62, text="🧠 4/7 • Simulation pari & 7 moteurs IA..." if fr else "🧠 4/7 • Bet dry-run & 7 AI engines...")
     try: results.extend(check_engines_and_sim(db, user, fr))
@@ -108,16 +109,19 @@ def run_full_autocheck(user: str = "", bar=None):
     return results, round(time.time() - t0, 2)
 
 def render_autocheck_panel(user: str = ""):
+    if st.session_state.get("_in_dryrun"):
+        return
     fr = (get_lang() == "fr")
-    is_open = bool(st.session_state.get("ac_open", False))
-    with st.expander("🩺 Diagnostic & Auto-Check Système (Admin)" if fr else "🩺 System Health & Auto-Check (Admin)", expanded=is_open):
+    with st.expander("🩺 Diagnostic & Auto-Check Système (Admin)" if fr else "🩺 System Health & Auto-Check (Admin)", expanded=False):
         st.caption("Contrôle complet : base, 10 fichiers, exécution réelle des 9 onglets, panier/stats, bankroll, simulation pari, 7 IA, OCR et Auto-Train." if fr else "Full check: DB, 10 files, live dry-run of all 9 tabs, bet slip/stats, bankroll, bet sim, 7 AIs, OCR & Auto-Train.")
-        if st.button("▶️ Lancer l'Auto-Check complet" if fr else "▶️ Run Full Auto-Check", type="primary", use_container_width=True, key="btn_run_autocheck"):
-            st.session_state["ac_open"] = True
-            bar = st.progress(0.05, text="⏳ Initialisation..." if fr else "⏳ Initializing...")
+        clicked = st.button("▶️ Lancer l'Auto-Check complet" if fr else "▶️ Run Full Auto-Check", type="primary", use_container_width=True, key="btn_run_autocheck")
+        bar_slot = st.empty()
+        if clicked:
+            bar = bar_slot.progress(0.05, text="⏳ Initialisation..." if fr else "⏳ Initializing...")
             res, dt = run_full_autocheck(user, bar)
-            bar.empty()
+            bar_slot.empty()
             all_ok = all(r[1] for r in res)
             (st.success if all_ok else st.error)(f"{'✅ 100 % opérationnel' if all_ok else '⚠️ Anomalie détectée'} ({sum(r[1] for r in res)}/{len(res)} en {dt}s)")
             for name, ok, detail in res:
                 st.markdown(f"{'✅' if ok else '❌'} **{name}** : `{detail}`")
+    
