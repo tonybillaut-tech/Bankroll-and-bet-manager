@@ -123,4 +123,5 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         best_db, best_en, best_th, best_re, best_pr = max(cands, key=lambda x: x[3] / x[2])
         best_disp = best_db if fr else best_en
         best_edge = round(((best_re / best_th) - 1.0) * 100.0, 1)
-        
+        e_wait = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": kickoff, "Code": res.get("code", code_fd), "Moteur": res.get("moteur", "🤖 IA"), "Match": match_lbl, "Pronostic": best_db, "Cote": round(float(best_re), 2), "Cote_init": round(float(best_re), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Proba": best_pr, "Edge": best_edge, "Mise (€)": 0.0, "Statut": "🛒 Panier"}
+                                       
