@@ -1,0 +1,50 @@
+import re
+from datetime import datetime, timedelta
+
+def is_kickoff_expired(pb: dict, now: datetime) -> bool:
+    ko = str(pb.get("Kickoff") or "").strip()
+    if not ko:
+        m_par = re.search(r"\(([^)]*\d{1,2}[:h]\d{2}[^)]*)\)$", str(pb.get("Match", "")))
+        if m_par:
+            ko = m_par.group(1).strip()
+    if not ko:
+        return False
+
+    ref_dt = now
+    raw_added = str(pb.get("Date") or "").strip()
+    for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            ref_dt = datetime.strptime(raw_added[:len(fmt) + 2].strip(), fmt)
+            break
+        except Exception:
+            pass
+
+    ko_clean = ko.lower().replace("h", ":")
+    m_time = re.search(r"(\d{1,2}):(\d{2})", ko_clean)
+    hh, mm = (int(m_time.group(1)), int(m_time.group(2))) if m_time else (23, 59)
+    if not (0 <= hh <= 23 and 0 <= mm <= 59):
+        return False
+
+    m_date = re.search(r"(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?", ko_clean)
+    if m_date:
+        day, month = int(m_date.group(1)), int(m_date.group(2))
+        yr_raw = m_date.group(3)
+        year = (2000 + int(yr_raw)) if (yr_raw and len(yr_raw) == 2) else (int(yr_raw) if yr_raw else ref_dt.year)
+        try:
+            ko_dt = datetime(year, month, day, hh, mm)
+            if not yr_raw and (ko_dt - ref_dt).days < -180:
+                ko_dt = datetime(year + 1, month, day, hh, mm)
+            return now > ko_dt
+        except Exception:
+            return False
+
+    if any(w in ko_clean for w in ("demain", "tomorrow", "manana")):
+        base_d = (ref_dt + timedelta(days=1)).date()
+        return now > datetime(base_d.year, base_d.month, base_d.day, hh, mm)
+
+    if m_time:
+        base_d = ref_dt.date()
+        return now > datetime(base_d.year, base_d.month, base_d.day, hh, mm)
+
+    return False
+  
