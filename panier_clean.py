@@ -91,21 +91,29 @@ def render_panier_best(items: list, fr: bool):
         if pr <= 0.0 and c > 1.0:
             pr = round(min(85.0, (100.0 / c) * (1.08 if ms > 0 else 0.96)), 1)
             ed = round(8.0 if ms > 0 else -4.0, 1)
-        q_score = round((pr / 100.0) * max(0.0, ed), 2) if ed > 0 else round(ed * 0.1, 2)
+        if "Conf" in pb and pb.get("Conf") is not None:
+            conf = int(pb["Conf"])
+        elif ms <= 0.0:
+            conf = 0
+        elif ed < 8.0 or ed > 35.0:
+            conf = 50
+        else:
+            conf = 100
+        q_score = round((pr / 100.0) * max(0.0, ed) * (conf / 100.0), 2) if (ed > 0 and conf > 0) else round(ed * 0.05, 2)
         scored.append({
             "match": str(pb.get("Match", "Match")),
             "prono": str(pb.get("Pronostic", "")),
             "cote": c,
             "proba": pr,
             "edge": ed,
-            "mise": ms,
+            "conf": conf,
             "score": q_score,
         })
 
     if len(scored) < 2:
         return
 
-    scored.sort(key=lambda x: (x["score"], x["proba"], x["edge"]), reverse=True)
+    scored.sort(key=lambda x: (x["score"], x["conf"], x["proba"], x["edge"]), reverse=True)
     best = scored[0]
 
     with st.expander(
@@ -114,19 +122,20 @@ def render_panier_best(items: list, fr: bool):
         f"🏆 Top Bet Slip Opportunity: {best['match'].split(' (')[0]}",
         expanded=True
     ):
-        if best["edge"] > 0:
+        if best["edge"] > 0 and best["conf"] > 0:
+            c_ico = "🟢" if best["conf"] == 100 else "🟡"
             st.success(
                 f"🥇 **N°1 : {best['match']}** → `{best['prono']}` @ **{best['cote']:.2f}**\n\n"
-                f"📊 Proba IA : **{best['proba']:.1f}%** • Avantage : **+{best['edge']:.1f}%** • Indice Proba/Avantage : **{best['score']:.2f}**"
+                f"📊 Proba : **{best['proba']:.1f}%** • Edge : **+{best['edge']:.1f}%** • Confiance : **{c_ico} {best['conf']}%** • Indice : **{best['score']:.2f}**"
                 if fr else
                 f"🥇 **#1: {best['match']}** → `{best['prono']}` @ **{best['cote']:.2f}**\n\n"
-                f"📊 AI Prob: **{best['proba']:.1f}%** • Edge: **+{best['edge']:.1f}%** • Prob/Edge Score: **{best['score']:.2f}**"
+                f"📊 Prob: **{best['proba']:.1f}%** • Edge: **+{best['edge']:.1f}%** • Confidence: **{c_ico} {best['conf']}%** • Score: **{best['score']:.2f}**"
             )
         else:
             st.info(
-                "⏳ Aucune sélection du panier n'affiche encore un avantage positif (`+EV`). Rouvre un match si sa cote monte !"
+                "⏳ Aucune sélection du panier n'affiche encore un avantage validé (`+EV`). Rouvre un match si sa cote monte !"
                 if fr else
-                "⏳ No selection in your slip has a positive edge (`+EV`) yet. Reopen a match if its odds drift up!"
+                "⏳ No selection in your slip has a validated positive edge (`+EV`) yet. Reopen a match if its odds drift up!"
             )
 
         rows = [
@@ -137,6 +146,7 @@ def render_panier_best(items: list, fr: bool):
                 ("Cote" if fr else "Odds"): f"{s['cote']:.2f}",
                 "Proba": f"{s['proba']:.0f}%",
                 "Edge": f"{s['edge']:+.1f}%",
+                "Conf.": f"{'🟢' if s['conf'] == 100 else ('🟡' if s['conf'] == 50 else '🔴')} {s['conf']}%",
                 ("Indice" if fr else "Score"): f"{s['score']:.2f}",
             }
             for i, s in enumerate(scored, 1)
