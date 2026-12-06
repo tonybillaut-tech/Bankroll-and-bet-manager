@@ -7,7 +7,6 @@ from ana_view import _sync_lambdas
 from ana_refine import get_refine_factor
 from ocr_cotes import match_teams_in_league, _format_kickoff
 from panier_clean import now_paris, is_kickoff_expired, kickoff_sort_key
-from ana_blocks import _resolve_uid, _do_add_bet
 from i18n import get_lang
 
 def check_files_and_modules(fr: bool) -> list:
@@ -49,12 +48,13 @@ def check_files_and_modules(fr: bool) -> list:
     ]
 
 def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
+    import ana_blocks
     out = []
-    uid_res = _resolve_uid(db, user)
+    uid_res = ana_blocks._resolve_uid(db, user)
     u_sim = copy.deepcopy(db.get(uid_res, {"capital_depart": 20.0, "paris": []})) if uid_res else {"capital_depart": 20.0, "paris": []}
     c_bef = get_cap(u_sim)
     st.session_state["_chk_sk"] = 0.63
-    _do_add_bet({}, "", u_sim, {"Match": "A vs B", "Pronostic": "1", "Cote": 2.0, "Mise (€)": 0.50, "Statut": "⏳ En cours"}, "", "_chk_sk")
+    ana_blocks._do_add_bet({}, "", u_sim, {"Match": "A vs B", "Pronostic": "1", "Cote": 2.0, "Mise (€)": 0.50, "Statut": "⏳ En cours"}, "", "_chk_sk")
     st.session_state.pop("_chk_sk", None)
     last_m = float((u_sim.get("paris") or [{}])[-1].get("Mise (€)", 0.0))
     c_aft = get_cap(u_sim)
