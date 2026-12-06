@@ -16,8 +16,9 @@ def _do_add_bet(db, user, u, entry, msg):
     save_db(db)
     st.session_state["flash_msg"] = msg
 
-def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd):
+def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff=""):
     fr = (get_lang() == "fr")
+    match_lbl = f"{eq1} vs {eq2} ({kickoff})" if kickoff else f"{eq1} vs {eq2}"
     with st.expander("👤 Pari humain simple (panier ou validation)" if fr else "👤 Manual single bet (slip or confirm)", expanded=False):
         opts = {
             f"1 • {eq1} @{c1_b:.2f}": (f"Victoire {eq1} (1)", f"{eq1} Win (1)", c1_b),
@@ -29,16 +30,20 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd):
         lbl_db, lbl_ui, cote_m = opts[ch]
         disp = lbl_db if fr else lbl_ui
         b1, b2 = st.columns(2)
-        e_pan = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_db, "Cote": round(float(cote_m), 2), "Cote_init": round(float(cote_m), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": round(float(m_val), 2), "Statut": "🛒 Panier"}
-        e_val = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": code_fd, "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_db, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"}
+        e_pan = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": kickoff, "Code": code_fd, "Moteur": "👤 Humain", "Match": match_lbl, "Pronostic": lbl_db, "Cote": round(float(cote_m), 2), "Cote_init": round(float(cote_m), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": round(float(m_val), 2), "Statut": "🛒 Panier"}
+        e_val = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": kickoff, "Code": code_fd, "Moteur": "👤 Humain", "Match": match_lbl, "Pronostic": lbl_db, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"}
         b1.button("🛒 Panier" if fr else "🛒 Bet Slip", key=f"m_br_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_pan, f"🛒 Ajouté au panier : {disp} @ {cote_m:.2f}" if fr else f"🛒 Added to slip: {disp} @ {cote_m:.2f}"))
         b2.button(f"📥 {'Valider' if fr else 'Bet'} ({m_val:.2f} €)", key=f"m_ok_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_val, f"✅ Pari humain validé : {disp} @ {cote_m:.2f}" if fr else f"✅ Manual bet placed: {disp} @ {cote_m:.2f}"))
 
 def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res):
     fr = (get_lang() == "fr")
     eq1, eq2 = res["eq1"], res["eq2"]
+    kickoff = str(res.get("kickoff") or "").strip()
+    match_lbl = f"{eq1} vs {eq2} ({kickoff})" if kickoff else f"{eq1} vs {eq2}"
     t1, tn, t2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["c1"], res["cn"], res["c2"], res["dnb"]
     l1, l2 = _sync_lambdas(t1, t2, res["l1"], res["l2"])
+    if kickoff:
+        st.caption(f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** {kickoff}")
     if res.get("q_info"): st.caption(res["q_info"])
     m1, mn, m2 = st.columns(3)
     fair_w = "Juste" if fr else "Fair"
@@ -100,8 +105,8 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
                     )
 
             ab1, ab2 = st.columns(2)
-            e_pan = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": mise, "Statut": "🛒 Panier"}
-            e_val = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_db, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"}
+            e_pan = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": kickoff, "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": match_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": mise, "Statut": "🛒 Panier"}
+            e_val = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": kickoff, "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": match_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"}
             ab1.button("🛒 Panier" if fr else "🛒 Bet Slip", key=f"br_{eq1}_{eq2}_{idx}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_pan, f"🛒 Ajouté au panier : {disp} @ {c_re:.2f}" if fr else f"🛒 Added to slip: {disp} @ {c_re:.2f}"))
             if is_contra or mise <= 0:
                 ab2.button("🛑 Bloqué (0 €)" if fr else "🛑 Blocked (0 €)", key=f"sv_blk_{eq1}_{eq2}_{idx}", disabled=True, use_container_width=True)
@@ -116,11 +121,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         )
         best_db, best_en, _, best_re = max(cands, key=lambda x: x[3] / x[2])
         best_disp = best_db if fr else best_en
-        e_wait = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", code_fd), "Moteur": res.get("moteur", "🤖 IA"), "Match": f"{eq1} vs {eq2}", "Pronostic": best_db, "Cote": round(float(best_re), 2), "Cote_init": round(float(best_re), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": 0.0, "Statut": "🛒 Panier"}
+        e_wait = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": kickoff, "Code": res.get("code", code_fd), "Moteur": res.get("moteur", "🤖 IA"), "Match": match_lbl, "Pronostic": best_db, "Cote": round(float(best_re), 2), "Cote_init": round(float(best_re), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": 0.0, "Statut": "🛒 Panier"}
         st.button(f"🛒 {'Ajouter au panier IA' if fr else 'Add to AI slip'} ({best_disp} @{best_re:.2f})", key=f"br_ia_w_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_wait, f"🛒 Ajouté au panier IA : {best_disp} @ {best_re:.2f}" if fr else f"🛒 Added to AI slip: {best_disp} @ {best_re:.2f}"))
-    manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, res.get("code", code_fd))
-    if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
-    gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
-    top_p, top_s = next(iter(gs))
-    exp_title = f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}" if fr else f"🎯 Correct Score: {top_s} ({top_p:.1f}%) • Exp. Goals: {l1:.2f} - {l2:.2f}"
-        
+    manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, res.get("code", code_fd), kickoff)
+            
