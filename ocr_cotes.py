@@ -16,10 +16,10 @@ def _best_match(name: str, choices: list, cutoff: float = 0.45):
 def _shrink_image(img_bytes: bytes):
     try:
         im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-        if max(im.size) > 640:
-            im.thumbnail((640, 640))
+        if max(im.size) > 768:
+            im.thumbnail((768, 768))
         buf = io.BytesIO()
-        im.save(buf, format="JPEG", quality=65, optimize=True)
+        im.save(buf, format="JPEG", quality=70, optimize=True)
         return buf.getvalue(), "image/jpeg"
     except Exception:
         return img_bytes, "image/png"
@@ -34,12 +34,14 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
     ligs_txt = ", ".join(CHAMPIONNATS.keys())
     prompt = (
         "Capture pari sportif 1N2. JSON strict uniquement : "
-        '{"ligue_raw": "compétition lue", "ligue": "nom exact parmi: ' + ligs_txt + ' ou null", "home": "domicile", "away": "extérieur", "c1": 2.10, "cn": 3.30, "c2": 3.40}. '
+        '{"ligue_raw": "compétition lue", "ligue": "nom exact parmi: ' + ligs_txt + ' ou null", '
+        '"home": "domicile", "away": "extérieur", "kickoff": "date et heure du match lues (ex: 06/12 20:45 ou Demain 21:00) ou null", '
+        '"c1": 2.10, "cn": 3.30, "c2": 3.40}. '
         "Mets null dans ligue si absente de la liste."
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": clean_mime, "data": b64}}]}],
-        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 180, "responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 0}}
+        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 210, "responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 0}}
     }
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     host = "generativelanguage" + ".googleapis.com"
@@ -59,10 +61,13 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         c1, cn, c2 = float(data.get("c1") or 0), float(data.get("cn") or 0), float(data.get("c2") or 0)
         if not (1.01 <= c1 <= 50 and 1.01 <= cn <= 50 and 1.01 <= c2 <= 50):
             return {"err": "Cotes 1N2 non détectées clairement sur cette capture."}
+        ko_raw = str(data.get("kickoff") or "").strip()
+        kickoff = "" if ko_raw.lower() in ("", "null", "none", "n/a") else ko_raw
         return {
             "ligue": lig_match,
             "home_raw": str(data.get("home") or "").strip(),
             "away_raw": str(data.get("away") or "").strip(),
+            "kickoff": kickoff,
             "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2)
         }
     except Exception as e:
