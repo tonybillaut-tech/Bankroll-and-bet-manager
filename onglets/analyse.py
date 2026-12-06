@@ -21,6 +21,13 @@ def _dd_factor(u):
 
 def render_analyse(*args):
     fr = (get_lang() == "fr")
+    if fr:
+        st.markdown("""<style>
+        section[data-testid="stFileUploaderDropzone"] button { font-size: 0 !important; }
+        section[data-testid="stFileUploaderDropzone"] button::after { content: "📂 Choisir une image"; font-size: 0.9rem !important; }
+        section[data-testid="stFileUploaderDropzone"] small { font-size: 0 !important; }
+        section[data-testid="stFileUploaderDropzone"] small::after { content: "200 Mo max • PNG, JPG, WEBP"; font-size: 0.78rem !important; }
+        </style>""", unsafe_allow_html=True)
     db = load_db()
     user, is_pro_f, cap_arg = "", False, None
     if isinstance(db, dict):
@@ -128,9 +135,4 @@ def render_analyse(*args):
         bar.progress(0.65, text=f"🧠 2/3 • {'Exécution' if fr else 'Running'} {' '.join(algo.split()[:2])}...")
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         bar.empty()
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
-
-    res = st.session_state.get("last_ana")
-    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
-        render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-    
+                
