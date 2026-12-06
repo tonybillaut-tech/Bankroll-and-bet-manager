@@ -3,6 +3,8 @@ import importlib, pkgutil, inspect
 import streamlit as st
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
 from ana_core import eval_match
+from ana_view import _sync_lambdas
+from ana_refine import get_refine_factor
 from ocr_cotes import match_teams_in_league, _format_kickoff
 from panier_clean import now_paris, is_kickoff_expired, kickoff_sort_key
 from ana_blocks import _resolve_uid
@@ -67,14 +69,16 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
         dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
         tested = []
         for eng in ("⚡ V2 Classique", "🧬 V3 Dixon-Coles", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant", "👑 V7 Apex", "🌌 V8 Oracle"):
-            t1, tn, t2, _, _, _ = eval_match(eng, df_t, eqs[0], eqs[1], 2.10, 3.30, 3.40, dg, qc, ac, v4c)
+            t1, tn, t2, l1, l2, _ = eval_match(eng, df_t, eqs[0], eqs[1], 2.10, 3.30, 3.40, dg, qc, ac, v4c)
             if not (95.0 <= (t1 + tn + t2) <= 105.0): raise ValueError(f"{eng}: proba invalide")
             tested.append(eng.split()[1])
-        out.append(("🧠 7 Moteurs IA (V2→V8)" if fr else "🧠 7 AI Engines (V2→V8)", True, f"OK ({', '.join(tested)})"))
+        sl1, sl2 = _sync_lambdas(50.0, 25.0, l1, l2)
+        _, r_tag = get_refine_factor({"eq1": eqs[0], "eq2": eqs[1], "t1": 50.0, "tn": 25.0, "t2": 25.0, "l1": sl1, "l2": sl2, "c1": 2.10, "cn": 3.30, "c2": 3.40}, False, target_lbl=f"Victoire {eqs[0]} (1)")
+        out.append(("🧠 7 IA & Affinage Top 3" if fr else "🧠 7 AIs & Top 3 Refine", isinstance(r_tag, str), f"OK ({', '.join(tested)}) • Buts {sl1}-{sl2}"))
 
     m1, m2 = match_teams_in_league("Paris SG", "Marseille", ["Paris SG", "Marseille", "Lyon"])
     has_gem = bool(str(st.secrets.get("GEMINI_API_KEY", "")).strip())
     ok_ocr = (m1 == "Paris SG" and m2 == "Marseille" and "/" in _format_kickoff("Demain 21h00") and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem)
     out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
     return out
-  
+    
