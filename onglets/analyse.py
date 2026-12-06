@@ -37,10 +37,12 @@ def render_analyse(*args):
 
     draft = st.session_state.pop("edit_draft", None)
     if isinstance(draft, dict):
+        st.session_state.pop("last_ana", None)
         code_to_lig = {next(iter(v)): k for k, v in CHAMPIONNATS.items()}
         if draft.get("code") in code_to_lig: st.session_state["a_lig"] = code_to_lig[draft["code"]]
         if draft.get("eq1"): st.session_state["a_eq1"] = draft["eq1"]
         if draft.get("eq2"): st.session_state["a_eq2"] = draft["eq2"]
+        st.session_state["_keep_kickoff"] = draft.get("kickoff", "")
         c3 = draft.get("c3") or [None, None, None]
         st.session_state["_keep_cotes"] = (c3[0], c3[1], c3[2])
         st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}**" if fr else f"✏️ **Match reopened: {draft.get('eq1', '')} vs {draft.get('eq2', '')}**")
@@ -55,6 +57,7 @@ def render_analyse(*args):
             res_ocr = scan_bookmaker_image(cap_img.getvalue(), cap_img.type)
             if res_ocr.get("err"): st.error(res_ocr["err"])
             else:
+                st.session_state.pop("last_ana", None)
                 if res_ocr.get("ligue"): st.session_state["a_lig"] = res_ocr["ligue"]
                 st.session_state["_ocr_teams"] = (res_ocr.get("home_raw", ""), res_ocr.get("away_raw", ""), res_ocr.get("kickoff", ""))
                 st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
@@ -104,7 +107,8 @@ def render_analyse(*args):
     ko_cur = str(st.session_state.get("_keep_kickoff", "") or "")
     if ko_cur: st.caption(f"🕒 **{'Coup d\'envoi détecté' if fr else 'Detected kickoff'} :** {ko_cur}")
 
-    with st.form("ana_cotes_form", clear_on_submit=False):
+    form_key = f"ana_form_{code_fd}_{eq1}_{eq2}"
+    with st.form(form_key, clear_on_submit=False):
         k1, kn, k2 = st.columns(3)
         c1_b = k1.number_input("Cote 1" if fr else "Odds 1 (Home)", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05)
         cn_b = kn.number_input("Cote N" if fr else "Odds X (Draw)", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05)
@@ -125,6 +129,6 @@ def render_analyse(*args):
         st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
     res = st.session_state.get("last_ana")
-    if isinstance(res, dict):
+    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-                    
+    
