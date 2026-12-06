@@ -68,15 +68,32 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     for idx, (lbl_db, lbl_en, c_th, c_re) in enumerate(cands):
         disp = lbl_db if fr else lbl_en
         edge = ((c_re / c_th) - 1.0) * 100.0
-        if edge >= 8.0 and c_re >= 1.50:
+        if edge >= 5.0 and c_re >= 1.40:
             found = True
             mise_raw = min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m
-            mise = round(mise_raw * ref_mult, 2)
-            tag_str = f" • *({ref_tag})*" if ref_tag and ref_mult < 1.0 else ""
-            st.success(
-                f"💎 **VALUE BET : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**{tag_str}"
+            prudent_reasons = []
+            eff_mult = ref_mult
+            if eff_mult <= 0.0:
+                eff_mult = 0.5
+                prudent_reasons.append(ref_tag or ("prudence Top 3 IA" if fr else "Top 3 AI caution"))
+            elif eff_mult < 1.0 and ref_tag:
+                prudent_reasons.append(ref_tag)
+            if edge < 8.0:
+                eff_mult = min(eff_mult, 0.5)
+                prudent_reasons.append("edge modéré" if fr else "moderate edge")
+            elif edge > 35.0:
+                eff_mult = min(eff_mult, 0.5)
+                prudent_reasons.append("écart élevé • vérifier absents" if fr else "high gap • check lineups")
+
+            mise = round(max(0.50, mise_raw * eff_mult), 2) if cap >= 0.50 else 0.0
+            is_prudent = (eff_mult < 1.0)
+            warn_note = f" • ⚠️ *({'Mise prudente 50% : ' + ', '.join(prudent_reasons) if fr else 'Cautious 50% stake: ' + ', '.join(prudent_reasons)})*" if is_prudent else ""
+
+            box_fn = st.warning if is_prudent else st.success
+            box_fn(
+                f"💎 **VALUE BET : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**{warn_note}"
                 if fr else
-                f"💎 **VALUE BET: {disp}** • Odds **{c_re:.2f}** (fair **{c_th:.2f}**, **+{edge:.1f}%**) • Stake: **{mise:.2f} €**{tag_str}"
+                f"💎 **VALUE BET: {disp}** • Odds **{c_re:.2f}** (fair **{c_th:.2f}**, **+{edge:.1f}%**) • Stake: **{mise:.2f} €**{warn_note}"
             )
             ab1, ab2 = st.columns(2)
             e_pan = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": mise, "Statut": "🛒 Panier"}
@@ -88,22 +105,24 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
                 on_click=_do_add_bet,
                 args=(db, user, u, e_pan, f"🛒 Ajouté au panier : {disp} @ {c_re:.2f}" if fr else f"🛒 Added to slip: {disp} @ {c_re:.2f}")
             )
-            if mise > 0:
-                ab2.button(
-                    f"📥 {'Valider' if fr else 'Place Bet'} ({mise:.2f} €)",
-                    key=f"sv_{eq1}_{eq2}_{idx}",
-                    type="primary",
-                    use_container_width=True,
-                    on_click=_do_add_bet,
-                    args=(db, user, u, e_val, f"✅ Pari validé : {disp} @ {c_re:.2f} ({mise:.2f} €)" if fr else f"✅ Bet placed: {disp} @ {c_re:.2f} ({mise:.2f} €)")
-                )
-            else:
-                ab2.button("🛑 Abstention (0 €)" if fr else "🛑 No Bet (0 €)", key=f"sv_blk_{eq1}_{eq2}_{idx}", disabled=True, use_container_width=True)
+            btn_lbl = (
+                f"{'⚠️ Valider prudent' if is_prudent else '📥 Valider'} ({mise:.2f} €)"
+                if fr else
+                f"{'⚠️ Cautious Bet' if is_prudent else '📥 Place Bet'} ({mise:.2f} €)"
+            )
+            ab2.button(
+                btn_lbl,
+                key=f"sv_{eq1}_{eq2}_{idx}",
+                type="primary",
+                use_container_width=True,
+                on_click=_do_add_bet,
+                args=(db, user, u, e_val, f"✅ Pari validé : {disp} @ {c_re:.2f} ({mise:.2f} €)" if fr else f"✅ Bet placed: {disp} @ {c_re:.2f} ({mise:.2f} €)")
+            )
     if not found:
-        st.warning(
-            "🛡️ **Aucun Value Bet détecté** *(validation directe IA bloquée — ajout au panier autorisé pour suivre les cotes ou combiner)*."
+        st.info(
+            "🛡️ **Aucun Value Bet IA (< +5 %)** — cote trop serrée pour l'algorithme. Tu peux l'ajouter au **🛒 Panier** pour surveiller la cote ou utiliser le **👤 Pari humain simple** juste ci-dessous."
             if fr else
-            "🛡️ **No Value Bet detected** *(direct AI placement locked — adding to bet slip allowed to track odds or build combos)*."
+            "🛡️ **No AI Value Bet (< +5%)** — odds are too tight for the algorithm. You can add it to the **🛒 Bet Slip** to track odds or place a **👤 Manual single bet** right below."
         )
         best_db, best_en, _, best_re = max(cands, key=lambda x: x[3] / x[2])
         best_disp = best_db if fr else best_en
@@ -131,5 +150,5 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
             f"🛡️ Risque max : **{r_pct:.1f} %** *(réglable dans 📜 Bankroll)*"
             if fr else
             f"🛡️ Max risk: **{r_pct:.1f}%** *(adjustable in 📜 Bankroll)*"
-    )
-    
+        )
+        
