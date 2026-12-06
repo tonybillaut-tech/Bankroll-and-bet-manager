@@ -1,4 +1,6 @@
 import base64, io, json, re, difflib, requests
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from PIL import Image
 import streamlit as st
 from moteur import CHAMPIONNATS
@@ -23,6 +25,25 @@ def _shrink_image(img_bytes: bytes):
         return buf.getvalue(), "image/jpeg"
     except Exception:
         return img_bytes, "image/png"
+
+def _format_kickoff(raw_ko: str) -> str:
+    s = str(raw_ko or "").strip()
+    if not s or s.lower() in ("null", "none", "n/a"):
+        return ""
+    now_p = datetime.now(ZoneInfo("Europe/Paris"))
+    low = s.lower().replace("h", ":")
+    mt = re.search(r"(\d{1,2}:\d{2})", low)
+    t_str = mt.group(1) if mt else ""
+    md = re.search(r"(\d{1,2})[/\-.](\d{1,2})", low)
+    if md:
+        d_str = f"{int(md.group(1)):02d}/{int(md.group(2)):02d}"
+        return f"{d_str} {t_str}".strip()
+    if any(w in low for w in ("demain", "tomorrow", "manana")):
+        d_str = (now_p + timedelta(days=1)).strftime("%d/%m")
+        return f"{d_str} {t_str}".strip()
+    if t_str:
+        return f"{now_p.strftime('%d/%m')} {t_str}"
+    return s
 
 def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict:
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
@@ -61,13 +82,11 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         c1, cn, c2 = float(data.get("c1") or 0), float(data.get("cn") or 0), float(data.get("c2") or 0)
         if not (1.01 <= c1 <= 50 and 1.01 <= cn <= 50 and 1.01 <= c2 <= 50):
             return {"err": "Cotes 1N2 non détectées clairement sur cette capture."}
-        ko_raw = str(data.get("kickoff") or "").strip()
-        kickoff = "" if ko_raw.lower() in ("", "null", "none", "n/a") else ko_raw
         return {
             "ligue": lig_match,
             "home_raw": str(data.get("home") or "").strip(),
             "away_raw": str(data.get("away") or "").strip(),
-            "kickoff": kickoff,
+            "kickoff": _format_kickoff(data.get("kickoff")),
             "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2)
         }
     except Exception as e:
@@ -75,4 +94,4 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
 
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
     return _best_match(home_raw, eqs, 0.40), _best_match(away_raw, eqs, 0.40)
-    
+        
