@@ -1,0 +1,80 @@
+import os, copy
+import importlib, pkgutil, inspect
+import streamlit as st
+from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
+from ana_core import eval_match
+from ocr_cotes import match_teams_in_league, _format_kickoff
+from panier_clean import now_paris, is_kickoff_expired, kickoff_sort_key
+from ana_blocks import _resolve_uid
+
+def check_files_and_modules(fr: bool) -> list:
+    rules = [
+        ("ana_view.py", ("manual_box(", "render_refine(", "score_exact_box(")),
+        ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "def manual_box", "def score_exact_box")),
+        ("onglets/analyse.py", ("render_ana_result(", "scan_bookmaker_image(")),
+        ("onglets/stats.py", ("render_hall_of_fame(", "render_stats_perso(")),
+        ("onglets/panier.py", ("render_panier_best(", "kickoff_sort_key(", "st.rerun()")),
+        ("onglets/infos.py", ("Dixon-Coles", "Kelly")),
+        ("bk_view.py", ("en_cours", "st.rerun()")),
+        ("hof_view.py", ("def render_hall_of_fame", "qualifying")),
+        ("stats_perso.py", ("def render_stats_perso", "_render_block")),
+        ("panier_clean.py", ("def render_panier_best", "def kickoff_sort_key", "st.dataframe")),
+    ]
+    broken, loaded = [], 0
+    for _, mn, _ in pkgutil.iter_modules(["onglets"]):
+        if mn == "bt_core": continue
+        try:
+            mod = importlib.import_module(f"onglets.{mn}")
+            importlib.reload(mod)
+            if any(k.startswith("render_") for k, _ in inspect.getmembers(mod, inspect.isfunction)): loaded += 1
+            else: broken.append(f"{mn} (sans render_)")
+        except Exception as e: broken.append(f"{mn}: {e}")
+    for em in ("hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "bk_view", "i18n"):
+        try: importlib.reload(importlib.import_module(em))
+        except Exception as e: broken.append(f"{em}: {e}")
+
+    issues = []
+    for path, markers in rules:
+        if not os.path.exists(path): issues.append(f"{path} manquant"); continue
+        with open(path, "r", encoding="utf-8", errors="ignore") as f: txt = f.read()
+        miss = [m for m in markers if m not in txt]
+        if miss: issues.append(f"{path} coupé ({', '.join(miss)})")
+
+    return [
+        ("🧩 Onglets & Modules" if fr else "🧩 Tabs & Modules", not broken, f"{loaded} onglets + 8 modules OK" if not broken else ", ".join(broken)),
+        ("✂️ Intégrité des fichiers" if fr else "✂️ File Integrity", not issues, "10 fichiers complets" if not issues else " | ".join(issues)),
+    ]
+
+def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
+    out = []
+    uid_res = _resolve_uid(db, user)
+    u_sim = copy.deepcopy(db.get(uid_res, {"capital_depart": 20.0, "paris": []})) if uid_res else {"capital_depart": 20.0, "paris": []}
+    c_bef = get_cap(u_sim)
+    u_sim.setdefault("paris", []).append({"Match": "A vs B", "Pronostic": "1", "Cote": 2.0, "Mise (€)": 1.0, "Statut": "⏳ En cours"})
+    c_aft = get_cap(u_sim)
+    s_ok = kickoff_sort_key({"Kickoff": "06/12 14:00"}, 1, now_paris()) < kickoff_sort_key({"Kickoff": "06/12 21:00"}, 0, now_paris())
+    ok_sim = bool(uid_res) and abs((c_bef - c_aft) - 1.0) < 0.01 and s_ok
+    out.append(("🔄 Test Pari & Bankroll" if fr else "🔄 Dry-Run Bet & Bankroll", ok_sim, f"'{uid_res}' • {c_bef:.2f}→{c_aft:.2f}€ • Tri OK" if ok_sim else f"UID={uid_res}"))
+
+    first_lig = next(iter(CHAMPIONNATS.values()))
+    v4c = get_v4_params(db, first_lig)
+    df_t, err = fetch_matches(first_lig)
+    ok_df = df_t is not None and not df_t.empty and len(df_t) >= 20
+    out.append(("📡 Flux Matchs & Bankroll" if fr else "📡 Match Feed & Bankroll", ok_df, f"{len(df_t)} matchs • Cap: {c_bef:.2f} €" if ok_df else str(err)))
+
+    if ok_df:
+        eqs = sorted(set(df_t["HomeTeam"]).union(df_t["AwayTeam"]))
+        dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
+        tested = []
+        for eng in ("⚡ V2 Classique", "🧬 V3 Dixon-Coles", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant", "👑 V7 Apex", "🌌 V8 Oracle"):
+            t1, tn, t2, _, _, _ = eval_match(eng, df_t, eqs[0], eqs[1], 2.10, 3.30, 3.40, dg, qc, ac, v4c)
+            if not (95.0 <= (t1 + tn + t2) <= 105.0): raise ValueError(f"{eng}: proba invalide")
+            tested.append(eng.split()[1])
+        out.append(("🧠 7 Moteurs IA (V2→V8)" if fr else "🧠 7 AI Engines (V2→V8)", True, f"OK ({', '.join(tested)})"))
+
+    m1, m2 = match_teams_in_league("Paris SG", "Marseille", ["Paris SG", "Marseille", "Lyon"])
+    has_gem = bool(str(st.secrets.get("GEMINI_API_KEY", "")).strip())
+    ok_ocr = (m1 == "Paris SG" and m2 == "Marseille" and "/" in _format_kickoff("Demain 21h00") and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem)
+    out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
+    return out
+  
