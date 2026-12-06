@@ -17,7 +17,15 @@ def _resolve_uid(fresh: dict, fallback: str = "") -> str:
                 return vu[f"user_{s}"]
     return fallback
 
-def _do_add_bet(db, user, u, entry, msg):
+def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
+    if stake_key and stake_key in st.session_state:
+        try:
+            live_m = round(float(st.session_state[stake_key]), 2)
+            if live_m > 0:
+                entry = dict(entry)
+                entry["Mise (€)"] = live_m
+        except Exception:
+            pass
     fresh = load_db() or db or {}
     uid = _resolve_uid(fresh, user)
     if uid and isinstance(fresh.get(uid), dict):
@@ -40,15 +48,16 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff=""
             f"2 • {eq2} @{c2_b:.2f}": (f"Victoire {eq2} (2)", f"{eq2} Win (2)", c2_b, probs[2]),
         }
         ch = st.selectbox("Choix" if fr else "Selection", list(opts.keys()), key=f"m_ch_{eq1}_{eq2}")
-        m_val = st.number_input("Mise (€)" if fr else "Stake (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.50, key=f"m_v_{eq1}_{eq2}")
+        sk_key = f"m_v_{eq1}_{eq2}"
+        m_val = st.number_input("Mise (€)" if fr else "Stake (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.05, key=sk_key)
         lbl_db, lbl_ui, cote_m, pr_m = opts[ch]
         disp = lbl_db if fr else lbl_ui
         edge_m = round(((float(cote_m) * float(pr_m) / 100.0) - 1.0) * 100.0, 1) if pr_m > 0 else 0.0
         b1, b2 = st.columns(2)
         e_pan = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": kickoff, "Code": code_fd, "Moteur": "👤 Humain", "Match": match_lbl, "Pronostic": lbl_db, "Cote": round(float(cote_m), 2), "Cote_init": round(float(cote_m), 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Proba": round(float(pr_m), 1), "Edge": edge_m, "Mise (€)": round(float(m_val), 2), "Statut": "🛒 Panier"}
         e_val = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": kickoff, "Code": code_fd, "Moteur": "👤 Humain", "Match": match_lbl, "Pronostic": lbl_db, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"}
-        b1.button("🛒 Panier" if fr else "🛒 Bet Slip", key=f"m_br_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_pan, f"🛒 Ajouté au panier : {disp} @ {cote_m:.2f}" if fr else f"🛒 Added to slip: {disp} @ {cote_m:.2f}"))
-        b2.button(f"📥 {'Valider' if fr else 'Bet'} ({m_val:.2f} €)", key=f"m_ok_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_val, f"✅ Pari humain validé : {disp} @ {cote_m:.2f}" if fr else f"✅ Manual bet placed: {disp} @ {cote_m:.2f}"))
+        b1.button("🛒 Panier" if fr else "🛒 Bet Slip", key=f"m_br_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_pan, f"🛒 Ajouté au panier : {disp} @ {cote_m:.2f}" if fr else f"🛒 Added to slip: {disp} @ {cote_m:.2f}", sk_key))
+        b2.button(f"📥 {'Valider' if fr else 'Bet'} ({m_val:.2f} €)", key=f"m_ok_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_val, f"✅ Pari humain validé : {disp} @ {cote_m:.2f}" if fr else f"✅ Manual bet placed: {disp} @ {cote_m:.2f}", sk_key))
 
 def score_exact_box(l1: float, l2: float, cap: float, r_pct: float, dd_m: float, fr: bool):
     gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
