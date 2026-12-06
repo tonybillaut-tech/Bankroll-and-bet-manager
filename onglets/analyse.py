@@ -21,15 +21,6 @@ def _dd_factor(u):
 
 def render_analyse(*args):
     fr = (get_lang() == "fr")
-    if fr:
-        st.markdown("""<style>
-        section[data-testid="stFileUploaderDropzone"] button span,
-        section[data-testid="stFileUploaderDropzone"] button div,
-        div[data-testid="stFileUploaderDropzoneInstructions"] span,
-        div[data-testid="stFileUploaderDropzoneInstructions"] small { display: none !important; }
-        section[data-testid="stFileUploaderDropzone"] button::after { content: "📂 Choisir une image"; font-size: 0.9rem !important; }
-        div[data-testid="stFileUploaderDropzoneInstructions"]::after { content: "200 Mo max • PNG, JPG, WEBP"; font-size: 0.8rem !important; opacity: 0.8; }
-        </style>""", unsafe_allow_html=True)
     db = load_db()
     user, is_pro_f, cap_arg = "", False, None
     if isinstance(db, dict):
@@ -52,7 +43,7 @@ def render_analyse(*args):
         if draft.get("eq2"): st.session_state["a_eq2"] = draft["eq2"]
         c3 = draft.get("c3") or [None, None, None]
         st.session_state["_keep_cotes"] = (c3[0], c3[1], c3[2])
-        st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — ajuste les cotes !" if fr else f"✏️ **Match reopened: {draft.get('eq1', '')} vs {draft.get('eq2', '')}** — adjust odds!")
+        st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}**" if fr else f"✏️ **Match reopened: {draft.get('eq1', '')} vs {draft.get('eq2', '')}**")
 
     st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
     if dd_m < 1.0:
@@ -61,11 +52,7 @@ def render_analyse(*args):
     with st.expander("📸 Remplissage express par capture bookmaker" if fr else "📸 Express fill via bookmaker screenshot", expanded=False):
         cap_img = st.file_uploader("Importer une capture d'écran" if fr else "Upload a screenshot", type=["png", "jpg", "jpeg", "webp"], key="ocr_img_up")
         if cap_img is not None and st.button("⚡ Extraire Ligue, Équipes & Cotes" if fr else "⚡ Extract League, Teams & Odds", type="primary", use_container_width=True):
-            ocr_bar = st.progress(0.25, text="🖼️ 1/3 • Optimisation..." if fr else "🖼️ 1/3 • Optimizing...")
-            time.sleep(0.10)
-            ocr_bar.progress(0.60, text="🤖 2/3 • Lecture IA..." if fr else "🤖 2/3 • AI Reading...")
             res_ocr = scan_bookmaker_image(cap_img.getvalue(), cap_img.type)
-            ocr_bar.empty()
             if res_ocr.get("err"): st.error(res_ocr["err"])
             else:
                 if res_ocr.get("ligue"): st.session_state["a_lig"] = res_ocr["ligue"]
@@ -115,8 +102,7 @@ def render_analyse(*args):
 
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
     ko_cur = str(st.session_state.get("_keep_kickoff", "") or "")
-    if ko_cur:
-        st.caption(f"🕒 **{'Coup d\'envoi détecté' if fr else 'Detected kickoff'} :** {ko_cur}")
+    if ko_cur: st.caption(f"🕒 **{'Coup d\'envoi détecté' if fr else 'Detected kickoff'} :** {ko_cur}")
 
     with st.form("ana_cotes_form", clear_on_submit=False):
         k1, kn, k2 = st.columns(3)
@@ -132,9 +118,13 @@ def render_analyse(*args):
         if any(x in algo for x in ("V6", "V7", "V8")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !" if fr else "🔒 VIP Pro only!"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées." if fr else "🔒 10 free analyses used up."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
-        bar = st.progress(0.25, text="⏳ 1/3 • Chargement..." if fr else "⏳ 1/3 • Loading...")
+        bar = st.progress(0.35, text=f"🧠 {'Exécution' if fr else 'Running'} {' '.join(algo.split()[:2])}...")
         time.sleep(0.10)
-        bar.progress(0.65, text=f"🧠 2/3 • {'Exécution' if fr else 'Running'} {' '.join(algo.split()[:2])}...")
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         bar.empty()
-                                    
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
+
+    res = st.session_state.get("last_ana")
+    if isinstance(res, dict):
+        render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
+                    
