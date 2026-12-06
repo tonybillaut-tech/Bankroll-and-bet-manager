@@ -7,15 +7,16 @@ from ana_view import _sync_lambdas
 from ana_refine import get_refine_factor
 from ocr_cotes import match_teams_in_league, _format_kickoff
 from panier_clean import now_paris, is_kickoff_expired, kickoff_sort_key
-from ana_blocks import _resolve_uid
+from ana_blocks import _resolve_uid, _do_add_bet
+from i18n import get_lang
 
 def check_files_and_modules(fr: bool) -> list:
     rules = [
         ("ana_view.py", ("manual_box(", "render_refine(", "score_exact_box(")),
-        ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "def manual_box", "def score_exact_box")),
-        ("onglets/analyse.py", ("render_ana_result(", "scan_bookmaker_image(")),
+        ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "stake_key", "def manual_box", "def score_exact_box")),
+        ("onglets/analyse.py", ("render_ana_result(", "scan_bookmaker_image(", "ana_form_")),
         ("onglets/stats.py", ("render_hall_of_fame(", "render_stats_perso(")),
-        ("onglets/panier.py", ("render_panier_best(", "kickoff_sort_key(", "st.rerun()")),
+        ("onglets/panier.py", ("render_panier_best(", "kickoff_sort_key(", "c3_saved", "st.rerun()")),
         ("onglets/infos.py", ("Dixon-Coles", "Kelly")),
         ("bk_view.py", ("en_cours", "st.rerun()")),
         ("hof_view.py", ("def render_hall_of_fame", "qualifying")),
@@ -52,11 +53,14 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     uid_res = _resolve_uid(db, user)
     u_sim = copy.deepcopy(db.get(uid_res, {"capital_depart": 20.0, "paris": []})) if uid_res else {"capital_depart": 20.0, "paris": []}
     c_bef = get_cap(u_sim)
-    u_sim.setdefault("paris", []).append({"Match": "A vs B", "Pronostic": "1", "Cote": 2.0, "Mise (€)": 1.0, "Statut": "⏳ En cours"})
+    st.session_state["_chk_sk"] = 0.63
+    _do_add_bet({}, "", u_sim, {"Match": "A vs B", "Pronostic": "1", "Cote": 2.0, "Mise (€)": 0.50, "Statut": "⏳ En cours"}, "", "_chk_sk")
+    st.session_state.pop("_chk_sk", None)
+    last_m = float((u_sim.get("paris") or [{}])[-1].get("Mise (€)", 0.0))
     c_aft = get_cap(u_sim)
     s_ok = kickoff_sort_key({"Kickoff": "06/12 14:00"}, 1, now_paris()) < kickoff_sort_key({"Kickoff": "06/12 21:00"}, 0, now_paris())
-    ok_sim = bool(uid_res) and abs((c_bef - c_aft) - 1.0) < 0.01 and s_ok
-    out.append(("🔄 Test Pari & Bankroll" if fr else "🔄 Dry-Run Bet & Bankroll", ok_sim, f"'{uid_res}' • {c_bef:.2f}→{c_aft:.2f}€ • Tri OK" if ok_sim else f"UID={uid_res}"))
+    ok_sim = bool(uid_res) and abs(last_m - 0.63) < 0.001 and abs((c_bef - c_aft) - 0.63) < 0.01 and s_ok
+    out.append(("🔄 Test Pari, Mise & Bankroll" if fr else "🔄 Dry-Run Bet, Stake & Bankroll", ok_sim, f"'{uid_res}' • Mise 0.63€ OK • {c_bef:.2f}→{c_aft:.2f}€" if ok_sim else f"UID={uid_res} | Mise={last_m}"))
 
     first_lig = next(iter(CHAMPIONNATS.values()))
     v4c = get_v4_params(db, first_lig)
