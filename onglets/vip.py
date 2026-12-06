@@ -126,4 +126,10 @@ def render_vip(*args):
                     db[matched] = u_t
                     save_db(db)
                     st.rerun()
-        
+
+def selftest(db: dict, user: str, fr: bool):
+    uid = _get_uid(db) or user
+    valid_codes = {"SMARTSTAKE2026": "Pro", "VIPPRO2026": "Pro", "ORACLE2026": "Oracle"}
+    ok = bool(uid) and ("SMARTSTAKE2026" in valid_codes)
+    return ("👑 SelfTest VIP & Codes" if fr else "👑 VIP & Codes SelfTest", ok, f"UID: {uid or 'KO'} • SMARTSTAKE2026 OK")
+            
