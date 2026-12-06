@@ -60,38 +60,54 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
             ref_mult, ref_tag = get_refine_factor(res, dnb, target_lbl=lbl_db) if is_pro else (1.0, "")
             is_contra = ("Contradiction" in ref_tag)
             mise_raw = min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m
-            prudent_reasons = []
-            eff_mult = ref_mult
-            if eff_mult <= 0.0:
-                eff_mult = 0.5
-                prudent_reasons.append(ref_tag or ("prudence Top 3 IA" if fr else "Top 3 AI caution"))
-            elif eff_mult < 1.0 and ref_tag:
-                prudent_reasons.append(ref_tag)
-            if edge < 8.0:
-                eff_mult = min(eff_mult, 0.5)
-                prudent_reasons.append("edge modéré" if fr else "moderate edge")
-            elif edge > 35.0:
-                eff_mult = min(eff_mult, 0.5)
-                prudent_reasons.append("écart élevé • vérifier absents" if fr else "high gap • check lineups")
 
-            mise = round(max(0.50, mise_raw * eff_mult), 2) if cap >= 0.50 else 0.0
-            is_prudent = (eff_mult < 1.0)
-            warn_note = f" • *({'Mise prudente 50% : ' + ', '.join(prudent_reasons) if fr else 'Cautious 50% stake: ' + ', '.join(prudent_reasons)})*" if is_prudent else ""
+            if is_contra:
+                mise = 0.0
+                st.error(
+                    f"🚨 **CONTRADICTION : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **0.00 €** *(bloqué : {ref_tag})*"
+                    if fr else
+                    f"🚨 **CONTRADICTION: {disp}** • Odds **{c_re:.2f}** (fair **{c_th:.2f}**, **+{edge:.1f}%**) • Stake: **0.00 €** *(blocked: {ref_tag})*"
+                )
+            else:
+                prudent_reasons = []
+                eff_mult = 1.0 if ref_mult >= 0.75 else 0.5
+                if ref_mult <= 0.0:
+                    prudent_reasons.append(ref_tag or ("prudence Top 3 IA" if fr else "Top 3 AI caution"))
+                elif ref_mult < 0.75 and ref_tag:
+                    prudent_reasons.append(ref_tag)
+                if edge < 8.0:
+                    eff_mult = 0.5
+                    prudent_reasons.append("edge modéré" if fr else "moderate edge")
+                elif edge > 35.0:
+                    eff_mult = 0.5
+                    prudent_reasons.append("écart élevé • vérifier absents" if fr else "high gap • check lineups")
 
-            box_fn = st.error if is_contra else (st.warning if is_prudent else st.success)
-            head_ico = "🚨" if is_contra else "💎"
-            box_fn(
-                f"{head_ico} **VALUE BET : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**{warn_note}"
-                if fr else
-                f"{head_ico} **VALUE BET: {disp}** • Odds **{c_re:.2f}** (fair **{c_th:.2f}**, **+{edge:.1f}%**) • Stake: **{mise:.2f} €**{warn_note}"
-            )
+                is_prudent = (eff_mult < 1.0)
+                mise = round(max(0.50, mise_raw * eff_mult), 2) if cap >= 0.50 else 0.0
+                if is_prudent:
+                    warn_note = f" • *({'Mise prudente 50% : ' + ', '.join(prudent_reasons) if fr else 'Cautious 50% stake: ' + ', '.join(prudent_reasons)})*"
+                    st.warning(
+                        f"⚠️ **VALUE BET : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**{warn_note}"
+                        if fr else
+                        f"⚠️ **VALUE BET: {disp}** • Odds **{c_re:.2f}** (fair **{c_th:.2f}**, **+{edge:.1f}%**) • Stake: **{mise:.2f} €**{warn_note}"
+                    )
+                else:
+                    ok_note = f" • *({ref_tag})*" if ref_tag else ""
+                    st.success(
+                        f"💎 **VALUE BET : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**{ok_note}"
+                        if fr else
+                        f"💎 **VALUE BET: {disp}** • Odds **{c_re:.2f}** (fair **{c_th:.2f}**, **+{edge:.1f}%**) • Stake: **{mise:.2f} €**{ok_note}"
+                    )
+
             ab1, ab2 = st.columns(2)
             e_pan = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": mise, "Statut": "🛒 Panier"}
             e_val = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_db, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"}
             ab1.button("🛒 Panier" if fr else "🛒 Bet Slip", key=f"br_{eq1}_{eq2}_{idx}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_pan, f"🛒 Ajouté au panier : {disp} @ {c_re:.2f}" if fr else f"🛒 Added to slip: {disp} @ {c_re:.2f}"))
-            b_ico = "🚨" if is_contra else ("⚠️" if is_prudent else "📥")
-            btn_lbl = f"{b_ico} {'Valider' if fr else 'Bet'} ({mise:.2f} €)"
-            ab2.button(btn_lbl, key=f"sv_{eq1}_{eq2}_{idx}", type="primary", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_val, f"✅ Pari validé : {disp} @ {c_re:.2f} ({mise:.2f} €)" if fr else f"✅ Bet placed: {disp} @ {c_re:.2f} ({mise:.2f} €)"))
+            if is_contra or mise <= 0:
+                ab2.button("🛑 Bloqué (0 €)" if fr else "🛑 Blocked (0 €)", key=f"sv_blk_{eq1}_{eq2}_{idx}", disabled=True, use_container_width=True)
+            else:
+                b_ico = "⚠️" if is_prudent else "📥"
+                ab2.button(f"{b_ico} {'Valider' if fr else 'Bet'} ({mise:.2f} €)", key=f"sv_{eq1}_{eq2}_{idx}", type="primary", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, e_val, f"✅ Pari validé : {disp} @ {c_re:.2f} ({mise:.2f} €)" if fr else f"✅ Bet placed: {disp} @ {c_re:.2f} ({mise:.2f} €)"))
     if not found:
         st.info(
             "🛡️ **Aucun Value Bet IA (< +5 %)** — cote trop serrée pour l'algorithme. Tu peux l'ajouter au **🛒 Panier** pour surveiller la cote ou utiliser le **👤 Pari humain simple** juste ci-dessous."
@@ -107,8 +123,4 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
     top_p, top_s = next(iter(gs))
     exp_title = f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}" if fr else f"🎯 Correct Score: {top_s} ({top_p:.1f}%) • Exp. Goals: {l1:.2f} - {l2:.2f}"
-    with st.expander(exp_title, expanded=True):
-        for prob, sc in gs[:3]:
-            st.write(f"• **{sc}** : **{prob:.1f}%** *({'Mise' if fr else 'Stake'} : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
-        st.caption(f"🛡️ Risque max : **{r_pct:.1f} %** *(réglable dans 📜 Bankroll)*" if fr else f"🛡️ Max risk: **{r_pct:.1f}%** *(adjustable in 📜 Bankroll)*")
-            
+        
