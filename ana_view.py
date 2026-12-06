@@ -39,7 +39,7 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd):
             args=(db, user, u, e_pan, f"🛒 Ajouté au panier : {disp} @ {cote_m:.2f}" if fr else f"🛒 Added to slip: {disp} @ {cote_m:.2f}")
         )
         b2.button(
-            f"📥 {'Valider' if fr else 'Place Bet'} ({m_val:.2f} €)",
+            f"📥 {'Valider' if fr else 'Bet'} ({m_val:.2f} €)",
             key=f"m_ok_{eq1}_{eq2}",
             use_container_width=True,
             on_click=_do_add_bet,
@@ -99,16 +99,16 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
             e_pan = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Mise (€)": mise, "Statut": "🛒 Panier"}
             e_val = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_db, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"}
             ab1.button(
-                "🛒 Ajouter au panier" if fr else "🛒 Add to slip",
+                "🛒 Panier" if fr else "🛒 Bet Slip",
                 key=f"br_{eq1}_{eq2}_{idx}",
                 use_container_width=True,
                 on_click=_do_add_bet,
                 args=(db, user, u, e_pan, f"🛒 Ajouté au panier : {disp} @ {c_re:.2f}" if fr else f"🛒 Added to slip: {disp} @ {c_re:.2f}")
             )
             btn_lbl = (
-                f"{'⚠️ Valider prudent' if is_prudent else '📥 Valider'} ({mise:.2f} €)"
+                f"{'⚠️ Valider' if is_prudent else '📥 Valider'} ({mise:.2f} €)"
                 if fr else
-                f"{'⚠️ Cautious Bet' if is_prudent else '📥 Place Bet'} ({mise:.2f} €)"
+                f"{'⚠️ Bet' if is_prudent else '📥 Bet'} ({mise:.2f} €)"
             )
             ab2.button(
                 btn_lbl,
@@ -150,5 +150,5 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
             f"🛡️ Risque max : **{r_pct:.1f} %** *(réglable dans 📜 Bankroll)*"
             if fr else
             f"🛡️ Max risk: **{r_pct:.1f}%** *(adjustable in 📜 Bankroll)*"
-        )
+                                                                                              )
         
