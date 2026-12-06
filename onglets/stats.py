@@ -86,16 +86,12 @@ def render_stats(user_data, db, capital_actuel):
     st.markdown("<style>div[data-testid='stVegaLiteChart']{pointer-events:none!important;touch-action:pan-y!important;}</style>", unsafe_allow_html=True)
     fresh_db = load_db() or db or {}
     uid = str(st.session_state.get("user") or st.session_state.get("user_id") or "")
-    u = fresh_db.get(uid) if (uid and isinstance(fresh_db.get(uid), dict)) else (user_data if isinstance(user_data, dict) else {})
+    u = user_data if (isinstance(user_data, dict) and user_data.get("paris")) else (fresh_db.get(uid) or {})
     cap_dep = float(u.get("capital_depart") or 20.0)
     paris = u.get("paris") if isinstance(u.get("paris"), list) else []
 
     render_hall_of_fame(fresh_db, uid, fr)
     st.divider()
-
-    if not paris:
-        st.info("Aucun pari enregistré pour ton compte." if fr else "No bets recorded on your account yet.")
-        return
 
     paris_ia = [p for p in paris if isinstance(p, dict) and not _is_human(p)]
     paris_hu = [p for p in paris if isinstance(p, dict) and _is_human(p)]
@@ -104,3 +100,4 @@ def render_stats(user_data, db, capital_actuel):
     _render_block("🤖 Performance des Algorithmes IA" if fr else "🤖 AI Algorithms Performance", paris_ia, cap_dep, show_motors=True, fr=fr)
     st.divider()
     _render_block("👤 Performance des Paris Humains" if fr else "👤 Manual Bets Performance", paris_hu, cap_dep, show_motors=False, fr=fr)
+    
