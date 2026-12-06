@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from unittest.mock import patch
 import streamlit as st
 import database
+from moteur import CHAMPIONNATS
 
 class _DummyCtx:
     def __enter__(self): return self
@@ -32,7 +33,12 @@ def _call_render_fn(r_fn, db: dict, user: str):
 def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
     tested, errors = [], []
     noop = lambda *a, **k: None
-    pick_first = lambda opts=None, *a, **k: (lambda seq: seq[0] if seq else None)(list(opts if opts is not None else (k.get("options") or [])))
+    first_lig = next(iter(CHAMPIONNATS.keys()))
+    for k in [k for k, v in st.session_state.items() if v is None]:
+        del st.session_state[k]
+    for kl in ("a_lig", "bt_lig", "cup_l1", "cup_l2"):
+        if not st.session_state.get(kl): st.session_state[kl] = first_lig
+    pick_first = lambda opts=None, *a, **k: (lambda seq: seq[0] if seq else first_lig)(list(opts if opts is not None else (k.get("options") or [])))
     ui_mocks = {
         "write": noop, "markdown": noop, "caption": noop, "text": noop, "code": noop,
         "subheader": noop, "header": noop, "title": noop, "divider": noop,
@@ -77,7 +83,7 @@ def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
                 tested.append(mn)
             except Exception as e:
                 tb = traceback.extract_tb(e.__traceback__)[-1]
-                errors.append(f"{mn} L{tb.lineno} ({type(e).__name__}: {e})")
+                errors.append(f"{mn} L{tb.lineno} [{tb.line}] ({type(e).__name__}: {e})")
 
     ok = (len(errors) == 0 and len(tested) >= 8)
     detail = f"{len(tested)} onglets exécutés sans erreur ({', '.join(tested)})" if ok else " | ".join(errors)
