@@ -23,6 +23,20 @@ def _dd_factor(u):
         elif "✅" in s or "Gagné" in s: break
     return 0.5 if (dd_on and st_k >= 3) else 1.0
 
+def _pn_confirm(db, uid, u, paris, idx_b, msg):
+    if 0 <= idx_b < len(paris):
+        paris[idx_b]["Statut"] = "⏳ En cours"
+        u["paris"] = paris
+        if uid: db[uid] = u; save_db(db)
+        st.session_state["flash_msg"] = msg
+
+def _pn_delete(db, uid, u, paris, idx_b, msg):
+    if 0 <= idx_b < len(paris):
+        paris.pop(idx_b)
+        u["paris"] = paris
+        if uid: db[uid] = u; save_db(db)
+        st.session_state["flash_msg"] = msg
+
 def render_panier(*args):
     fr = (get_lang() == "fr")
     st.subheader("🛒 Mon Panier & Créateur de Combinés" if fr else "🛒 My Bet Slip & Accumulator Builder")
@@ -87,18 +101,10 @@ def render_panier(*args):
                 st.session_state["active_tab"], st.query_params["tab"] = t("nav_analyse"), "analyse"
                 st.rerun()
             if has_val:
-                if bc2.button(f"▶️ {ms_b:.2f} €", key=f"pn_go_{idx_b}", type="primary", use_container_width=True):
-                    paris[idx_b]["Statut"], u["paris"] = "⏳ En cours", paris
-                    if uid: db[uid] = u; save_db(db)
-                    st.session_state["flash_msg"] = f"▶️ Pari validé : {m_b} @ {c_cur:.2f}" if fr else f"▶️ Bet placed: {m_b} @ {c_cur:.2f}"
-                    st.rerun()
+                bc2.button(f"▶️ {ms_b:.2f} €", key=f"pn_go_{idx_b}", type="primary", use_container_width=True, on_click=_pn_confirm, args=(db, uid, u, paris, idx_b, f"▶️ Pari validé : {m_b} @ {c_cur:.2f}" if fr else f"▶️ Bet placed: {m_b} @ {c_cur:.2f}"))
             else:
                 bc2.button("🔒 Sans Value" if fr else "🔒 No Value", key=f"pn_lk_{idx_b}", disabled=True, use_container_width=True)
-            if bc3.button("🗑️", key=f"pn_del_{idx_b}", use_container_width=True):
-                paris.pop(idx_b); u["paris"] = paris
-                if uid: db[uid] = u; save_db(db)
-                st.session_state["flash_msg"] = f"🗑️ Retiré : {m_b}" if fr else f"🗑️ Removed: {m_b}"
-                st.rerun()
+            bc3.button("🗑️", key=f"pn_del_{idx_b}", use_container_width=True, on_click=_pn_delete, args=(db, uid, u, paris, idx_b, f"🗑️ Retiré : {m_b}" if fr else f"🗑️ Removed: {m_b}"))
 
     if len(sel_cb) >= 2:
         st.divider()
@@ -118,4 +124,4 @@ def render_panier(*args):
                 if uid: db[uid] = u; save_db(db)
                 st.session_state["flash_msg"] = f"✅ Combiné validé ({c_tot:.2f}) !" if fr else f"✅ Accumulator placed ({c_tot:.2f})!"
                 st.rerun()
-        
+            
