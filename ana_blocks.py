@@ -11,10 +11,8 @@ def _resolve_uid(fresh: dict, fallback: str = "") -> str:
     for val in st.session_state.values():
         if isinstance(val, str):
             s = val.strip().lower()
-            if s in vu:
-                return vu[s]
-            if f"user_{s}" in vu:
-                return vu[f"user_{s}"]
+            if s in vu: return vu[s]
+            if f"user_{s}" in vu: return vu[f"user_{s}"]
     return fallback
 
 def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
@@ -42,11 +40,7 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff=""
     fr = (get_lang() == "fr")
     match_lbl = f"{eq1} vs {eq2} ({kickoff})" if kickoff else f"{eq1} vs {eq2}"
     with st.expander("👤 Pari humain simple (panier ou validation)" if fr else "👤 Manual single bet (slip or confirm)", expanded=False):
-        opts = {
-            f"1 • {eq1} @{c1_b:.2f}": (f"Victoire {eq1} (1)", f"{eq1} Win (1)", c1_b, probs[0]),
-            f"N • {'Nul' if fr else 'Draw'} @{cn_b:.2f}": ("Match Nul (N)", "Draw (X)", cn_b, probs[1]),
-            f"2 • {eq2} @{c2_b:.2f}": (f"Victoire {eq2} (2)", f"{eq2} Win (2)", c2_b, probs[2]),
-        }
+        opts = {f"1 • {eq1} @{c1_b:.2f}": (f"Victoire {eq1} (1)", f"{eq1} Win (1)", c1_b, probs[0]), f"N • {'Nul' if fr else 'Draw'} @{cn_b:.2f}": ("Match Nul (N)", "Draw (X)", cn_b, probs[1]), f"2 • {eq2} @{c2_b:.2f}": (f"Victoire {eq2} (2)", f"{eq2} Win (2)", c2_b, probs[2])}
         ch = st.selectbox("Choix" if fr else "Selection", list(opts.keys()), key=f"m_ch_{eq1}_{eq2}")
         sk_key = f"m_v_{eq1}_{eq2}"
         m_val = st.number_input("Mise (€)" if fr else "Stake (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.05, key=sk_key)
@@ -62,9 +56,7 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff=""
 def score_exact_box(l1: float, l2: float, cap: float, r_pct: float, dd_m: float, fr: bool):
     gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
     top_p, top_s = next(iter(gs))
-    exp_title = f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}" if fr else f"🎯 Correct Score: {top_s} ({top_p:.1f}%) • Exp. Goals: {l1:.2f} - {l2:.2f}"
-    with st.expander(exp_title, expanded=True):
-        for prob, sc in gs[:3]:
-            st.write(f"• **{sc}** : **{prob:.1f}%** *({'Mise' if fr else 'Stake'} : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
-        st.caption(f"🛡️ Risque max : **{r_pct:.1f} %** *(réglable dans 📜 Bankroll)*" if fr else f"🛡️ Max risk: **{r_pct:.1f}%** *(adjustable in 📜 Bankroll)*")
-        
+    with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}" if fr else f"🎯 Correct Score: {top_s} ({top_p:.1f}%) • Exp. Goals: {l1:.2f} - {l2:.2f}", expanded=True):
+        for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *({'Mise' if fr else 'Stake'} : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
+        st.caption(f"🛡️ Risque max : **{r_pct:.1f} %**" if fr else f"🛡️ Max risk: **{r_pct:.1f}%**")
+                     
