@@ -60,7 +60,8 @@ def render_analyse(*args):
             if res_ocr.get("err"): st.error(res_ocr["err"])
             else:
                 if res_ocr.get("ligue"): st.session_state["a_lig"] = res_ocr["ligue"]
-                st.session_state["_ocr_teams"] = (res_ocr.get("home_raw", ""), res_ocr.get("away_raw", ""))
+                st.session_state["_ocr_teams"] = (res_ocr.get("home_raw", ""), res_ocr.get("away_raw", ""), res_ocr.get("kickoff", ""))
+                st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
                 st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
                 st.rerun()
 
@@ -82,11 +83,12 @@ def render_analyse(*args):
     eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
 
     ocr_t = st.session_state.pop("_ocr_teams", None)
-    if isinstance(ocr_t, tuple) and len(ocr_t) == 2:
+    if isinstance(ocr_t, tuple) and len(ocr_t) >= 2:
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
         if m1: st.session_state["a_eq1"] = m1
         if m2: st.session_state["a_eq2"] = m2
-        st.success(f"📸 **Capture reconnue :** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}" if fr else f"📸 **Screenshot recognized:** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}")
+        ko_txt = f" • 🕒 **{ocr_t[2]}**" if (len(ocr_t) >= 3 and ocr_t[2]) else ""
+        st.success(f"📸 **Capture reconnue :** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}{ko_txt}" if fr else f"📸 **Screenshot recognized:** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}{ko_txt}")
 
     lv8, lv7, lv6 = ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
     m4, m2 = ("🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"), ("⚡ V2 Classique" if fr else "⚡ V2 Classic")
@@ -103,6 +105,10 @@ def render_analyse(*args):
     if eq1 == eq2: st.warning("Choisis deux équipes différentes." if fr else "Select two different teams."); return
 
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
+    ko_cur = str(st.session_state.get("_keep_kickoff", "") or "")
+    if ko_cur:
+        st.caption(f"🕒 **{'Coup d\'envoi détecté' if fr else 'Detected kickoff'} :** {ko_cur}")
+
     with st.form("ana_cotes_form", clear_on_submit=False):
         k1, kn, k2 = st.columns(3)
         c1_b = k1.number_input("Cote 1" if fr else "Odds 1 (Home)", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05)
@@ -122,9 +128,9 @@ def render_analyse(*args):
         bar.progress(0.65, text=f"🧠 2/3 • {'Exécution' if fr else 'Running'} {' '.join(algo.split()[:2])}...")
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         bar.empty()
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-        
+    
