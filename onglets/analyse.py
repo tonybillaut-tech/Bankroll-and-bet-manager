@@ -35,6 +35,27 @@ def render_analyse(*args):
     r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     dd_m, dd_s = _dd_factor(u)
 
+    st.markdown("""
+    <style>
+    div[data-testid="stHorizontalBlock"] div[data-testid="stExpander"] details summary {
+        height: 46px !important;
+        min-height: 46px !important;
+        max-height: 46px !important;
+        display: flex !important;
+        align-items: center !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+    }
+    div[data-testid="stHorizontalBlock"] div[data-testid="stExpander"] details summary p {
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        margin: 0 !important;
+        font-size: 0.92rem !important;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
     draft = st.session_state.pop("edit_draft", None)
     if isinstance(draft, dict):
         st.session_state.pop("last_ana", None)
@@ -99,8 +120,8 @@ def render_analyse(*args):
     algo = st.selectbox(f"🧠 {'Moteur IA' if fr else 'AI Engine'} (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
 
     c_eq1, c_eq2 = st.columns(2)
-    with c_eq1: eq1 = pick_opt("🏠 Domicile" if fr else "🏠 Home", eqs, "a_eq1", 0)
-    with c_eq2: eq2 = pick_opt("✈️ Extérieur" if fr else "✈️ Away", eqs, "a_eq2", 1)
+    with c_eq1: eq1 = pick_opt("🏠 Dom." if fr else "🏠 Home", eqs, "a_eq1", 0)
+    with c_eq2: eq2 = pick_opt("✈️ Ext." if fr else "✈️ Away", eqs, "a_eq2", 1)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes." if fr else "Select two different teams."); return
 
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
@@ -128,7 +149,4 @@ def render_analyse(*args):
         bar.empty()
         st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
-    res = st.session_state.get("last_ana")
-    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
-        render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-    
+                   
