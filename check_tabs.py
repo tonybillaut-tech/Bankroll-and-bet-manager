@@ -3,7 +3,6 @@ from contextlib import ExitStack
 from unittest.mock import patch
 import streamlit as st
 import database
-from i18n import get_lang
 
 class _DummyCtx:
     def __enter__(self): return self
@@ -16,6 +15,22 @@ def _dummy_cols(spec, **kw):
 
 def _dummy_tabs(labels, **kw):
     return [_DummyCtx() for _ in labels]
+
+def _call_render_fn(r_fn, db: dict, user: str):
+    sig = inspect.signature(r_fn)
+    params = list(sig.parameters.values())
+    if any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params):
+        r_fn({"user": user, "is_pro": True}, 20.0)
+        return
+    req = [p for p in params if p.default is inspect.Parameter.empty]
+    if len(req) == 0:
+        r_fn()
+    elif len(req) == 3:
+        r_fn(db, user, 20.0)
+    else:
+        pool = {"db": db, "user": user, "uid": user, "capital_actuel": 20.0, "cap": 20.0, "is_pro": True}
+        args = [pool.get(p.name, 20.0) for p in req]
+        r_fn(*args)
 
 def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
     tested, errors = [], []
@@ -41,11 +56,10 @@ def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
         "columns": _dummy_cols, "tabs": _dummy_tabs,
         "expander": lambda *a, **k: _DummyCtx(), "container": lambda *a, **k: _DummyCtx(),
         "form": lambda *a, **k: _DummyCtx(), "spinner": lambda *a, **k: _DummyCtx(),
-        "empty": lambda *a, **k: _DummyCtx(),
-        "progress": lambda *a, **k: _DummyCtx(),
+        "empty": lambda *a, **k: _DummyCtx(), "progress": lambda *a, **k: _DummyCtx(),
         "rerun": noop, "stop": noop, "balloons": noop, "snow": noop,
     }
-
+    db_snap = database.load_db() or {}
     with ExitStack() as stack:
         stack.enter_context(patch.object(database, "save_db", noop))
         for attr, fn in ui_mocks.items():
@@ -55,10 +69,11 @@ def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
             if mn == "bt_core": continue
             try:
                 mod = importlib.reload(importlib.import_module(f"onglets.{mn}"))
-                r_fn = next((v for k, v in inspect.getmembers(mod, inspect.isfunction) if k.startswith("render_")), None)
+                local_fns = {k: v for k, v in inspect.getmembers(mod, inspect.isfunction) if v.__module__ == mod.__name__ and k.startswith("render_")}
+                r_fn = local_fns.get(f"render_{mn}") or next(iter(local_fns.values()), None)
                 if not r_fn:
                     errors.append(f"{mn}: sans render_"); continue
-                r_fn({"user": user, "is_pro": True}, 20.0)
+                _call_render_fn(r_fn, db_snap, user)
                 tested.append(mn)
             except Exception as e:
                 errors.append(f"{mn} ({type(e).__name__}: {e})")
@@ -66,4 +81,4 @@ def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
     ok = (len(errors) == 0 and len(tested) >= 8)
     detail = f"{len(tested)} onglets exécutés sans erreur ({', '.join(tested)})" if ok else " | ".join(errors)
     return ("🧪 Exécution réelle des 9 onglets" if fr else "🧪 Live Dry-Run of All 9 Tabs", ok, detail)
-  
+    
