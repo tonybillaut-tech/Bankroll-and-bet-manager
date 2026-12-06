@@ -5,11 +5,17 @@ from i18n import get_lang
 
 def _get_uid(db):
     if isinstance(db, dict):
-        v_users = {k.lower(): k for k in db if k != "_v4_meta"}
-        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")] + list(st.session_state.values()):
-            if isinstance(v, str) and v.strip().lower() in v_users:
-                return v_users[v.strip().lower()]
-    return st.session_state.get("user_id", "")
+        v_users = {k.lower().strip(): k for k in db if k != "_v4_meta"}
+        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login", "current_user")] + list(st.session_state.values()):
+            if isinstance(v, str):
+                s = v.strip().lower()
+                if s in v_users:
+                    return v_users[s]
+                if f"user_{s}" in v_users:
+                    return v_users[f"user_{s}"]
+                if s.startswith("user_") and s[5:] in v_users:
+                    return v_users[s[5:]]
+    return str(st.session_state.get("user_id") or st.session_state.get("user") or "").strip()
 
 def count_recent_losses(paris: list) -> int:
     streak = 0
@@ -23,9 +29,9 @@ def count_recent_losses(paris: list) -> int:
 def render_bankroll(user_data, db, capital_actuel):
     fr = (get_lang() == "fr")
     st.subheader("💰 Gestion de Bankroll" if fr else "💰 Bankroll Management")
-    fresh_db = load_db() or db
+    fresh_db = load_db() or db or {}
     uid = _get_uid(fresh_db)
-    u_fresh = fresh_db.get(uid, user_data) if uid else user_data
+    u_fresh = fresh_db.get(uid, user_data) if (uid and isinstance(fresh_db.get(uid), dict)) else (user_data if isinstance(user_data, dict) else {})
     cap_depart = float(u_fresh.get("capital_depart") or 20.0)
     paris = u_fresh.get("paris") if isinstance(u_fresh.get("paris"), list) else []
 
@@ -85,18 +91,24 @@ def render_bankroll(user_data, db, capital_actuel):
             st.rerun()
 
     with st.expander("⚙️ Modifier la Bankroll ou le Risque précis" if fr else "⚙️ Edit Bankroll or Exact Risk", expanded=False):
-        nouveau_solde = st.number_input("Nouveau solde de Bankroll (€)" if fr else "New Bankroll balance (€)", 1.0, 100000.0, float(capital_actuel), step=5.0, key="in_bk_act")
-        r_custom = st.number_input("Risque max personnalisé (%)" if fr else "Custom max risk (%)", 1.0, 10.0, r_cur, step=0.5, key="in_bk_rsk")
-        if st.button("💾 Enregistrer ces paramètres" if fr else "💾 Save settings", type="primary", use_container_width=True):
-            u_fresh["capital_depart"] = max(0.0, round(cap_depart + (float(nouveau_solde) - float(capital_actuel)), 2))
-            u_fresh["risque_max"] = float(r_custom); st.session_state["risque_max"] = float(r_custom)
-            if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
-            st.session_state["flash_msg"] = (
-                f"💾 Paramètres enregistrés ({float(nouveau_solde):.2f} € • Risque {float(r_custom):.1f} %)"
-                if fr else
-                f"💾 Settings saved ({float(nouveau_solde):.2f} € • Risk {float(r_custom):.1f}%)"
-            )
-            st.rerun()
+        nouveau_solde = st.number_input("Nouveau solde de Bankroll (€)" if fr else "New Bankroll balance (€)", 0.50, 100000.0, round(float(capital_actuel), 2), step=0.01, key="in_bk_act")
+        r_custom = st.number_input("Risque max personnalisé (%)" if fr else "Custom max risk (%)", 1.0, 10.0, round(float(r_cur), 1), step=0.5, key="in_bk_rsk")
+        if st.button("💾 Enregistrer ces paramètres" if fr else "💾 Save settings", type="primary", use_container_width=True, key="btn_save_bk_params"):
+            if not uid:
+                st.error("⚠️ Utilisateur non identifié : impossible de sauvegarder." if fr else "⚠️ User not identified: cannot save.")
+            else:
+                new_cap_dep = max(0.0, round(cap_depart + (float(nouveau_solde) - float(capital_actuel)), 2))
+                u_fresh["capital_depart"] = new_cap_dep
+                u_fresh["risque_max"] = float(r_custom)
+                st.session_state["risque_max"] = float(r_custom)
+                fresh_db[uid] = u_fresh
+                save_db(fresh_db)
+                st.session_state["flash_msg"] = (
+                    f"💾 Paramètres enregistrés ({float(nouveau_solde):.2f} € • Risque {float(r_custom):.1f} %)"
+                    if fr else
+                    f"💾 Settings saved ({float(nouveau_solde):.2f} € • Risk {float(r_custom):.1f}%)"
+                )
+                st.rerun()
 
     if paris:
         render_bk_table(fresh_db, uid, u_fresh, paris)
