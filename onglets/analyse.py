@@ -10,13 +10,12 @@ from ocr_cotes import scan_bookmaker_image, match_teams_in_league
 from i18n import get_lang
 
 def _dd_factor(u):
-    dd_on = bool(st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)))
-    st_k = 0
+    dd_on, st_k = bool(st.session_state.get("anti_drawdown", u.get("anti_drawdown", False))), 0
     for p in reversed(u.get("paris") or []):
-        if not isinstance(p, dict): continue
-        s = str(p.get("Statut", ""))
-        if "❌" in s or "Perdu" in s: st_k += 1
-        elif "✅" in s or "Gagné" in s: break
+        if isinstance(p, dict):
+            s = str(p.get("Statut", ""))
+            if "❌" in s or "Perdu" in s: st_k += 1
+            elif "✅" in s or "Gagné" in s: break
     return (0.5 if (dd_on and st_k >= 3) else 1.0), st_k
 
 def render_analyse(*args):
@@ -60,36 +59,9 @@ def render_analyse(*args):
                 st.session_state.pop("_ocr_err", None); st.session_state.pop("last_ana", None)
                 if res_ocr.get("ligue"): st.session_state["a_lig"] = res_ocr["ligue"]
                 st.session_state["_ocr_teams"] = (res_ocr.get("home_raw", ""), res_ocr.get("away_raw", ""), res_ocr.get("kickoff", ""))
-                st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
-                st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
+                st.session_state["_keep_kickoff"], st.session_state["_keep_cotes"] = res_ocr.get("kickoff", ""), (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
                 st.rerun()
-
-        components.html("""
-        <input type="file" id="f" accept="*/*" style="color:white;font-size:15px;">
-        <div id="st" style="color:#aaa;font-size:13px;margin-top:6px;">Choisis une capture d'écran</div>
-        <script>
-        document.getElementById('f').onchange = function(e) {
-            const file = e.target.files[0]; if (!file) return;
-            document.getElementById('st').innerText = "Compression en cours...";
-            const reader = new FileReader();
-            reader.onload = function(ev) {
-                const img = new Image();
-                img.onload = function() {
-                    const c = document.createElement('canvas');
-                    const s = Math.min(1, 560 / Math.max(img.width, img.height));
-                    c.width = img.width * s; c.height = img.height * s;
-                    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                    const b64 = c.toDataURL('image/jpeg', 0.55).split(',')[1];
-                    const u = new URL(window.parent.location.href);
-                    u.searchParams.set('_img_b64', b64);
-                    window.parent.location.href = u.toString();
-                };
-                img.src = ev.target.result;
-            };
-            reader.readAsDataURL(file);
-        };
-        </script>
-        """, height=70)
+        components.html("""<input type="file" id="f" accept="*/*" style="color:white;font-size:15px;"><div id="st" style="color:#aaa;font-size:13px;margin-top:6px;">Choisis une capture d'écran</div><script>document.getElementById('f').onchange=function(e){const file=e.target.files[0];if(!file)return;document.getElementById('st').innerText="Compression en cours...";const reader=new FileReader();reader.onload=function(ev){const img=new Image();img.onload=function(){const c=document.createElement('canvas');const s=Math.min(1,560/Math.max(img.width,img.height));c.width=img.width*s;c.height=img.height*s;c.getContext('2d').drawImage(img,0,0,c.width,c.height);const b64=c.toDataURL('image/jpeg',0.55).split(',')[1];const u=new URL(window.parent.location.href);u.searchParams.set('_img_b64',b64);window.parent.location.href=u.toString();};img.src=ev.target.result;};reader.readAsDataURL(file);};</script>""", height=70)
         if st.session_state.get("_ocr_err"): st.error(st.session_state["_ocr_err"])
 
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", False, key="tgl_cup"):
@@ -135,9 +107,7 @@ def render_analyse(*args):
 
     with st.form(f"ana_form_{code_fd}_{eq1}_{eq2}", clear_on_submit=False):
         k1, kn, k2 = st.columns(3)
-        c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05)
-        cn_b = kn.number_input("Cote N", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05)
-        c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=kc2, placeholder="3.40", step=0.05)
+        c1_b, cn_b, c2_b = k1.number_input("Cote 1", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05), kn.number_input("Cote N", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05), k2.number_input("Cote 2", 1.01, 50.0, value=kc2, placeholder="3.40", step=0.05)
         dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
         submitted = st.form_submit_button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True)
 
@@ -151,4 +121,8 @@ def render_analyse(*args):
         time.sleep(0.10)
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         bar.empty()
-    
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
+
+    res = st.session_state.get("last_ana")
+    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
+
