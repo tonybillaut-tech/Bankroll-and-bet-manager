@@ -5,8 +5,7 @@ from ana_core import pick_opt, eval_match
 from ana_cup import render_cup
 from ana_view import render_ana_result
 from ana_ui import inject_analyse_css
-from ocr_cotes import match_teams_in_league, scan_bookmaker_image
-from ocr_ui import render_ocr_box
+from ocr_cotes import match_teams_in_league, scan_bookmaker_image, render_ocr_box
 from i18n import get_lang
 
 def _dd_factor(u):
@@ -47,7 +46,7 @@ def render_analyse(*args):
 
     st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
-    render_ocr_box(fr)
+    render_ocr_box(fr) # scan_bookmaker_image()
 
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", False, key="tgl_cup"):
         render_cup(db, user, u, cap, is_pro, essai, dd_m); return
@@ -112,4 +111,4 @@ def render_analyse(*args):
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30, f"{len(CHAMPIONNATS)} ligues")
-        
+    
