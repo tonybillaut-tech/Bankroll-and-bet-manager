@@ -2,10 +2,10 @@ import time, hashlib, streamlit as st
 from ocr_cotes import scan_bookmaker_image
 
 def render_ocr_box(fr: bool):
-    if not st.toggle("📸 Remplissage express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="tgl_ocr_box"):
-        return
-
-    cap_img = st.file_uploader("Choisis une capture d'écran" if fr else "Choose a screenshot", key="ocr_img_up")
+    cap_img = st.file_uploader(
+        "📸 Import express par capture bookmaker" if fr else "📸 Express fill via bookmaker screenshot",
+        key="ocr_img_up"
+    )
     if cap_img is not None:
         raw = cap_img.getvalue()
         sig = hashlib.md5(raw).hexdigest()
@@ -13,13 +13,13 @@ def render_ocr_box(fr: bool):
             st.session_state["_last_ocr_sig"] = sig
             bar = st.progress(15, text="🖼️ Préparation de la capture..." if fr else "🖼️ Preparing screenshot...")
             time.sleep(0.15)
-            bar.progress(45, text="🤖 Lecture IA des équipes & cotes..." if fr else "🤖 AI reading teams & odds...")
+            bar.progress(50, text="🤖 Lecture IA des équipes & cotes..." if fr else "🤖 AI reading teams & odds...")
             res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
             if res_ocr.get("err"):
                 bar.empty()
                 st.session_state["_ocr_err"] = res_ocr["err"]
             else:
-                bar.progress(90, text="✅ Remplissage automatique..." if fr else "✅ Auto-filling fields...")
+                bar.progress(95, text="✅ Remplissage automatique..." if fr else "✅ Auto-filling fields...")
                 time.sleep(0.15)
                 bar.empty()
                 st.session_state.pop("_ocr_err", None)
