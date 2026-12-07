@@ -32,10 +32,11 @@ def _match_league(lines: list):
         if m: return m, ln
     return None, ""
 
-def _format_kickoff(lines: list) -> str:
+def _format_kickoff(raw_ko) -> str:
+    lines = [str(raw_ko)] if isinstance(raw_ko, str) else list(raw_ko or [])
     now_p = datetime.now(ZoneInfo("Europe/Paris"))
     for raw in lines:
-        low = raw.lower().replace("h", ":")
+        low = str(raw or "").lower().replace("h", ":")
         mt = re.search(r"\b(\d{1,2}:\d{2})\b", low)
         if not mt: continue
         t_str = mt.group(1)
@@ -143,4 +144,4 @@ def render_ocr_box(fr: bool):
     msg = st.session_state.get("_ocr_msg")
     if isinstance(msg, tuple):
         st.error(msg[1]) if msg[0] == "err" else st.info(f"📋 {msg[1]}")
-            
+        
