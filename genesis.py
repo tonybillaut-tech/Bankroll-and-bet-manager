@@ -35,7 +35,7 @@ def _extract_v9_features(df_past, eq1, eq2, elo_dict, c1=2.25, cn=3.30, c2=3.10)
     inv_sum = (1.0 / max(1.01, c1)) + (1.0 / max(1.01, cn)) + (1.0 / max(1.01, c2))
     imp_h = (1.0 / max(1.01, c1)) / inv_sum
     imp_a = (1.0 / max(1.01, c2)) / inv_sum
-    stat_h = 1.0 / (1.0 + math.exp(-2.8 * elo_diff - 0.35))
+    stat_h = 1.0 / (1.0 + math.exp(-2.8 * elo_diff + 0.35))
     mkt_gap = stat_h - imp_h
 
     return (elo_diff, f1_6 - f2_6, fh - fa, (bp1 + bc2) / 2.0, (bp2 + bc1) / 2.0, mkt_gap, momentum_diff, imp_h - imp_a)
@@ -159,7 +159,7 @@ def _evolve_v9_cached(df_hash, df_sub, migrants_t):
 def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=None, pool_migrants=None):
     sub = df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']).tail(220).reset_index(drop=True)
     if len(sub) < 35:
-        return {"p1": 0.40, "pn": 0.30, "p2": 0.30, "lam_h": 1.3, "lam_a": 1.1}
+        return {"p1": 0.40, "pn": 0.30, "p2": 0.30, "lam_h": 1.3, "lam_a": 1.1, "edge_gate": 1.12}
 
     elo_dict = {}
     for _, r in sub.iterrows():
@@ -179,5 +179,6 @@ def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=No
 
     feat = _extract_v9_features(sub, eq1, eq2, elo_dict, float(c1), float(cn), float(c2))
     pv, pn, pd_p, l1, l2 = _predict_v9_raw(g_use, feat)
-    return {"p1": pv / 100.0, "pn": pn / 100.0, "p2": pd_p / 100.0, "lam_h": l1, "lam_a": l2}
-  
+    e_gate = max(1.05, min(1.22, 1.08 + float(g_use[10])))
+    return {"p1": pv / 100.0, "pn": pn / 100.0, "p2": pd_p / 100.0, "lam_h": l1, "lam_a": l2, "edge_gate": e_gate}
+    
