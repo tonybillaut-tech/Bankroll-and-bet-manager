@@ -1,4 +1,4 @@
-import base64, hashlib, streamlit as st
+import time, hashlib, streamlit as st
 from ocr_cotes import scan_bookmaker_image
 
 def render_ocr_box(fr: bool):
@@ -11,11 +11,17 @@ def render_ocr_box(fr: bool):
         sig = hashlib.md5(raw).hexdigest()
         if st.session_state.get("_last_ocr_sig") != sig:
             st.session_state["_last_ocr_sig"] = sig
-            with st.spinner("🔍 Lecture de la capture..."):
-                res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
+            bar = st.progress(15, text="🖼️ Préparation de la capture..." if fr else "🖼️ Preparing screenshot...")
+            time.sleep(0.15)
+            bar.progress(45, text="🤖 Lecture IA des équipes & cotes..." if fr else "🤖 AI reading teams & odds...")
+            res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
             if res_ocr.get("err"):
+                bar.empty()
                 st.session_state["_ocr_err"] = res_ocr["err"]
             else:
+                bar.progress(90, text="✅ Remplissage automatique..." if fr else "✅ Auto-filling fields...")
+                time.sleep(0.15)
+                bar.empty()
                 st.session_state.pop("_ocr_err", None)
                 st.session_state.pop("last_ana", None)
                 if res_ocr.get("ligue"):
