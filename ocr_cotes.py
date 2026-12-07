@@ -96,8 +96,8 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
             low = txt.lower()
             if any(b in low for b in ban) or re.search(r"\d{1,2}[.,]\d{2}|\d{1,2}:\d{2}|#\d+|€", low): continue
             if sum(c.isalpha() for c in txt) < 3: continue
-            if xc < nw * 0.48: left_parts.append(txt)
-            elif xc > nw * 0.52: right_parts.append(txt)
+            if xc < nw * 0.50: left_parts.append(txt)
+            else: right_parts.append(txt)
 
         h_raw = " ".join(left_parts).strip()
         a_raw = " ".join(right_parts).strip()
@@ -143,4 +143,4 @@ def render_ocr_box(fr: bool):
     msg = st.session_state.get("_ocr_msg")
     if isinstance(msg, tuple):
         st.error(msg[1]) if msg[0] == "err" else st.info(f"📋 {msg[1]}")
-                        
+            
