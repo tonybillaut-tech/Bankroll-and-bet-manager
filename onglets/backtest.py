@@ -44,26 +44,14 @@ def _render_duel_svg(chart: dict):
     colors = ("#38bdf8", "#fbbf24")
     lines, legs = [], []
     for idx, (lbl, vals) in enumerate(series[:2]):
-        c = colors[idx]
-        n = len(vals) - 1
+        c, n = colors[idx], len(vals) - 1
         pts = " ".join(f"{px + (i / n) * (w - 2 * px):.1f},{py + (1.0 - (v - vmin) / (vmax - vmin)) * (h - 2 * py):.1f}" for i, v in enumerate(vals))
         lines.append(f'<polyline fill="none" stroke="{c}" stroke-width="2.6" stroke-linejoin="round" points="{pts}"/>')
         legs.append(f'<span style="color:{c};font-weight:700;margin-right:14px;">━━ {lbl} ({vals[-1]:.2f} €)</span>')
     y_mid = (vmin + vmax) / 2.0
-    svg = (
-        f'<div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:10px;margin-top:6px;">'
-        f'<div style="font-size:13px;margin-bottom:6px;">{"".join(legs)}</div>'
-        f'<svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;display:block;">'
-        f'<line x1="{px}" y1="{py}" x2="{w-px}" y2="{py}" stroke="#334155" stroke-dasharray="3,3"/>'
-        f'<line x1="{px}" y1="{h/2:.0f}" x2="{w-px}" y2="{h/2:.0f}" stroke="#334155" stroke-dasharray="3,3"/>'
-        f'<line x1="{px}" y1="{h-py}" x2="{w-px}" y2="{h-py}" stroke="#334155" stroke-dasharray="3,3"/>'
-        f'<text x="4" y="{py+4}" fill="#94a3b8" font-size="11">{vmax:.0f}€</text>'
-        f'<text x="4" y="{h/2+4:.0f}" fill="#94a3b8" font-size="11">{y_mid:.0f}€</text>'
-        f'<text x="4" y="{h-py}" fill="#94a3b8" font-size="11">{vmin:.0f}€</text>'
-        f'{"".join(lines)}'
-        f'</svg></div>'
-    )
-    st.markdown(svg, unsafe_allow_html=True)
+    grid = f'<line x1="{px}" y1="{py}" x2="{w-px}" y2="{py}" stroke="#334155" stroke-dasharray="3,3"/><line x1="{px}" y1="{h/2:.0f}" x2="{w-px}" y2="{h/2:.0f}" stroke="#334155" stroke-dasharray="3,3"/><line x1="{px}" y1="{h-py}" x2="{w-px}" y2="{h-py}" stroke="#334155" stroke-dasharray="3,3"/>'
+    lbls = f'<text x="4" y="{py+4}" fill="#94a3b8" font-size="11">{vmax:.0f}€</text><text x="4" y="{h/2+4:.0f}" fill="#94a3b8" font-size="11">{y_mid:.0f}€</text><text x="4" y="{h-py}" fill="#94a3b8" font-size="11">{vmin:.0f}€</text>'
+    st.markdown(f'<div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:10px;margin-top:6px;"><div style="font-size:13px;margin-bottom:6px;">{"".join(legs)}</div><svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;display:block;">{grid}{lbls}{"".join(lines)}</svg></div>', unsafe_allow_html=True)
 
 def render_backtest():
     fr = (get_lang() == "fr")
@@ -142,15 +130,15 @@ def render_backtest():
         launch_duel_job(db, jobs, cdf, lig, is_all, is_c, cap_i, marge, dnb, code_a, code_b, lbl_a, lbl_b, fr)
 
     if isinstance(cur_j, dict) and cur_j.get("err"): st.error(f"⚠️ {'Erreur Duel' if fr else 'Duel Error'} : {cur_j['err']}")
-    if isinstance(cur_j, dict) and isinstance(cur_j.get("res"), dict):
-        st.session_state["last_duel_res"] = cur_j["res"]
+    if isinstance(cur_j, dict) and isinstance(cur_j.get("res"), dict): st.session_state["last_duel_res"] = cur_j["res"]
     du = st.session_state.get("last_duel_res")
     if isinstance(du, dict):
         diff_e = round(du["cb"] - du["ca"], 2)
         win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
         st.info(f"**🥊 Verdict ({du['lig']}) — {win_txt}**\n\n• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
-        if isinstance(du.get("chart"), dict) and du["chart"]:
-            _render_duel_svg(du["chart"])
+        if isinstance(du.get("chart"), dict) and du["chart"]: _render_duel_svg(du["chart"])
 
 def selftest(db: dict, user: str, fr: bool):
+    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
+    ok = isinstance(meta, dict) and (len(LIGUES_EU) >= 8)
             
