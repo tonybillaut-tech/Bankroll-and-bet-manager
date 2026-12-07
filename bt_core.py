@@ -60,7 +60,7 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
     has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df_w.columns)
     mult, cmin, cmax = 1.0 + (marge_pct / 100.0), ((1.90, 3.50) if dnb else (2.00, 5.00))[0], ((1.90, 3.50) if dnb else (2.00, 5.00))[1]
     caps, mises, paris, hists = {a: float(cap_init) for a in algos}, {a: 0.0 for a in algos}, {a: 0 for a in algos}, {a: [] for a in algos}
-    need_v4, need_v5 = any(a in algos for a in ("V4", "V8")), any(a in algos for a in ("V5", "V7", "V8"))
+    need_v4, need_v5 = any(a in algos for a in ("V4", "V8")), any(a in algos for a in ("V5", "V7", "V8", "V9"))
     need_v6, need_v7 = any(a in algos for a in ("V6", "V7", "V8")), any(a in algos for a in ("V7", "V8"))
     n_tot = max(1, len(df_w) - 60)
 
@@ -119,4 +119,4 @@ def entrainer_csv(db, df, cap_init, marge_pct, dnb):
     gn_list = [round(float(x), 4) for x in gn_g]
     res = simuler_duel_rapide(df, cap_init, marge_pct, dnb, ("V4", "V5", "V6", "V7", "V8", "V9"), {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "_v9_migrants": migrants})
     db["_v4_meta"]["CUSTOM_CSV"] = {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "trained": True, "roi_bt": res["V4"][1], "darwin_roi": res["V5"][1], "quant_roi": res["V6"][1], "apex_roi": res["V7"][1], "oracle_roi": res["V8"][1], "genesis_roi": res["V9"][1]}
-        
+                               
