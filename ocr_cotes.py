@@ -23,36 +23,41 @@ _ALIASES = {
     "athletic bilbao": "ath bilbao", "gladbach": "m gladbach"
 }
 
-_LEAGUE_HINTS = [
+_COUNTRY_FIRST = [
+    ("turquie", "turquie"), ("turkey", "turquie"), ("super lig", "turquie"),
+    ("suisse", "suisse"), ("switzerland", "suisse"),
+    ("grece", "grece"), ("greece", "grece"),
+    ("roumanie", "roumanie"), ("romania", "roumanie"),
+    ("ecosse", "ecosse"), ("scotland", "ecosse"), ("premiership", "ecosse"),
+    ("belgique", "belgique"), ("belgium", "belgique"), ("jupiler", "belgique"),
+    ("pays bas", "pays bas"), ("netherlands", "pays bas"), ("eredivisie", "pays bas"),
+    ("portugal", "portugal"), ("primeira", "portugal"),
+    ("pologne", "pologne"), ("poland", "pologne"), ("ekstraklasa", "pologne"),
+    ("suede", "suede"), ("sweden", "suede"), ("allsvenskan", "suede"),
+    ("norvege", "norvege"), ("norway", "norvege"), ("eliteserien", "norvege"),
+    ("danemark", "danemark"), ("denmark", "danemark"), ("superligaen", "danemark"),
+    ("tchequie", "tchequie"), ("czech", "tchequie"), ("fortuna", "tchequie"), ("chance liga", "tchequie"),
+    ("croatie", "croatie"), ("croatia", "croatie"), ("hnl", "croatie"),
+    ("serbie", "serbie"), ("serbia", "serbie"),
+    ("hongrie", "hongrie"), ("hungary", "hongrie"), ("nb i", "hongrie"),
+    ("bresil", "bresil"), ("brazil", "bresil"), ("brasileirao", "bresil"),
+    ("argentine", "argentine"), ("argentina", "argentine"),
+    ("japon", "japon"), ("japan", "japon"), ("j1", "japon"),
+    ("coree", "coree"), ("korea", "coree"), ("k league", "coree"),
+    ("arabie", "arabie"), ("saudi", "arabie"), ("roshn", "arabie"),
+    ("usa", "mls"), ("etats unis", "mls"), ("mls", "mls"),
     ("ligue 1", "ligue 1"), ("ligue 2", "ligue 2"),
     ("premier league", "premier league"), ("championship", "championship"),
     ("league one", "league one"), ("league two", "league two"),
     ("la liga", "liga"), ("laliga", "liga"), ("segunda", "segunda"),
     ("serie a", "serie a"), ("serie b", "serie b"),
     ("bundesliga 2", "bundesliga 2"), ("2 bundesliga", "bundesliga 2"),
-    ("bundesliga", "bundesliga"),
-    ("eredivisie", "eredivisie"), ("jupiler", "jupiler"), ("pro league", "jupiler"),
-    ("liga portugal", "liga portugal"), ("primeira liga", "liga portugal"),
-    ("super lig", "super lig"), ("superlig", "super lig"),
-    ("premiership", "premiership"), ("ecosse", "premiership"),
-    ("super league", "super league"), ("grece", "super league"),
-    ("liga i", "roumanie"), ("superliga", "roumanie"), ("roumanie", "roumanie"),
-    ("ekstraklasa", "pologne"), ("pologne", "pologne"),
-    ("allsvenskan", "suede"), ("suede", "suede"),
-    ("eliteserien", "norvege"), ("norvege", "norvege"),
-    ("superligaen", "danemark"), ("danemark", "danemark"),
-    ("fortuna liga", "tchequie"), ("chance liga", "tchequie"),
-    ("hnl", "croatie"), ("croatie", "croatie"),
-    ("super liga", "serbie"), ("serbie", "serbie"),
-    ("nb i", "hongrie"), ("otp bank", "hongrie"), ("hongrie", "hongrie"),
-    ("mls", "mls"), ("brasileirao", "bresil"), ("serie a betano", "bresil"),
-    ("liga profesional", "argentine"), ("argentine", "argentine"),
-    ("j1 league", "japon"), ("japon", "japon"),
-    ("k league", "coree"), ("saudi", "arabie"), ("roshn", "arabie")
+    ("bundesliga", "bundesliga")
 ]
 
 def _clean_txt(s: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", s.strip().lower())).strip()
+    tr = str.maketrans("éèêëàâäîïôöùûüçñ", "eeeeaaaiioouuucn")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", s.strip().lower().translate(tr))).strip()
 
 def _best_match(name: str, choices: list, cutoff: float = 0.62):
     if not name or not choices: return None
@@ -70,11 +75,11 @@ def _match_league(lines: list):
     for ln in lines[:12]:
         seg = _clean_txt(re.split(r"[•·|,]", ln)[0])
         if len(seg) < 4: continue
-        for hint, target in _LEAGUE_HINTS:
+        for hint, target in _COUNTRY_FIRST:
             if hint in seg:
                 for k in keys:
                     if target in _clean_txt(k): return k, ln
-        m = _best_match(seg, keys, cutoff=0.58)
+        m = _best_match(seg, keys, cutoff=0.62)
         if m: return m, ln
     return None, ""
 
@@ -138,9 +143,8 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
 
         ban = ("betclic", "winamax", "unibet", "parions", "zebet", "pmu", "bwin", "mycombi", "le top", "fast", "résultat", "resultat", "early", "nul", "joueurs", "gouvernement")
         cand_boxes = [b for b in sorted(boxes, key=lambda x: x[0]) if lig_y + 5 < b[0] < start_y - 5 and sum(c.isalpha() for c in b[2]) >= 3 and not any(w in b[2].lower() for w in ban) and not re.search(r"\d{1,2}[.,]\d{2}|\d{1,2}:\d{2}|#\d+|€", b[2].lower())]
-        mid_x = (min(b[1] for b in cand_boxes) + max(b[1] for b in cand_boxes)) / 2.0 if cand_boxes else nw * 0.5
-        left_parts = [b[2] for b in cand_boxes if b[1] <= mid_x]
-        right_parts = [b[2] for b in cand_boxes if b[1] > mid_x]
+        left_parts = [b[2] for b in cand_boxes if b[1] < nw * 0.50]
+        right_parts = [b[2] for b in cand_boxes if b[1] >= nw * 0.50]
 
         h_raw = " ".join(left_parts).strip()
         a_raw = " ".join(right_parts).strip()
@@ -186,4 +190,4 @@ def render_ocr_box(fr: bool):
     msg = st.session_state.get("_ocr_msg")
     if isinstance(msg, tuple):
         st.error(msg[1]) if msg[0] == "err" else st.info(f"📋 {msg[1]}")
-        
+    
