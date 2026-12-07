@@ -48,10 +48,18 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": clean_mime, "data": b64}}]}],
         "generationConfig": {"temperature": 0.0, "maxOutputTokens": 210, "responseMimeType": "application/json"}
     }
-    url = "https://googleapis.com"
+    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.1-flash-lite-preview", "gemini-2.0-flash"]
+    last_err = ""
     try:
-        r = requests.post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=12)
-        if r.status_code != 200: return {"err": f"Erreur API Gemini ({r.status_code}) : {r.text[:140]}"}
+        r = None
+        for mod in models:
+            url = f"https://googleapis.com{mod}:generateContent"
+            resp = requests.post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=15)
+            if resp.status_code == 200:
+                r = resp; break
+            last_err = f"{mod} ({resp.status_code})"
+        if r is None:
+            return {"err": f"Erreur API Gemini : {last_err}"}
         txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
         m_json = re.search(r"\{.*\}", txt, re.S)
         data = json.loads(m_json.group(0) if m_json else txt)
@@ -95,4 +103,4 @@ def render_ocr_box(fr: bool):
     msg = st.session_state.get("_ocr_msg")
     if isinstance(msg, tuple):
         st.error(msg[1]) if msg[0] == "err" else st.info(f"📋 {msg[1]}")
-    
+            
