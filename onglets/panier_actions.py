@@ -7,29 +7,28 @@ def is_p(p):
     return isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in TAGS)
 
 def get_uid(db):
-    if isinstance(db, dict):
-        vu = {k.lower().strip(): k for k in db if k != "_v4_meta"}
-        vals = [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login", "current_user")] + list(st.session_state.values())
-        for v in vals:
-            if isinstance(v, str):
-                s = v.strip().lower()
-                for c in (s, f"user_{s}", s[5:] if s.startswith("user_") else ""):
-                    if c in vu:
-                        return vu[c]
-    return str(st.session_state.get("user_id") or st.session_state.get("user") or "").strip()
+    if not isinstance(db, dict):
+        return ""
+    raw = str(st.session_state.get("user") or st.session_state.get("user_id") or "").strip()
+    if raw in db:
+        return raw
+    low = raw.lower()
+    for k in db:
+        if k != "_v4_meta" and k.lower().strip() in (low, f"user_{low}", low.removeprefix("user_")):
+            return k
+    return raw
 
 def dd_factor(u):
     if not st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)):
         return 1.0
     losses = 0
     for p in reversed(u.get("paris") or []):
-        if not isinstance(p, dict):
-            continue
-        s = str(p.get("Statut", ""))
-        if "❌" in s or "Perdu" in s:
-            losses += 1
-        elif "✅" in s or "Gagné" in s:
-            break
+        if isinstance(p, dict):
+            s = str(p.get("Statut", ""))
+            if "❌" in s or "Perdu" in s:
+                losses += 1
+            elif "✅" in s or "Gagné" in s:
+                break
     return 0.5 if losses >= 3 else 1.0
 
 def del_panier_item(uid: str, idx: int, m_name: str, prono: str, fr: bool):
@@ -40,11 +39,11 @@ def del_panier_item(uid: str, idx: int, m_name: str, prono: str, fr: bool):
     plist = (db.get(t_uid) or {}).get("paris")
     if not isinstance(plist, list):
         return
-    if 0 <= idx < len(plist) and isinstance(plist[idx], dict) and plist[idx].get("Match") == m_name:
+    if 0 <= idx < len(plist) and isinstance(plist[idx], dict) and str(plist[idx].get("Match", "")).strip() == m_name.strip():
         plist.pop(idx)
     else:
         for i, p in enumerate(plist):
-            if is_p(p) and p.get("Match") == m_name and (p.get("Pronostic") or "") == prono:
+            if is_p(p) and str(p.get("Match", "")).strip() == m_name.strip():
                 plist.pop(i)
                 break
         else:
