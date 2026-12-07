@@ -18,17 +18,14 @@ def _best_match(name: str, choices: list, cutoff: float = 0.55):
     for c in choices:
         cl = re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip()
         if nl in cl or cl in nl: return c
-    m = difflib.get_close_matches(nl, [re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip() for c in choices], n=1, cutoff=cutoff)
-    if m:
-        idx = [re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip() for c in choices].index(m[0])
-        return choices[idx]
-    return None
+    clean_c = [re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip() for c in choices]
+    m = difflib.get_close_matches(nl, clean_c, n=1, cutoff=cutoff)
+    return choices[clean_c.index(m[0])] if m else None
 
 def _match_league(lines: list):
     keys = list(CHAMPIONNATS.keys())
     for ln in lines:
-        head = re.split(r"[•·|,]", ln)[0].strip()
-        m = _best_match(head, keys, cutoff=0.68)
+        m = _best_match(re.split(r"[•·|,]", ln)[0].strip(), keys, cutoff=0.68)
         if m: return m, ln
     for ln in lines:
         m = _best_match(ln, keys, cutoff=0.68)
@@ -54,23 +51,34 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
         w, h = im.size
         im = im.crop((0, int(h * 0.08), w, int(h * 0.85)))
-        if max(im.size) > 1000: im.thumbnail((1000, 1000))
+        cw, ch = im.size
+        if max(cw, ch) > 1000: im.thumbnail((1000, 1000))
+        nw, nh = im.size
         res, _ = _get_ocr()(np.array(im))
         if not res: return {"err": "Aucun texte lisible détecté sur cette capture."}
 
-        items = sorted([(r[0][0][1], r[0][0][0], str(r[1]).strip()) for r in res if len(r) >= 2 and str(r[1]).strip()], key=lambda x: (round(x[0] / 18), x[1]))
+        boxes = []
+        for r in res:
+            if len(r) < 2 or not str(r[1]).strip(): continue
+            pts = r[0]
+            xc = sum(p[0] for p in pts) / 4.0
+            yc = sum(p[1] for p in pts) / 4.0
+            boxes.append((yc, xc, str(r[1]).strip()))
+
+        items = sorted(boxes, key=lambda x: (round(x[0] / 18), x[1]))
         lines = [it[2] for it in items]
 
         lig_match, lig_raw = _match_league(lines)
         if not lig_match:
-            cand = next((x for x in lines if "•" in x or "liga" in x.lower() or "ligue" in x.lower() or "league" in x.lower() or "serie" in x.lower() or "bundesliga" in x.lower()), "")
+            cand = next((x for x in lines if "•" in x or any(k in x.lower() for k in ("liga", "ligue", "league", "serie", "bundesliga"))), "")
             det = f"« {cand.split('•')[0].strip()} »" if cand else "cette compétition"
             return {"err": f"⚠️ {det} n'est pas encore disponible dans les 37 ligues de SmartStake."}
 
-        start_idx = 0
-        for i, ln in enumerate(lines):
-            if any(k in ln.lower() for k in ("résultat", "resultat", "1n2", "1x2", "match")):
-                start_idx = i; break
+        lig_y = next((b[0] for b in items if b[2] == lig_raw), 0)
+        start_idx, start_y = 0, nh * 0.65
+        for i, it in enumerate(items):
+            if any(k in it[2].lower() for k in ("résultat", "resultat", "1n2", "1x2")):
+                start_idx, start_y = i, it[0]; break
 
         odds = []
         for ln in lines[start_idx:]:
@@ -79,22 +87,23 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
                 v = float(m.replace(",", "."))
                 if 1.02 <= v <= 30.0: odds.append(v)
             if len(odds) >= 3: break
-        if len(odds) < 3:
-            return {"err": "Cotes 1N2 non détectées clairement."}
+        if len(odds) < 3: return {"err": "Cotes 1N2 non détectées clairement."}
 
-        ban = ("betclic", "winamax", "unibet", "parions", "zebet", "pmu", "bwin", "mycombi", "le top", "fast", "résultat", "resultat", "early", "nul", "joueurs", "gouvernement", "superliga", "ligue", "liga", "serie", "premier", "bundesliga")
-        teams = []
-        lig_idx = lines.index(lig_raw) if lig_raw in lines else 0
-        for ln in lines[lig_idx + 1 : start_idx + 1]:
-            low = ln.lower()
+        ban = ("betclic", "winamax", "unibet", "parions", "zebet", "pmu", "bwin", "mycombi", "le top", "fast", "résultat", "resultat", "early", "nul", "joueurs", "gouvernement")
+        left_parts, right_parts = [], []
+        for yc, xc, txt in sorted(boxes, key=lambda x: x[0]):
+            if not (lig_y + 5 < yc < start_y - 5): continue
+            low = txt.lower()
             if any(b in low for b in ban) or re.search(r"\d{1,2}[.,]\d{2}|\d{1,2}:\d{2}|#\d+|€", low): continue
-            if sum(c.isalpha() for c in ln) >= 4 and len(ln) >= 4:
-                teams.append(ln)
+            if sum(c.isalpha() for c in txt) < 3: continue
+            if xc < nw * 0.48: left_parts.append(txt)
+            elif xc > nw * 0.52: right_parts.append(txt)
 
-        h_raw = teams[0] if len(teams) >= 1 else ""
-        a_raw = teams[1] if len(teams) >= 2 else ""
-        if len(teams) >= 4:
-            h_raw, a_raw = f"{teams[0]} {teams[2]}", f"{teams[1]} {teams[3]}"
+        h_raw = " ".join(left_parts).strip()
+        a_raw = " ".join(right_parts).strip()
+        if not h_raw or not a_raw:
+            both = [t for _, _, t in sorted(boxes, key=lambda x: (round(x[0] / 18), x[1])) if lig_y + 5 < _ < start_y - 5 and sum(c.isalpha() for c in t) >= 4 and not any(b in t.lower() for b in ban)]
+            if len(both) >= 2: h_raw, a_raw = both[0], both[1]
 
         return {
             "ligue": lig_match,
@@ -134,4 +143,4 @@ def render_ocr_box(fr: bool):
     msg = st.session_state.get("_ocr_msg")
     if isinstance(msg, tuple):
         st.error(msg[1]) if msg[0] == "err" else st.info(f"📋 {msg[1]}")
-        
+                        
