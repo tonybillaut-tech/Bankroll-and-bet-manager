@@ -29,18 +29,20 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         disp, edge = (lbl_db if fr else lbl_en), ((c_re / c_th) - 1.0) * 100.0
         if edge >= 5.0 and c_re >= 1.40:
             found = True
-            ref_mult, ref_tag = get_refine_factor(res, dnb, target_lbl=lbl_db) if is_pro else (1.0, "")
+            _, ref_tag = get_refine_factor(res, dnb, target_lbl=lbl_db) if is_pro else (1.0, "")
             is_c = ("Contradiction" in ref_tag)
-            m_raw = min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m
-            eff = 0.0 if is_c else (0.5 if (ref_mult < 0.75 or edge < 8.0 or edge > 35.0) else 1.0)
+            kelly_base = min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m
+            mkt_ratio = min(1.0, float(c_th) / max(1.01, float(c_re)))
+            m_raw = kelly_base * mkt_ratio
+            eff = 0.0 if is_c else (0.5 if edge < 8.0 else 1.0)
             mise = 0.0 if is_c else (round(max(0.50, m_raw * eff), 2) if cap >= 0.50 else 0.0)
-            (st.error if is_c else (st.warning if eff < 1.0 else st.success))(f"{'🚨' if is_c else ('⚠️' if eff < 1.0 else '💎')} **VALUE BET : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
+            (st.error if is_c else (st.warning if eff < 1.0 else st.success))(f"{'🚨' if is_c else ('⚠️' if eff < 1.0 else '💎')} **VALUE BET : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Mise : **{mise:.2f} €**")
             ab1, ab2 = st.columns(2)
             ep = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": ko, "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise, "Statut": "🛒 Panier"}
             ev = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": ko, "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"}
             ab1.button("🛒 Panier" if fr else "🛒 Bet Slip", key=f"br_{eq1}_{eq2}_{idx}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ep, f"🛒 Panier : {disp}"))
             if is_c or mise <= 0: ab2.button("🛑 Bloqué (0 €)" if fr else "🛑 Blocked", key=f"sb_{eq1}_{eq2}_{idx}", disabled=True, use_container_width=True)
-            else: ab2.button(f"{'⚠️' if eff < 1.0 else '📥'} {'Valider' if fr else 'Bet'} ({mise:.2f} €)", key=f"sv_{eq1}_{eq2}_{idx}", type="primary", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ev, f"✅ Validé : {disp}"))
+            else: ab2.button(f"{'⚠️' if eff < 1.0 else '📥'} {'Valider' if fr else 'Bet'} ({mise:.2f} €)", key=f"sb_{eq1}_{eq2}_{idx}", type="primary", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ev, f"✅ Validé : {disp}"))
     if not found:
         st.info("🛡️ **Aucun Value Bet IA (< +5 %)** — cote trop serrée." if fr else "🛡️ **No AI Value Bet (< +5%)** — odds too tight.")
         bdb, ben, bth, bre, bpr = max(cands, key=lambda x: x[3] / x[2])
@@ -49,4 +51,4 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, res.get("code", code_fd), ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)))
     if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
     score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
-    
+            
