@@ -46,16 +46,16 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": clean_mime, "data": b64}}]}],
-        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 210, "responseMimeType": "application/json"}
+        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 210, "responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 0}}
     }
-    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.1-flash-lite-preview", "gemini-2.0-flash"]
+    models = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.1-flash-lite-preview"]
     host = "generativelanguage" + ".googleapis.com"
     last_err = ""
     try:
         r = None
         for mod in models:
             url = "/".join(["https:/", host, "v1beta", "models", f"{mod}:generateContent"])
-            resp = requests.post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=15)
+            resp = requests.post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=35)
             if resp.status_code == 200:
                 r = resp; break
             last_err = f"{mod} ({resp.status_code})"
