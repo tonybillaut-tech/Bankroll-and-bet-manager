@@ -34,13 +34,21 @@ def render_ocr_box(fr: bool):
             const img=new Image();
             img.onload=function(){
                 const c=document.createElement('canvas');
-                const s=Math.min(1,560/Math.max(img.width,img.height));
+                const s=Math.min(1,480/Math.max(img.width,img.height));
                 c.width=img.width*s;c.height=img.height*s;
                 c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-                const b64=c.toDataURL('image/jpeg',0.55).split(',')[1];
-                const u=new URL(window.parent.location.href);
-                u.searchParams.set('_img_b64',b64);
-                window.parent.location.href=u.toString();
+                const b64=c.toDataURL('image/jpeg',0.50).split(',')[1];
+                try {
+                    const u=new URL(window.top.location.href);
+                    u.searchParams.set('_img_b64',b64);
+                    window.top.location.href=u.toString();
+                } catch(err) {
+                    const a=document.createElement('a');
+                    a.href='?_img_b64='+encodeURIComponent(b64);
+                    a.target='_top';
+                    document.body.appendChild(a);
+                    a.click();
+                }
             };
             img.src=ev.target.result;
         };
@@ -50,4 +58,4 @@ def render_ocr_box(fr: bool):
     """, height=70)
     if st.session_state.get("_ocr_err"):
         st.error(st.session_state["_ocr_err"])
-      
+        
