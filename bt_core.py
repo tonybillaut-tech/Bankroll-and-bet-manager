@@ -7,6 +7,7 @@ from algo_v5 import run_evolution
 from quant import prepare_quant_df, predict_v6_quant, evolve_quant
 from apex import predict_v7_apex, evolve_apex
 from oracle import predict_v8_oracle, evolve_oracle
+from genesis import predict_v9_genesis, evolve_genesis
 
 LIGUES_EU = (
     "🇫🇷 Ligue 1", "🇫🇷 Ligue 2", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League One",
@@ -75,7 +76,10 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
         ax7 = predict_v7_apex(sub_s, h, aw, darwin_genes=cfg.get("darwin_genes"), quant_params=cfg.get("quant_params"), apex_params=cfg.get("apex_params"), pre_v5=p5, pre_v6=q6) if need_v7 else None
 
         for a in algos:
-            if a == "V8":
+            if a == "V9":
+                gn = predict_v9_genesis(sub_s, h, aw, c1=c1_o, cn=cn_o, c2=c2_o, genesis_genes=cfg.get("genesis_genes"), pool_migrants=cfg.get("_v9_migrants"))
+                t3v, t3n, t3d = (max(0.01, gn["p1"]*100), max(0.01, gn["pn"]*100), max(0.01, gn["p2"]*100)) if gn else p5[:3]
+            elif a == "V8":
                 s4, s5 = max(1.0, sum(p4[:3])), max(1.0, sum(p5[:3]))
                 v4_t, v5_t = (p4[0]/s4, p4[1]/s4, p4[2]/s4, float(p4[3]), float(p4[4])), (p5[0]/s5, p5[1]/s5, p5[2]/s5, float(p5[3]), float(p5[4]))
                 v6_t = (q6["p1"], q6["pn"], q6["p2"], q6["lam_h"], q6["lam_a"]) if q6 else v5_t
@@ -104,12 +108,15 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
 
 def entrainer_csv(db, df, cap_init, marge_pct, dnb):
     old_cfg = db.setdefault("_v4_meta", {}).get("CUSTOM_CSV", {})
+    migrants = db.get("_v4_meta", {}).get("_v9_migrants", [])
     best_genome, _ = run_evolution(df.tail(160).reset_index(drop=True), n_pop=20, n_gen=8, seed_genome=old_cfg.get("darwin_genes"))
     genes_s = [round(float(g), 4) for g in best_genome]
     q_cfg, _, _ = evolve_quant(df, seed_params=old_cfg.get("quant_params"), n_iter=15)
     ax_cfg, _, _ = evolve_apex(df, darwin_genes=genes_s, quant_params=q_cfg, seed_apex=old_cfg.get("apex_params"), n_iter=12)
     meta_t = {"C": 0.5, "alpha": 0.8, "darwin_genes": genes_s, "quant_params": q_cfg, "apex_params": ax_cfg}
     or_cfg, _, _ = evolve_oracle(df, v4c=meta_t, seed_oracle=old_cfg.get("oracle_params"), n_iter=12)
-    res = simuler_duel_rapide(df, cap_init, marge_pct, dnb, ("V4", "V5", "V6", "V7", "V8"), {**meta_t, "oracle_params": or_cfg})
-    db["_v4_meta"]["CUSTOM_CSV"] = {**meta_t, "oracle_params": or_cfg, "trained": True, "roi_bt": res["V4"][1], "darwin_roi": res["V5"][1], "quant_roi": res["V6"][1], "apex_roi": res["V7"][1], "oracle_roi": res["V8"][1]}
-    
+    gn_g, _, _ = evolve_genesis(df, seed_genes=old_cfg.get("genesis_genes"), migrant_pool=migrants, n_pop=24, n_gen=12)
+    gn_list = [round(float(x), 4) for x in gn_g]
+    res = simuler_duel_rapide(df, cap_init, marge_pct, dnb, ("V4", "V5", "V6", "V7", "V8", "V9"), {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "_v9_migrants": migrants})
+    db["_v4_meta"]["CUSTOM_CSV"] = {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "trained": True, "roi_bt": res["V4"][1], "darwin_roi": res["V5"][1], "quant_roi": res["V6"][1], "apex_roi": res["V7"][1], "oracle_roi": res["V8"][1], "genesis_roi": res["V9"][1]}
+        
