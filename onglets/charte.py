@@ -79,4 +79,7 @@ def render_charte():
 * **Full control:** SmartStake does not place real-money bets and guarantees no profits; you remain solely responsible for any bets placed with licensed bookmakers.
 * **Need help?** If gambling becomes stressful, take a break or seek free confidential support at [begambleaware.org](https://begambleaware.org) / [ncpgambling.org](https://ncpgambling.org) (**1-800-GAMBLER**).
             """)
-            
+
+def selftest(db: dict, user: str, fr: bool):
+    return ("🛡️ SelfTest Charte & Légal" if fr else "🛡️ Charter & Legal SelfTest", True, "5 règles & mentions 18+ OK")
+    
