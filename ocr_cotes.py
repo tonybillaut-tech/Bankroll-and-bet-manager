@@ -23,25 +23,58 @@ _ALIASES = {
     "athletic bilbao": "ath bilbao", "gladbach": "m gladbach"
 }
 
+_LEAGUE_HINTS = [
+    ("ligue 1", "ligue 1"), ("ligue 2", "ligue 2"),
+    ("premier league", "premier league"), ("championship", "championship"),
+    ("league one", "league one"), ("league two", "league two"),
+    ("la liga", "liga"), ("laliga", "liga"), ("segunda", "segunda"),
+    ("serie a", "serie a"), ("serie b", "serie b"),
+    ("bundesliga 2", "bundesliga 2"), ("2 bundesliga", "bundesliga 2"),
+    ("bundesliga", "bundesliga"),
+    ("eredivisie", "eredivisie"), ("jupiler", "jupiler"), ("pro league", "jupiler"),
+    ("liga portugal", "liga portugal"), ("primeira liga", "liga portugal"),
+    ("super lig", "super lig"), ("superlig", "super lig"),
+    ("premiership", "premiership"), ("ecosse", "premiership"),
+    ("super league", "super league"), ("grece", "super league"),
+    ("liga i", "roumanie"), ("superliga", "roumanie"), ("roumanie", "roumanie"),
+    ("ekstraklasa", "pologne"), ("pologne", "pologne"),
+    ("allsvenskan", "suede"), ("suede", "suede"),
+    ("eliteserien", "norvege"), ("norvege", "norvege"),
+    ("superligaen", "danemark"), ("danemark", "danemark"),
+    ("fortuna liga", "tchequie"), ("chance liga", "tchequie"),
+    ("hnl", "croatie"), ("croatie", "croatie"),
+    ("super liga", "serbie"), ("serbie", "serbie"),
+    ("nb i", "hongrie"), ("otp bank", "hongrie"), ("hongrie", "hongrie"),
+    ("mls", "mls"), ("brasileirao", "bresil"), ("serie a betano", "bresil"),
+    ("liga profesional", "argentine"), ("argentine", "argentine"),
+    ("j1 league", "japon"), ("japon", "japon"),
+    ("k league", "coree"), ("saudi", "arabie"), ("roshn", "arabie")
+]
+
+def _clean_txt(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", s.strip().lower())).strip()
+
 def _best_match(name: str, choices: list, cutoff: float = 0.62):
     if not name or not choices: return None
-    nl = re.sub(r"[^a-z0-9\s]", " ", name.strip().lower()).strip()
-    nl = _ALIASES.get(nl, nl)
+    nl = _ALIASES.get(_clean_txt(name), _clean_txt(name))
     if len(nl) < 4: return None
     for c in choices:
-        cl = re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip()
-        if nl == cl or (len(nl) >= 6 and (nl in cl or cl in nl)): return c
-    clean_c = [re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip() for c in choices]
+        cl = _clean_txt(c)
+        if nl == cl or (len(nl) >= 5 and (nl in cl or cl in nl)): return c
+    clean_c = [_clean_txt(c) for c in choices]
     m = difflib.get_close_matches(nl, clean_c, n=1, cutoff=cutoff)
     return choices[clean_c.index(m[0])] if m else None
 
 def _match_league(lines: list):
     keys = list(CHAMPIONNATS.keys())
-    for ln in lines:
-        m = _best_match(re.split(r"[•·|,]", ln)[0].strip(), keys, cutoff=0.68)
-        if m: return m, ln
-    for ln in lines:
-        m = _best_match(ln, keys, cutoff=0.68)
+    for ln in lines[:12]:
+        seg = _clean_txt(re.split(r"[•·|,]", ln)[0])
+        if len(seg) < 4: continue
+        for hint, target in _LEAGUE_HINTS:
+            if hint in seg:
+                for k in keys:
+                    if target in _clean_txt(k): return k, ln
+        m = _best_match(seg, keys, cutoff=0.58)
         if m: return m, ln
     return None, ""
 
@@ -64,7 +97,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
     try:
         im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
         w, h = im.size
-        im = im.crop((0, int(h * 0.08), w, int(h * 0.85)))
+        im = im.crop((0, int(h * 0.06), w, int(h * 0.85)))
         cw, ch = im.size
         if max(cw, ch) > 1000: im.thumbnail((1000, 1000))
         nw, nh = im.size
@@ -84,7 +117,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
 
         lig_match, lig_raw = _match_league(lines)
         if not lig_match:
-            cand = next((x for x in lines if "•" in x or any(k in x.lower() for k in ("liga", "ligue", "league", "serie", "bundesliga"))), "")
+            cand = next((x for x in lines[:10] if len(_clean_txt(x)) >= 5 and not re.search(r"\d{1,2}[.,]\d{2}|€", x)), "")
             det = f"« {cand.split('•')[0].strip()} »" if cand else "cette compétition"
             return {"err": f"⚠️ {det} n'est pas encore disponible dans les 37 ligues de SmartStake."}
 
