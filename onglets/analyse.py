@@ -35,7 +35,6 @@ def render_analyse(*args):
     cap, is_pro, essai = (cap_arg if cap_arg is not None else get_cap(u)), bool(is_pro_f or u.get("is_pro", False)), int(u.get("essai", 0))
     r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     dd_m, dd_s = _dd_factor(u)
-
     inject_analyse_css()
 
     draft = st.session_state.pop("edit_draft", None)
@@ -51,8 +50,7 @@ def render_analyse(*args):
         st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}**" if fr else f"✏️ **Match reopened: {draft.get('eq1', '')} vs {draft.get('eq2', '')}**")
 
     st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
-    if dd_m < 1.0:
-        st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**." if fr else f"🛡️ **Anti-Drawdown Shield ({dd_s} losses)**: stakes at **50%**.")
+    if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**." if fr else f"🛡️ **Anti-Drawdown Shield ({dd_s} losses)**: stakes at **50%**.")
 
     with st.expander("📸 Remplissage express par capture bookmaker" if fr else "📸 Express fill via bookmaker screenshot", expanded=False):
         cap_img = st.file_uploader("Importer une capture d'écran" if fr else "Upload a screenshot", type=["png", "jpg", "jpeg", "webp"], key="ocr_img_up")
@@ -82,8 +80,7 @@ def render_analyse(*args):
         st.caption(f"✅ **{len(df)} matchs** • Calibration IA active" if fr else f"✅ **{len(df)} matches** • AI calibration active")
 
     v4c = dict(v4c)
-    if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict):
-        v4c["_v9_migrants"] = db["_v4_meta"].get("_v9_migrants", [])
+    if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict): v4c["_v9_migrants"] = db["_v4_meta"].get("_v9_migrants", [])
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
     eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
 
@@ -114,8 +111,7 @@ def render_analyse(*args):
     ko_cur = str(st.session_state.get("_keep_kickoff", "") or "")
     if ko_cur: st.caption(f"🕒 **{'Coup d\'envoi détecté' if fr else 'Detected kickoff'} :** {ko_cur}")
 
-    form_key = f"ana_form_{code_fd}_{eq1}_{eq2}"
-    with st.form(form_key, clear_on_submit=False):
+    with st.form(f"ana_form_{code_fd}_{eq1}_{eq2}", clear_on_submit=False):
         k1, kn, k2 = st.columns(3)
         c1_b = k1.number_input("Cote 1" if fr else "Odds 1 (Home)", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05)
         cn_b = kn.number_input("Cote N" if fr else "Odds X (Draw)", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05)
@@ -139,3 +135,5 @@ def render_analyse(*args):
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
+def selftest(db: dict, user: str, fr: bool):
+        
