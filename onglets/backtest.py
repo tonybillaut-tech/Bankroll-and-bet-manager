@@ -5,6 +5,7 @@ from database import load_db
 from moteur import CHAMPIONNATS, get_v4_params
 from bt_tournoi import render_tournoi
 from bt_duel import launch_duel_job
+from bt_chart import render_duel_svg
 from i18n import get_lang
 try:
     from onglets.bt_core import LIGUES_EU, entrainer_csv
@@ -20,8 +21,7 @@ def _pick(t, opts, k):
     if k not in st.session_state or st.session_state[k] not in opts: st.session_state[k] = next(iter(opts))
     with st.expander(f"{t} : {st.session_state[k]}", expanded=False):
         for i, op in enumerate(opts):
-            if st.button(op, key=f"b_{k}_{i}", type="primary" if st.session_state[k] == op else "secondary", use_container_width=True):
-                st.session_state[k] = op; st.rerun()
+            if st.button(op, key=f"b_{k}_{i}", type="primary" if st.session_state[k] == op else "secondary", use_container_width=True): st.session_state[k] = op; st.rerun()
     return st.session_state[k]
 
 def _fmt_flag(s):
@@ -33,25 +33,6 @@ def _fmt_flag(s):
 def _dt_cols(x):
     pts = str(x.get("date", "—")).split(" ", 1)
     return next(iter(pts)), str(x.get("heure") or (pts[1] if len(pts) > 1 else "04:30 UTC"))
-
-def _render_duel_svg(chart: dict):
-    series = [(k, [float(v) for v in vals]) for k, vals in chart.items() if vals]
-    if not series or len(series[0][1]) < 2: return
-    all_v = [v for _, vals in series for v in vals]
-    vmin, vmax = min(all_v), max(all_v)
-    if vmax - vmin < 1.0: vmin -= 1.0; vmax += 1.0
-    w, h, px, py = 640, 220, 44, 20
-    colors, lines, legs = ("#38bdf8", "#fbbf24"), [], []
-    for idx, (lbl, vals) in enumerate(series[:2]):
-        c, n = colors[idx], len(vals) - 1
-        pts = " ".join(f"{px + (i / n) * (w - 2 * px):.1f},{py + (1.0 - (v - vmin) / (vmax - vmin)) * (h - 2 * py):.1f}" for i, v in enumerate(vals))
-        lines.append(f'<polyline fill="none" stroke="{c}" stroke-width="2.6" stroke-linejoin="round" points="{pts}"/>')
-        dot = f'<svg width="16" height="10" style="vertical-align:middle;margin-right:4px;"><rect width="16" height="4" y="3" rx="2" fill="{c}"/></svg>'
-        legs.append(f'<span style="display:inline-block;margin-right:14px;font-weight:700;">{dot}{lbl} ({vals[-1]:.2f} €)</span>')
-    y_mid = (vmin + vmax) / 2.0
-    grid = f'<line x1="{px}" y1="{py}" x2="{w-px}" y2="{py}" stroke="#334155" stroke-dasharray="3,3"/><line x1="{px}" y1="{h/2:.0f}" x2="{w-px}" y2="{h/2:.0f}" stroke="#334155" stroke-dasharray="3,3"/><line x1="{px}" y1="{h-py}" x2="{w-px}" y2="{h-py}" stroke="#334155" stroke-dasharray="3,3"/>'
-    lbls = f'<text x="4" y="{py+4}" fill="#94a3b8" font-size="11">{vmax:.0f}€</text><text x="4" y="{h/2+4:.0f}" fill="#94a3b8" font-size="11">{y_mid:.0f}€</text><text x="4" y="{h-py}" fill="#94a3b8" font-size="11">{vmin:.0f}€</text>'
-    st.markdown(f'<div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:10px;margin-top:6px;"><div style="font-size:13px;margin-bottom:6px;">{"".join(legs)}</div><svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;display:block;">{grid}{lbls}{"".join(lines)}</svg></div>', unsafe_allow_html=True)
 
 def render_backtest():
     fr, db, jobs = (get_lang() == "fr"), load_db(), _bg_jobs()
@@ -85,8 +66,8 @@ def render_backtest():
                 if st.button("📋 Rapport dernier cycle" if fr else "📋 Last cycle report", key="btn_rep_at", use_container_width=True): st.session_state["show_at_rep"] = not st.session_state.get("show_at_rep", False)
                 if st.session_state.get("show_at_rep", False):
                     cur = next(iter(t_logs)); dc, hc = _dt_cols(cur)
-                    v9_str = f" • 🧬 **{float(cur['v9']):+.1f}%**" if cur.get("v9") is not None else ""
-                    st.info(f"**📋 {dc} • {hc}** — {cur.get('ligues', '19/19')} • 🦖 **{float(cur.get('v5', 0)):+.1f}%** • ⚛️ **{float(cur.get('v6', 0)):+.1f}%** • 👑 **{float(cur.get('v7', 0)):+.1f}%** • 🌌 **{float(cur.get('v8', 0)):+.1f}%**{v9_str} • Top : {_fmt_flag(cur.get('top', '—'))}")
+                    v9_s = f" • 🧬 **{float(cur['v9']):+.1f}%**" if cur.get("v9") is not None else ""
+                    st.info(f"**📋 {dc} • {hc}** — {cur.get('ligues', '19/19')} • 🦖 **{float(cur.get('v5', 0)):+.1f}%** • ⚛️ **{float(cur.get('v6', 0)):+.1f}%** • 👑 **{float(cur.get('v7', 0)):+.1f}%** • 🌌 **{float(cur.get('v8', 0)):+.1f}%**{v9_s} • Top : {_fmt_flag(cur.get('top', '—'))}")
         return
 
     if mode == m_tour: render_tournoi(db, jobs); return
@@ -128,4 +109,7 @@ def render_backtest():
         diff_e = round(du["cb"] - du["ca"], 2)
         win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
         st.info(f"**🥊 Verdict ({du['lig']}) — {win_txt}**\n\n• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
+        if isinstance(du.get("chart"), dict) and du["chart"]: render_duel_svg(du["chart"])
+
+def selftest(db: dict, user: str, fr: bool): return ("📊 SelfTest Backtest" if fr else "📊 Backtest SelfTest", isinstance(db.get("_v4_meta", {}), dict) and len(LIGUES_EU) >= 8, f"{len(LIGUES_EU)} ligues EU")
             
