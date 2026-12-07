@@ -21,8 +21,7 @@ def _dd_factor(u):
     return (0.5 if (dd_on and st_k >= 3) else 1.0), st_k
 
 def render_analyse(*args):
-    fr = (get_lang() == "fr")
-    db = load_db()
+    fr, db = (get_lang() == "fr"), load_db()
     user, is_pro_f, cap_arg = "", False, None
     if isinstance(db, dict):
         vu = {k.lower(): k for k in db if k != "_v4_meta"}
@@ -40,8 +39,8 @@ def render_analyse(*args):
     draft = st.session_state.pop("edit_draft", None)
     if isinstance(draft, dict):
         st.session_state.pop("last_ana", None)
-        code_to_lig = {next(iter(v)): k for k, v in CHAMPIONNATS.items()}
-        if draft.get("code") in code_to_lig: st.session_state["a_lig"] = code_to_lig[draft["code"]]
+        c2l = {next(iter(v)): k for k, v in CHAMPIONNATS.items()}
+        if draft.get("code") in c2l: st.session_state["a_lig"] = c2l[draft["code"]]
         if draft.get("eq1"): st.session_state["a_eq1"] = draft["eq1"]
         if draft.get("eq2"): st.session_state["a_eq2"] = draft["eq2"]
         st.session_state["_keep_kickoff"] = draft.get("kickoff", "")
@@ -92,8 +91,7 @@ def render_analyse(*args):
         ko_txt = f" • 🕒 **{ocr_t[2]}**" if (len(ocr_t) >= 3 and ocr_t[2]) else ""
         st.success(f"📸 **Capture reconnue :** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}{ko_txt}" if fr else f"📸 **Screenshot recognized:** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}{ko_txt}")
 
-    lv9 = ("🧬 V9 Genesis" if is_pro else "🔒 🧬 V9 Genesis (VIP)")
-    lv8, lv7, lv6 = ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
+    lv9, lv8, lv7, lv6 = ("🧬 V9 Genesis" if is_pro else "🔒 🧬 V9 Genesis (VIP)"), ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
     m4, m2 = ("🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"), ("⚡ V2 Classique" if fr else "⚡ V2 Classic")
     moteurs = [lv9, lv8, lv7, lv6, "🦖 V5 Darwin", m4, "🧬 V3 Dixon-Coles", m2]
     cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, m4)]
@@ -132,8 +130,7 @@ def render_analyse(*args):
         st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
     res = st.session_state.get("last_ana")
-    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
-        render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
+    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
-def selftest(db: dict, user: str, fr: bool):
+def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel" if fr else "⚽ Analysis & Manual SelfTest", len(CHAMPIONNATS) >= 30, f"{len(CHAMPIONNATS)} ligues")
         
