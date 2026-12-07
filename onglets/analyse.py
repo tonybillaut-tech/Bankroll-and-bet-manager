@@ -51,18 +51,36 @@ def render_analyse(*args):
     st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**." if fr else f"🛡️ **Anti-Drawdown Shield ({dd_s} losses)**: stakes at **50%**.")
 
-    with st.expander("📸 Remplissage express par capture bookmaker" if fr else "📸 Express fill via bookmaker screenshot", expanded=False):
-        cap_img = st.file_uploader("Importer une capture d'écran" if fr else "Upload a screenshot", type=["png", "jpg", "jpeg", "webp"], key="ocr_img_up")
-        if cap_img is not None and st.button("⚡ Extraire Ligue, Équipes & Cotes" if fr else "⚡ Extract League, Teams & Odds", type="primary", use_container_width=True):
-            res_ocr = scan_bookmaker_image(cap_img.getvalue(), cap_img.type)
-            if res_ocr.get("err"): st.error(res_ocr["err"])
-            else:
-                st.session_state.pop("last_ana", None)
-                if res_ocr.get("ligue"): st.session_state["a_lig"] = res_ocr["ligue"]
-                st.session_state["_ocr_teams"] = (res_ocr.get("home_raw", ""), res_ocr.get("away_raw", ""), res_ocr.get("kickoff", ""))
-                st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
-                st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
-                st.rerun()
+    if st.toggle("📸 Remplissage express par capture bookmaker" if fr else "📸 Express fill via bookmaker screenshot", key="tgl_ocr_box"):
+        cap_img = st.file_uploader(
+            "Importer une capture d'écran" if fr else "Upload a screenshot",
+            type=["png", "jpg", "jpeg", "webp"],
+            key="ocr_img_up"
+        )
+        if cap_img is not None:
+            img_sig = f"{cap_img.name}_{cap_img.size}"
+            if st.session_state.get("_last_ocr_sig") != img_sig:
+                with st.spinner("🔍 Lecture de la capture en cours..." if fr else "🔍 Reading screenshot..."):
+                    res_ocr = scan_bookmaker_image(cap_img.getvalue(), cap_img.type)
+                st.session_state["_last_ocr_sig"] = img_sig
+                if res_ocr.get("err"):
+                    st.session_state["_ocr_err"] = res_ocr["err"]
+                else:
+                    st.session_state.pop("_ocr_err", None)
+                    st.session_state.pop("last_ana", None)
+                    if res_ocr.get("ligue"):
+                        st.session_state["a_lig"] = res_ocr["ligue"]
+                    st.session_state["_ocr_teams"] = (
+                        res_ocr.get("home_raw", ""),
+                        res_ocr.get("away_raw", ""),
+                        res_ocr.get("kickoff", "")
+                    )
+                    st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
+                    st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
+                    st.rerun()
+
+        if st.session_state.get("_ocr_err"):
+            st.error(st.session_state["_ocr_err"])
 
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode (2 leagues / divisions)", False, key="tgl_cup"):
         render_cup(db, user, u, cap, is_pro, essai, dd_m); return
@@ -127,10 +145,4 @@ def render_analyse(*args):
         time.sleep(0.10)
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         bar.empty()
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
-
-    res = st.session_state.get("last_ana")
-    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-
-def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel" if fr else "⚽ Analysis & Manual SelfTest", len(CHAMPIONNATS) >= 30, f"{len(CHAMPIONNATS)} ligues")
-        
+    
