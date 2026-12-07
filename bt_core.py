@@ -76,9 +76,13 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
         ax7 = predict_v7_apex(sub_s, h, aw, darwin_genes=cfg.get("darwin_genes"), quant_params=cfg.get("quant_params"), apex_params=cfg.get("apex_params"), pre_v5=p5, pre_v6=q6) if need_v7 else None
 
         for a in algos:
+            mult_a, p_min_a = mult, 0.0
             if a == "V9":
                 gn = predict_v9_genesis(sub_s, h, aw, c1=c1_o, cn=cn_o, c2=c2_o, genesis_genes=cfg.get("genesis_genes"), pool_migrants=cfg.get("_v9_migrants"))
                 t3v, t3n, t3d = (max(0.01, gn["p1"]*100), max(0.01, gn["pn"]*100), max(0.01, gn["p2"]*100)) if gn else p5[:3]
+                if gn:
+                    mult_a = max(mult, gn.get("edge_gate", 1.12))
+                    p_min_a = 32.0
             elif a == "V8":
                 s4, s5 = max(1.0, sum(p4[:3])), max(1.0, sum(p5[:3]))
                 v4_t, v5_t = (p4[0]/s4, p4[1]/s4, p4[2]/s4, float(p4[3]), float(p4[4])), (p5[0]/s5, p5[1]/s5, p5[2]/s5, float(p5[3]), float(p5[4]))
@@ -96,7 +100,8 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
             tot = max(1.0, t3v + t3n + t3d)
             cands = [("H", (1 + t3d / t3v) if dnb else tot / t3v, (c1_o * (cn_o - 1) / cn_o) if dnb else c1_o), ("A", (1 + t3v / t3d) if dnb else tot / t3d, (c2_o * (cn_o - 1) / cn_o) if dnb else c2_o)]
             for side, ct, cr in cands:
-                if cr > (ct * mult) and cmin <= cr <= cmax and caps[a] > 1.0:
+                p_side = t3v if side == "H" else t3d
+                if p_side >= p_min_a and cr > (ct * mult_a) and cmin <= cr <= cmax and caps[a] > 1.0:
                     kelly_b = min(caps[a], ((caps[a] * 0.05) * (cr / 2.0)) / max(0.1, cr - 1.0))
                     m = kelly_b * min(1.0, float(ct) / max(1.01, float(cr)))
                     paris[a] += 1; mises[a] += m
@@ -119,4 +124,4 @@ def entrainer_csv(db, df, cap_init, marge_pct, dnb):
     gn_list = [round(float(x), 4) for x in gn_g]
     res = simuler_duel_rapide(df, cap_init, marge_pct, dnb, ("V4", "V5", "V6", "V7", "V8", "V9"), {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "_v9_migrants": migrants})
     db["_v4_meta"]["CUSTOM_CSV"] = {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "trained": True, "roi_bt": res["V4"][1], "darwin_roi": res["V5"][1], "quant_roi": res["V6"][1], "apex_roi": res["V7"][1], "oracle_roi": res["V8"][1], "genesis_roi": res["V9"][1]}
-                               
+    
