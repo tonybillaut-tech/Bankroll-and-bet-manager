@@ -55,12 +55,11 @@ def _render_duel_svg(chart: dict):
     st.markdown(f'<div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:10px;margin-top:6px;"><div style="font-size:13px;margin-bottom:6px;">{"".join(legs)}</div><svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;display:block;">{grid}{lbls}{"".join(lines)}</svg></div>', unsafe_allow_html=True)
 
 def render_backtest():
-    fr = (get_lang() == "fr")
+    fr, db, jobs = (get_lang() == "fr"), load_db(), _bg_jobs()
     st.subheader("📊 Backtest & Arène IA" if fr else "📊 Backtest & AI Arena")
-    db, jobs = load_db(), _bg_jobs()
     cdf = st.session_state.get("custom_df")
     has_c = isinstance(cdf, pd.DataFrame) and len(cdf) >= 65
-    algos = {"🌌 V8 Oracle": "V8", "👑 V7 Apex": "V7", "⚛️ V6 Quant": "V6", "🦖 V5 Darwin": "V5", "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI": "V4", "🧬 V3 Dixon": "V3", "⚡ V2 Poisson": "V2"}
+    algos = {"🧬 V9 Genesis": "V9", "🌌 V8 Oracle": "V8", "👑 V7 Apex": "V7", "⚛️ V6 Quant": "V6", "🦖 V5 Darwin": "V5", "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI": "V4", "🧬 V3 Dixon": "V3", "⚡ V2 Poisson": "V2"}
     m_duel, m_tour, m_top, m_csv = ("⚔️ Duel IA" if fr else "⚔️ AI Duel"), ("🏟️ Tournoi" if fr else "🏟️ Tournament"), "🏆 Top 10", "🧠 CSV"
     bt_modes = [m_duel, m_tour, m_top] + ([m_csv] if has_c else [])
     if st.session_state.get("bt_mode") not in bt_modes: st.session_state["bt_mode"] = m_duel
@@ -74,29 +73,27 @@ def render_backtest():
         rows, col_lig = [], ("Ligue" if fr else "League")
         for n, c in CHAMPIONNATS.items():
             p = get_v4_params(db, c)
-            v4, v5, v6, v7, v8 = round(float(p.get("roi_bt", 0)), 1), p.get("darwin_roi"), p.get("quant_roi"), p.get("apex_roi"), p.get("oracle_roi")
-            _, lead = max([(v4, "🤖 V4")] + [(float(x), lb) for x, lb in ((v5, "🦖 V5"), (v6, "⚛️ V6"), (v7, "👑 V7"), (v8, "🌌 V8")) if x is not None])
-            rows.append({col_lig: n, "Leader": lead, "🤖 V4": v4, "🦖 V5": v5, "⚛️ V6": v6, "👑 V7": v7, "🌌 V8": v8})
-        df_top = pd.DataFrame(rows).sort_values("🌌 V8", ascending=False, na_position="last")
-        podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k in ("🤖 V4", "🦖 V5", "⚛️ V6", "👑 V7", "🌌 V8")], reverse=True)[:3]
+            v4, v5, v6, v7, v8, v9 = round(float(p.get("roi_bt", 0)), 1), p.get("darwin_roi"), p.get("quant_roi"), p.get("apex_roi"), p.get("oracle_roi"), p.get("genesis_roi")
+            _, lead = max([(v4, "🤖 V4")] + [(float(x), lb) for x, lb in ((v5, "🦖 V5"), (v6, "⚛️ V6"), (v7, "👑 V7"), (v8, "🌌 V8"), (v9, "🧬 V9")) if x is not None])
+            rows.append({col_lig: n, "Leader": lead, "🤖 V4": v4, "🦖 V5": v5, "⚛️ V6": v6, "👑 V7": v7, "🌌 V8": v8, "🧬 V9": v9})
+        df_top = pd.DataFrame(rows).sort_values("🧬 V9", ascending=False, na_position="last")
+        podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k in ("🤖 V4", "🦖 V5", "⚛️ V6", "👑 V7", "🌌 V8", "🧬 V9")], reverse=True)[:3]
         for col, med, (val, nom) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium): col.metric(f"{med} {nom}", f"{val:+.1f}%")
         st.dataframe(df_top, use_container_width=True, hide_index=True)
         t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
         with st.expander("🧬 Journal Auto-Trains (04h30)" if fr else "🧬 Nightly Auto-Train Logs", expanded=False):
             if isinstance(t_logs, list) and t_logs:
                 st.dataframe(pd.DataFrame([{"Date": _dt_cols(x)[0], ("Heure" if fr else "Time"): _dt_cols(x)[1], ("Durée" if fr else "Duration"): str(x.get("duree", "—"))} for x in t_logs]), use_container_width=True, hide_index=True)
-                if st.button("📋 Rapport dernier cycle" if fr else "📋 Last cycle report", key="btn_rep_at", use_container_width=True):
-                    st.session_state["show_at_rep"] = not st.session_state.get("show_at_rep", False)
+                if st.button("📋 Rapport dernier cycle" if fr else "📋 Last cycle report", key="btn_rep_at", use_container_width=True): st.session_state["show_at_rep"] = not st.session_state.get("show_at_rep", False)
                 if st.session_state.get("show_at_rep", False):
                     cur = next(iter(t_logs)); dc, hc = _dt_cols(cur)
-                    st.info(f"**📋 {dc} • {hc}** — {cur.get('ligues', '19/19')} • 🦖 **{float(cur.get('v5', 0)):+.1f}%** • ⚛️ **{float(cur.get('v6', 0)):+.1f}%** • 👑 **{float(cur.get('v7', 0)):+.1f}%** • 🌌 **{float(cur.get('v8', 0)):+.1f}%** • Top : {_fmt_flag(cur.get('top', '—'))}")
+                    v9_str = f" • 🧬 **{float(cur['v9']):+.1f}%**" if cur.get("v9") is not None else ""
+                    st.info(f"**📋 {dc} • {hc}** — {cur.get('ligues', '19/19')} • 🦖 **{float(cur.get('v5', 0)):+.1f}%** • ⚛️ **{float(cur.get('v6', 0)):+.1f}%** • 👑 **{float(cur.get('v7', 0)):+.1f}%** • 🌌 **{float(cur.get('v8', 0)):+.1f}%**{v9_str} • Top : {_fmt_flag(cur.get('top', '—'))}")
         return
 
-    if mode == m_tour:
-        render_tournoi(db, jobs); return
+    if mode == m_tour: render_tournoi(db, jobs); return
 
-    c_opt = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
-    eu_opt = "🌍 Portefeuille EU (Top 8 ligues)" if fr else "🌍 EU Portfolio (Top 8 leagues)"
+    c_opt, eu_opt = ("📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"), ("🌍 Portefeuille EU (Top 8 ligues)" if fr else "🌍 EU Portfolio (Top 8 leagues)")
     lig = _pick("🏟️ Cible" if fr else "🏟️ Target", ([c_opt] if has_c else []) + [eu_opt] + list(CHAMPIONNATS.keys()), "bt_lig")
     is_all, is_c = lig.startswith("🌍"), lig.startswith("📂")
     with st.expander("⚙️ Paramètres (100€ • Marge 10% • 1N2)" if fr else "⚙️ Parameters (€100 • 10% Edge • 1X2)", expanded=False):
@@ -113,9 +110,9 @@ def render_backtest():
 
     noms_ia = list(algos.keys())
     fc1, fc2 = st.columns(2)
-    lbl_a = fc1.selectbox("🥊 IA 1" if fr else "🥊 AI 1", noms_ia, index=3, key="du_ia_1")
+    lbl_a = fc1.selectbox("🥊 IA 1" if fr else "🥊 AI 1", noms_ia, index=4, key="du_ia_1")
     lbl_b = fc2.selectbox("🥊 IA 2" if fr else "🥊 AI 2", noms_ia, index=0, key="du_ia_2")
-    if lbl_a not in algos: lbl_a = noms_ia[3]
+    if lbl_a not in algos: lbl_a = noms_ia[4]
     if lbl_b not in algos: lbl_b = noms_ia[0]
     code_a, code_b = algos[lbl_a], algos[lbl_b]
 
@@ -136,6 +133,4 @@ def render_backtest():
     if isinstance(du, dict):
         diff_e = round(du["cb"] - du["ca"], 2)
         win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
-        st.info(f"**🥊 Verdict ({du['lig']}) — {win_txt}**\n\n• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
-        if isinstance(du.get("chart"), dict) and du["chart"]: _render_duel_svg(du["chart"])
-
+        
