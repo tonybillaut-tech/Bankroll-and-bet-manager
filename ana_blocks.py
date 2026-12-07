@@ -36,7 +36,7 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
             save_db(fresh)
     st.session_state["flash_msg"] = msg
 
-def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool):
+def _calc_manual_rec(cap: float, cote_m: float, pr_m: float, u: dict, fr: bool):
     r_pct = float(st.session_state.get("risque_max", (u or {}).get("risque_max") or 5.0))
     dd_on = bool(st.session_state.get("anti_drawdown", (u or {}).get("anti_drawdown", False)))
     st_k = 0
@@ -48,10 +48,14 @@ def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool):
     dd_m = 0.5 if (dd_on and st_k >= 3) else 1.0
 
     max_cap = max(0.50, float(cap))
-    m_raw = min(float(cap), ((float(cap) * r_pct / 100.0) * (float(cote_m) / 2.0)) / max(0.1, float(cote_m) - 1.0)) * dd_m
+    kelly_base = min(float(cap), ((float(cap) * r_pct / 100.0) * (float(cote_m) / 2.0)) / max(0.1, float(cote_m) - 1.0)) * dd_m
+    c_th = (100.0 / float(pr_m)) if float(pr_m) > 0 else float(cote_m)
+    mkt_ratio = min(1.0, c_th / max(1.01, float(cote_m)))
+    m_raw = kelly_base * mkt_ratio
     rec = round(min(max_cap, max(0.50, m_raw)), 2)
     dd_txt = (" • 🛡️ -50%" if dd_m < 1.0 else "")
-    tag = f"💡 **{'Mise recommandée' if fr else 'Recommended stake'} ({r_pct:.1f}% risk{dd_txt}) : {rec:.2f} €**"
+    al_txt = (f" • Align. {mkt_ratio*100:.0f}%" if mkt_ratio < 0.995 else "")
+    tag = f"💡 **{'Mise recommandée' if fr else 'Recommended stake'} ({r_pct:.1f}% risk{dd_txt}{al_txt}) : {rec:.2f} €**"
     return rec, tag
 
 def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff="", probs=(0.0, 0.0, 0.0)):
@@ -65,7 +69,7 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff=""
         }
         ch = st.selectbox("Choix" if fr else "Selection", list(opts.keys()), key=f"m_ch_{eq1}_{eq2}")
         lbl_db, lbl_ui, cote_m, pr_m = opts[ch]
-        rec_mise, rec_tag = _calc_manual_rec(cap, float(cote_m), u, fr)
+        rec_mise, rec_tag = _calc_manual_rec(cap, float(cote_m), float(pr_m), u, fr)
         st.caption(rec_tag)
 
         sk_key = f"m_v_{eq1}_{eq2}"
