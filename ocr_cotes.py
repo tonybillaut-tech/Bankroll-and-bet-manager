@@ -91,19 +91,15 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         if len(odds) < 3: return {"err": "Cotes 1N2 non détectées clairement."}
 
         ban = ("betclic", "winamax", "unibet", "parions", "zebet", "pmu", "bwin", "mycombi", "le top", "fast", "résultat", "resultat", "early", "nul", "joueurs", "gouvernement")
-        left_parts, right_parts = [], []
-        for yc, xc, txt in sorted(boxes, key=lambda x: x[0]):
-            if not (lig_y + 5 < yc < start_y - 5): continue
-            low = txt.lower()
-            if any(b in low for b in ban) or re.search(r"\d{1,2}[.,]\d{2}|\d{1,2}:\d{2}|#\d+|€", low): continue
-            if sum(c.isalpha() for c in txt) < 3: continue
-            if xc < nw * 0.50: left_parts.append(txt)
-            else: right_parts.append(txt)
+        cand_boxes = [b for b in sorted(boxes, key=lambda x: x[0]) if lig_y + 5 < b[0] < start_y - 5 and sum(c.isalpha() for c in b[2]) >= 3 and not any(w in b[2].lower() for w in ban) and not re.search(r"\d{1,2}[.,]\d{2}|\d{1,2}:\d{2}|#\d+|€", b[2].lower())]
+        mid_x = (min(b[1] for b in cand_boxes) + max(b[1] for b in cand_boxes)) / 2.0 if cand_boxes else nw * 0.5
+        left_parts = [b[2] for b in cand_boxes if b[1] <= mid_x]
+        right_parts = [b[2] for b in cand_boxes if b[1] > mid_x]
 
         h_raw = " ".join(left_parts).strip()
         a_raw = " ".join(right_parts).strip()
         if not h_raw or not a_raw:
-            both = [t for _, _, t in sorted(boxes, key=lambda x: (round(x[0] / 18), x[1])) if lig_y + 5 < _ < start_y - 5 and sum(c.isalpha() for c in t) >= 4 and not any(b in t.lower() for b in ban)]
+            both = [b[2] for b in cand_boxes]
             if len(both) >= 2: h_raw, a_raw = both[0], both[1]
 
         return {
