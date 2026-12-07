@@ -47,7 +47,8 @@ def _render_duel_svg(chart: dict):
         c, n = colors[idx], len(vals) - 1
         pts = " ".join(f"{px + (i / n) * (w - 2 * px):.1f},{py + (1.0 - (v - vmin) / (vmax - vmin)) * (h - 2 * py):.1f}" for i, v in enumerate(vals))
         lines.append(f'<polyline fill="none" stroke="{c}" stroke-width="2.6" stroke-linejoin="round" points="{pts}"/>')
-        legs.append(f'<span style="color:{c};font-weight:700;margin-right:14px;">━━ {lbl} ({vals[-1]:.2f} €)</span>')
+        dot = f'<svg width="16" height="10" style="vertical-align:middle;margin-right:4px;"><rect width="16" height="4" y="3" rx="2" fill="{c}"/></svg>'
+        legs.append(f'<span style="display:inline-block;margin-right:14px;font-weight:700;">{dot}{lbl} ({vals[-1]:.2f} €)</span>')
     y_mid = (vmin + vmax) / 2.0
     grid = f'<line x1="{px}" y1="{py}" x2="{w-px}" y2="{py}" stroke="#334155" stroke-dasharray="3,3"/><line x1="{px}" y1="{h/2:.0f}" x2="{w-px}" y2="{h/2:.0f}" stroke="#334155" stroke-dasharray="3,3"/><line x1="{px}" y1="{h-py}" x2="{w-px}" y2="{h-py}" stroke="#334155" stroke-dasharray="3,3"/>'
     lbls = f'<text x="4" y="{py+4}" fill="#94a3b8" font-size="11">{vmax:.0f}€</text><text x="4" y="{h/2+4:.0f}" fill="#94a3b8" font-size="11">{y_mid:.0f}€</text><text x="4" y="{h-py}" fill="#94a3b8" font-size="11">{vmin:.0f}€</text>'
@@ -138,7 +139,3 @@ def render_backtest():
         st.info(f"**🥊 Verdict ({du['lig']}) — {win_txt}**\n\n• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
         if isinstance(du.get("chart"), dict) and du["chart"]: _render_duel_svg(du["chart"])
 
-def selftest(db: dict, user: str, fr: bool):
-    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
-    ok = isinstance(meta, dict) and (len(LIGUES_EU) >= 8)
-            
