@@ -52,7 +52,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         "generationConfig": {"temperature": 0.0, "maxOutputTokens": 200, "responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 0}}
     }
     host = "generativelanguage" + ".googleapis.com"
-    url = "/".join(["https:/", host, "v1beta", "models", "gemini-2.5-flash:generateContent"])
+    url = "/".join(["https:/", host, "v1beta", "models", "gemini-3.1-flash-lite-preview:generateContent"])
     try:
         r = requests.post(url, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=18)
         if r.status_code != 200: return {"err": f"Erreur API Gemini ({r.status_code}) : {r.text[:140]}"}
@@ -99,4 +99,4 @@ def render_ocr_box(fr: bool):
     msg = st.session_state.get("_ocr_msg")
     if isinstance(msg, tuple):
         st.error(msg[1]) if msg[0] == "err" else st.info(f"📋 {msg[1]}")
-        
+                                                 
