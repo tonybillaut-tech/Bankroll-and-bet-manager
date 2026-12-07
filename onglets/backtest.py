@@ -41,8 +41,7 @@ def _render_duel_svg(chart: dict):
     vmin, vmax = min(all_v), max(all_v)
     if vmax - vmin < 1.0: vmin -= 1.0; vmax += 1.0
     w, h, px, py = 640, 220, 44, 20
-    colors = ("#38bdf8", "#fbbf24")
-    lines, legs = [], []
+    colors, lines, legs = ("#38bdf8", "#fbbf24"), [], []
     for idx, (lbl, vals) in enumerate(series[:2]):
         c, n = colors[idx], len(vals) - 1
         pts = " ".join(f"{px + (i / n) * (w - 2 * px):.1f},{py + (1.0 - (v - vmin) / (vmax - vmin)) * (h - 2 * py):.1f}" for i, v in enumerate(vals))
@@ -66,8 +65,7 @@ def render_backtest():
     mode = st.session_state["bt_mode"]
     mcols = st.columns(len(bt_modes))
     for mi, m_lbl in enumerate(bt_modes):
-        if mcols[mi].button(m_lbl, key=f"btm_{mi}", type="primary" if mode == m_lbl else "secondary", use_container_width=True):
-            st.session_state["bt_mode"] = m_lbl; st.rerun()
+        if mcols[mi].button(m_lbl, key=f"btm_{mi}", type="primary" if mode == m_lbl else "secondary", use_container_width=True): st.session_state["bt_mode"] = m_lbl; st.rerun()
 
     if mode == m_top:
         rows, col_lig = [], ("Ligue" if fr else "League")
@@ -98,8 +96,7 @@ def render_backtest():
     is_all, is_c = lig.startswith("🌍"), lig.startswith("📂")
     with st.expander("⚙️ Paramètres (100€ • Marge 10% • 1N2)" if fr else "⚙️ Parameters (€100 • 10% Edge • 1X2)", expanded=False):
         c1, c2 = st.columns(2)
-        cap_i = c1.number_input("💰 Capital (€)" if fr else "💰 Bankroll (€)", 10.0, 10000.0, 100.0, step=10.0)
-        marge = c2.slider("🛡️ Marge (%)" if fr else "🛡️ Min Edge (%)", 0, 25, 10, step=2)
+        cap_i, marge = c1.number_input("💰 Capital (€)" if fr else "💰 Bankroll (€)", 10.0, 10000.0, 100.0, step=10.0), c2.slider("🛡️ Marge (%)" if fr else "🛡️ Min Edge (%)", 0, 25, 10, step=2)
         dnb = st.toggle("🔄 Remboursé si Nul (DNB)" if fr else "🔄 Draw No Bet (DNB)", False)
 
     if mode == m_csv and is_c:
@@ -110,11 +107,8 @@ def render_backtest():
 
     noms_ia = list(algos.keys())
     fc1, fc2 = st.columns(2)
-    lbl_a = fc1.selectbox("🥊 IA 1" if fr else "🥊 AI 1", noms_ia, index=4, key="du_ia_1")
-    lbl_b = fc2.selectbox("🥊 IA 2" if fr else "🥊 AI 2", noms_ia, index=0, key="du_ia_2")
-    if lbl_a not in algos: lbl_a = noms_ia[4]
-    if lbl_b not in algos: lbl_b = noms_ia[0]
-    code_a, code_b = algos[lbl_a], algos[lbl_b]
+    lbl_a, lbl_b = fc1.selectbox("🥊 IA 1" if fr else "🥊 AI 1", noms_ia, index=4, key="du_ia_1"), fc2.selectbox("🥊 IA 2" if fr else "🥊 AI 2", noms_ia, index=0, key="du_ia_2")
+    code_a, code_b = algos.get(lbl_a, "V5"), algos.get(lbl_b, "V9")
 
     cur_j = jobs.get("active_duel")
     if isinstance(cur_j, dict) and cur_j.get("run"):
@@ -133,4 +127,5 @@ def render_backtest():
     if isinstance(du, dict):
         diff_e = round(du["cb"] - du["ca"], 2)
         win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
-        
+        st.info(f"**🥊 Verdict ({du['lig']}) — {win_txt}**\n\n• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
+            
