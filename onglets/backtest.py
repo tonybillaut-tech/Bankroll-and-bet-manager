@@ -111,7 +111,9 @@ def render_backtest():
         launch_duel_job(db, jobs, cdf, lig, is_all, is_c, cap_i, marge, dnb, code_a, code_b, lbl_a, lbl_b, fr)
 
     if isinstance(cur_j, dict) and cur_j.get("err"): st.error(f"⚠️ {'Erreur Duel' if fr else 'Duel Error'} : {cur_j['err']}")
-    du = cur_j.get("res") if isinstance(cur_j, dict) else None
+    if isinstance(cur_j, dict) and isinstance(cur_j.get("res"), dict):
+        st.session_state["last_duel_res"] = cur_j["res"]
+    du = st.session_state.get("last_duel_res")
     if isinstance(du, dict):
         diff_e = round(du["cb"] - du["ca"], 2)
         win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
@@ -123,4 +125,4 @@ def selftest(db: dict, user: str, fr: bool):
     meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
     ok = isinstance(meta, dict) and (len(LIGUES_EU) >= 8)
     return ("📊 SelfTest Backtest" if fr else "📊 Backtest SelfTest", ok, f"{len(LIGUES_EU)} ligues EU • {len(meta)} entrée(s) meta")
-                                            
+                
