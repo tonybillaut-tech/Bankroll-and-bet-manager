@@ -1,0 +1,183 @@
+import math
+import numpy as np
+import streamlit as st
+
+_DEF_GENES = (1.35, 0.75, 0.50, 0.22, -0.15, 1.15, 1.00, 0.40, 0.35, 0.45, 0.08)
+
+def _extract_v9_features(df_past, eq1, eq2, elo_dict, c1=2.25, cn=3.30, c2=3.10):
+    e1, e2 = elo_dict.get(eq1, 1500.0), elo_dict.get(eq2, 1500.0)
+    elo_diff = (e1 - e2) / 400.0
+
+    def _stats(sub, t):
+        if len(sub) == 0:
+            return 0.0, 1.2, 1.2
+        pts, bp, bc = 0.0, [], []
+        for _, r in sub.iterrows():
+            is_h = (r['HomeTeam'] == t)
+            hg, ag = float(r.get('FTHG', 1)), float(r.get('FTAG', 1))
+            gf, ga = (hg, ag) if is_h else (ag, hg)
+            bp.append(gf); bc.append(ga)
+            pts += 3.0 if gf > ga else (1.0 if gf == ga else 0.0)
+        return pts / (3.0 * len(sub)), float(np.mean(bp)), float(np.mean(bc))
+
+    g1_6 = df_past[(df_past['HomeTeam'] == eq1) | (df_past['AwayTeam'] == eq1)].tail(6)
+    g2_6 = df_past[(df_past['HomeTeam'] == eq2) | (df_past['AwayTeam'] == eq2)].tail(6)
+    f1_6, bp1, bc1 = _stats(g1_6, eq1)
+    f2_6, bp2, bc2 = _stats(g2_6, eq2)
+
+    f1_3, _, _ = _stats(g1_6.tail(3), eq1)
+    f2_3, _, _ = _stats(g2_6.tail(3), eq2)
+    momentum_diff = (f1_3 - f1_6) - (f2_3 - f2_6)
+
+    fh, _, _ = _stats(df_past[df_past['HomeTeam'] == eq1].tail(4), eq1)
+    fa, _, _ = _stats(df_past[df_past['AwayTeam'] == eq2].tail(4), eq2)
+
+    inv_sum = (1.0 / max(1.01, c1)) + (1.0 / max(1.01, cn)) + (1.0 / max(1.01, c2))
+    imp_h = (1.0 / max(1.01, c1)) / inv_sum
+    imp_a = (1.0 / max(1.01, c2)) / inv_sum
+    stat_h = 1.0 / (1.0 + math.exp(-2.8 * elo_diff - 0.35))
+    mkt_gap = stat_h - imp_h
+
+    return (elo_diff, f1_6 - f2_6, fh - fa, (bp1 + bc2) / 2.0, (bp2 + bc1) / 2.0, mkt_gap, momentum_diff, imp_h - imp_a)
+
+def _predict_v9_raw(genes, feat):
+    g = genes if len(genes) == 11 else _DEF_GENES
+    w_elo, w_form, w_ha, bias_h, bias_d, temp, l_scale, draw_boost, w_mkt, w_mom, _ = g
+    elo_diff, form_diff, ha_diff, exp_g1, exp_g2, mkt_gap, mom_diff, _ = feat
+
+    score_h = w_elo * elo_diff + w_form * form_diff + w_ha * ha_diff + w_mkt * mkt_gap + w_mom * mom_diff + bias_h
+    score_a = -score_h + bias_h
+    score_d = bias_d - abs(score_h - score_a) * draw_boost
+
+    logits = np.array([score_h, score_d, score_a], dtype=float) * max(0.35, float(temp))
+    logits -= np.max(logits)
+    probs = np.exp(logits)
+    probs /= np.sum(probs)
+    pv, pn, pd_p = probs.tolist()
+
+    l1 = max(0.35, exp_g1 * float(l_scale) * (1.0 + 0.15 * elo_diff))
+    l2 = max(0.35, exp_g2 * float(l_scale) * (1.0 - 0.15 * elo_diff))
+    return pv * 100.0, pn * 100.0, pd_p * 100.0, l1, l2
+
+def evolve_genesis(df_sub, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=24):
+    rng = np.random.default_rng()
+    pop = rng.normal(
+        loc=list(_DEF_GENES),
+        scale=[0.75, 0.55, 0.40, 0.25, 0.25, 0.35, 0.18, 0.28, 0.45, 0.45, 0.05],
+        size=(n_pop, 11)
+    )
+
+    seeded = []
+    if seed_genes is not None and len(seed_genes) == 11:
+        base = np.array([float(x) for x in seed_genes], dtype=float)
+        seeded.append(base)
+        for _ in range(max(4, n_pop // 3)):
+            seeded.append(base + rng.normal(0.0, 0.09, size=11))
+
+    if isinstance(migrant_pool, list):
+        for mg in migrant_pool[:6]:
+            if isinstance(mg, (list, tuple)) and len(mg) == 11:
+                m_arr = np.array([float(x) for x in mg], dtype=float)
+                seeded.append(m_arr)
+                seeded.append(m_arr + rng.normal(0.0, 0.12, size=11))
+
+    if seeded:
+        k_s = min(len(seeded), n_pop - 6)
+        pop = np.vstack([np.array(seeded[:k_s]), pop[k_s:]])
+
+    feats, targets, odds = [], [], []
+    has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df_sub.columns)
+    elo_run = {}
+    start = max(30, len(df_sub) - 165)
+
+    for i in range(len(df_sub)):
+        r = df_sub.iloc[i]
+        c1o, cno, c2o = (float(r['B365H']), float(r['B365D']), float(r['B365A'])) if has_odds else (2.25, 3.30, 3.10)
+        if i >= start and r['FTR'] in ('H', 'D', 'A'):
+            feats.append(_extract_v9_features(df_sub.iloc[max(0, i - 40):i], r['HomeTeam'], r['AwayTeam'], elo_run, c1o, cno, c2o))
+            targets.append(r['FTR'])
+            odds.append((c1o, cno, c2o))
+
+        h, a = r['HomeTeam'], r['AwayTeam']
+        eh, ea = elo_run.get(h, 1500.0), elo_run.get(a, 1500.0)
+        exp_h = 1.0 / (1.0 + 10.0 ** ((ea - (eh + 65.0)) / 400.0))
+        res_h = 1.0 if r['FTR'] == 'H' else (0.5 if r['FTR'] == 'D' else 0.0)
+        elo_run[h] = eh + 24.0 * (res_h - exp_h)
+        elo_run[a] = ea + 24.0 * ((1.0 - res_h) - (1.0 - exp_h))
+
+    if len(feats) < 25:
+        fb = tuple(float(x) for x in seed_genes) if (seed_genes and len(seed_genes) == 11) else _DEF_GENES
+        return fb, 0.0, 0
+
+    best_g, best_roi, best_p = _DEF_GENES, 0.0, 0
+    for gen_i in range(n_gen):
+        fitness, stats_gen = [], []
+        for ind in pop:
+            cap, mise_tot, bets, log_loss = 100.0, 0.0, 0, 0.0
+            e_gate = max(1.05, min(1.22, 1.08 + float(ind[10])))
+            for f, t, (ch, cd, ca) in zip(feats, targets, odds):
+                pv, pn, pd_p, _, _ = _predict_v9_raw(ind, f)
+                p_map = {'H': pv / 100.0, 'D': pn / 100.0, 'A': pd_p / 100.0}
+                log_loss += math.log(max(0.05, p_map[t]))
+                ct_h, ct_a = 100.0 / max(1.0, pv), 100.0 / max(1.0, pd_p)
+                if pv > 32.0 and ch > ct_h * e_gate and 1.75 <= ch <= 3.80 and cap > 1.0:
+                    kb = min(cap, ((cap * 0.05) * (ch / 2.0)) / max(0.1, ch - 1.0))
+                    m = kb * min(1.0, ct_h / max(1.01, ch))
+                    bets += 1; mise_tot += m
+                    cap += m * (ch - 1.0) if t == 'H' else (-m if t == 'A' else 0.0)
+                elif pd_p > 32.0 and ca > ct_a * e_gate and 1.75 <= ca <= 3.80 and cap > 1.0:
+                    kb = min(cap, ((cap * 0.05) * (ca / 2.0)) / max(0.1, ca - 1.0))
+                    m = kb * min(1.0, ct_a / max(1.01, ca))
+                    bets += 1; mise_tot += m
+                    cap += m * (ca - 1.0) if t == 'A' else (-m if t == 'H' else 0.0)
+            roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0 if bets >= 6 else -25.0
+            fitness.append((log_loss / len(feats)) + (roi / 100.0) * 1.4)
+            stats_gen.append((roi, bets))
+
+        order = np.argsort(fitness)
+        elites = pop[order[-8:]]
+        if gen_i == n_gen - 1:
+            best_g = tuple(round(float(x), 4) for x in elites[-1].tolist())
+            best_roi, best_p = round(float(stats_gen[order[-1]][0]), 1), int(stats_gen[order[-1]][1])
+            break
+        next_pop = [elites[-1], elites[-2]]
+        while len(next_pop) < n_pop:
+            i1, i2 = rng.choice(8, size=2, replace=False).tolist()
+            child = np.where(rng.random(11) < 0.5, elites[i1], elites[i2])
+            if rng.random() < 0.38:
+                child += rng.normal(0.0, 0.14, size=11)
+            next_pop.append(child)
+        pop = np.array(next_pop)
+
+    return best_g, best_roi, best_p
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _evolve_v9_cached(df_hash, df_sub, migrants_t):
+    g, _, _ = evolve_genesis(df_sub, migrant_pool=list(migrants_t), n_pop=30, n_gen=12)
+    return g
+
+def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=None, pool_migrants=None):
+    sub = df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']).tail(220).reset_index(drop=True)
+    if len(sub) < 35:
+        return {"p1": 0.40, "pn": 0.30, "p2": 0.30, "lam_h": 1.3, "lam_a": 1.1}
+
+    elo_dict = {}
+    for _, r in sub.iterrows():
+        h, a = r['HomeTeam'], r['AwayTeam']
+        eh, ea = elo_dict.get(h, 1500.0), elo_dict.get(a, 1500.0)
+        exp_h = 1.0 / (1.0 + 10.0 ** ((ea - (eh + 65.0)) / 400.0))
+        res_h = 1.0 if r['FTR'] == 'H' else (0.5 if r['FTR'] == 'D' else 0.0)
+        elo_dict[h] = eh + 24.0 * (res_h - exp_h)
+        elo_dict[a] = ea + 24.0 * ((1.0 - res_h) - (1.0 - exp_h))
+
+    if genesis_genes and len(genesis_genes) == 11:
+        g_use = tuple(float(x) for x in genesis_genes)
+    else:
+        m_tup = tuple(tuple(float(y) for y in x) for x in (pool_migrants or []) if isinstance(x, (list, tuple)) and len(x) == 11)
+        dh = f"v9_{len(sub)}_{sub.iloc[-1]['HomeTeam']}_{sub.iloc[-1]['AwayTeam']}_{sub.iloc[-1]['FTR']}"
+        g_use = _evolve_v9_cached(dh, sub, m_tup)
+
+    feat = _extract_v9_features(sub, eq1, eq2, elo_dict, float(c1), float(cn), float(c2))
+    pv, pn, pd_p, l1, l2 = _predict_v9_raw(g_use, feat)
+    return {"p1": pv / 100.0, "pn": pn / 100.0, "p2": pd_p / 100.0, "lam_h": l1, "lam_a": l2}
+  
