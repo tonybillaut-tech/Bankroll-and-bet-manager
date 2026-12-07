@@ -4,87 +4,26 @@ from datetime import datetime
 from database import load_db, save_db
 from moteur import get_cap
 from i18n import get_lang, t
+from onglets.panier_actions import is_p, get_uid, dd_factor, del_panier_item, clear_all_panier
 
 try:
     from onglets.panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render_panier_best
 except ImportError:
     from panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render_panier_best
 
-TAGS = ("🛒", "Panier", "📝", "Brouillon")
-
-def _is_p(p):
-    return isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in TAGS)
-
-def _get_uid(db):
-    if isinstance(db, dict):
-        vu = {k.lower().strip(): k for k in db if k != "_v4_meta"}
-        vals = [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login", "current_user")] + list(st.session_state.values())
-        for v in vals:
-            if isinstance(v, str):
-                s = v.strip().lower()
-                for c in (s, f"user_{s}", s[5:] if s.startswith("user_") else ""):
-                    if c in vu:
-                        return vu[c]
-    return str(st.session_state.get("user_id") or st.session_state.get("user") or "").strip()
-
-def _dd_factor(u):
-    if not st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)):
-        return 1.0
-    losses = 0
-    for p in reversed(u.get("paris") or []):
-        if not isinstance(p, dict):
-            continue
-        s = str(p.get("Statut", ""))
-        if "❌" in s or "Perdu" in s:
-            losses += 1
-        elif "✅" in s or "Gagné" in s:
-            break
-    return 0.5 if losses >= 3 else 1.0
-
-def _del_panier_item(uid: str, idx: int, m_name: str, prono: str, fr: bool):
-    db = load_db()
-    if not isinstance(db, dict):
-        return
-    t_uid = uid if uid in db else _get_uid(db)
-    plist = (db.get(t_uid) or {}).get("paris")
-    if not isinstance(plist, list):
-        return
-    if 0 <= idx < len(plist) and isinstance(plist[idx], dict) and plist[idx].get("Match") == m_name:
-        plist.pop(idx)
-    else:
-        for i, p in enumerate(plist):
-            if _is_p(p) and p.get("Match") == m_name and (p.get("Pronostic") or "") == prono:
-                plist.pop(i)
-                break
-        else:
-            return
-    db[t_uid]["paris"] = plist
-    save_db(db)
-    st.session_state["flash_msg"] = f"🗑️ Retiré : {m_name}" if fr else f"🗑️ Removed: {m_name}"
-
-def _clear_all_panier(uid: str, fr: bool):
-    db = load_db()
-    if not isinstance(db, dict):
-        return
-    t_uid = uid if uid in db else _get_uid(db)
-    if isinstance(db.get(t_uid), dict):
-        db[t_uid]["paris"] = [p for p in (db[t_uid].get("paris") or []) if not _is_p(p)]
-        save_db(db)
-        st.session_state["flash_msg"] = "🧹 Panier vidé !" if fr else "🧹 Bet slip cleared!"
-
 def render_panier(*args):
     fr = get_lang() == "fr"
     st.subheader("🛒 Mon Panier & Créateur de Combinés" if fr else "🛒 My Bet Slip & Accumulator Builder")
     db = load_db()
-    uid = _get_uid(db)
+    uid = get_uid(db)
     u = db.get(uid, {}) if (uid and isinstance(db, dict)) else {}
-    cap, r_cur, dd_m = get_cap(u), float(st.session_state.get("risque_max", u.get("risque_max") or 5.0)), _dd_factor(u)
+    cap, r_cur, dd_m = get_cap(u), float(st.session_state.get("risque_max", u.get("risque_max") or 5.0)), dd_factor(u)
     paris = u.get("paris") if isinstance(u.get("paris"), list) else []
 
     now = now_paris()
     kept, exp = [], []
     for p in paris:
-        exp.append(str(p.get("Match", "Match"))) if (_is_p(p) and is_kickoff_expired(p, now)) else kept.append(p)
+        exp.append(str(p.get("Match", "Match"))) if (is_p(p) and is_kickoff_expired(p, now)) else kept.append(p)
     if exp:
         paris = kept
         u["paris"] = paris
@@ -93,14 +32,14 @@ def render_panier(*args):
             save_db(db)
         st.info(f"🧹 **{len(exp)} match(s) expiré(s) retiré(s) :** {', '.join(exp)}" if fr else f"🧹 **{len(exp)} expired match(es) removed:** {', '.join(exp)}")
 
-    items = sorted([(i, p) for i, p in enumerate(paris) if _is_p(p)], key=lambda x: kickoff_sort_key(x[1], x[0], now))
+    items = sorted([(i, p) for i, p in enumerate(paris) if is_p(p)], key=lambda x: kickoff_sort_key(x[1], x[0], now))
     if not items:
         st.info("🛒 **Ton panier est vide.** Analyse un match dans **`⚽ Analyse`** puis clique sur **`🛒 Panier`**." if fr else "🛒 **Your bet slip is empty.** Analyze a match in **`⚽ Analysis`** then click **`🛒 Bet Slip`**.")
         return
 
     c1, c2 = st.columns((2.4, 1.1))
     c1.caption(f"💰 Capital : **{cap:.2f} €** • Risque max : **{r_cur:.1f} %** • **{len(items)}** sélection(s)" if fr else f"💰 Bankroll: **{cap:.2f} €** • Max risk: **{r_cur:.1f}%** • **{len(items)}** selection(s)")
-    c2.button("🧹 Vider" if fr else "🧹 Clear", key="pn_clear_all", on_click=_clear_all_panier, args=(uid, fr), use_container_width=True)
+    c2.button("🧹 Vider" if fr else "🧹 Clear", key="pn_clear_all", on_click=clear_all_panier, args=(uid, fr), use_container_width=True)
     render_panier_best(items, fr)
     sel_cb = []
 
@@ -124,7 +63,8 @@ def render_panier(*args):
             bc1, bc2, bc3 = st.columns((1.6, 1.6, 0.8))
             if bc1.button("✏️ Rouvrir" if fr else "✏️ Reopen", key=f"pn_ed_{skey}", use_container_width=True):
                 pts = re.sub(r"\s*\([^)]*\)\s*$", "", m_b).strip().split(" vs ", 1)
-                st.session_state["edit_draft"] = {"code": pb.get("Code", ""), "eq1": pts[0] if pts else "", "eq2": pts[1] if len(pts) > 1 else "", "c3": pb.get("Cotes3") or [c_cur if "(1)" in pr_b else None, c_cur if "(N)" in pr_b else None, c_cur if "(2)" in pr_b else None], "kickoff": ko_b}
+                c3_saved = pb.get("Cotes3") or [c_cur if "(1)" in pr_b else None, c_cur if "(N)" in pr_b else None, c_cur if "(2)" in pr_b else None]
+                st.session_state["edit_draft"] = {"code": pb.get("Code", ""), "eq1": pts[0] if pts else "", "eq2": pts[1] if len(pts) > 1 else "", "c3": c3_saved, "kickoff": ko_b}
                 st.session_state["active_tab"], st.query_params["tab"] = t("nav_analyse"), "analyse"
                 st.rerun()
 
@@ -138,7 +78,7 @@ def render_panier(*args):
             elif not has_val:
                 bc2.button("🔒 Sans Value" if fr else "🔒 No Value", key=f"pn_lk_{skey}", disabled=True, use_container_width=True)
 
-            bc3.button("🗑️", key=f"pn_del_{skey}", on_click=_del_panier_item, args=(uid, idx_b, str(m_b), str(pr_b), fr), use_container_width=True)
+            bc3.button("🗑️", key=f"pn_del_{skey}", on_click=del_panier_item, args=(uid, idx_b, str(m_b), str(pr_b), fr), use_container_width=True)
 
     if len(sel_cb) >= 2:
         st.divider()
@@ -163,9 +103,9 @@ def render_panier(*args):
                 st.rerun()
 
 def selftest(db: dict, user: str, fr: bool):
-    uid = _get_uid(db) or user
+    uid = get_uid(db) or user
     sim = list((db.get(uid) or {}).get("paris") or []) if isinstance(db, dict) else []
     sim.append({"Match": "Test FC", "Statut": "🛒 Panier", "Cote": 2.0, "Mise (€)": 1.0})
     sim.pop()
     return ("🛒 SelfTest Panier" if fr else "🛒 Bet Slip SelfTest", bool(uid), f"UID: {uid or 'KO'} • Ajout/Suppr OK")
-  
+                    
