@@ -93,7 +93,8 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
             cands = [("H", (1 + t3d / t3v) if dnb else tot / t3v, (c1_o * (cn_o - 1) / cn_o) if dnb else c1_o), ("A", (1 + t3v / t3d) if dnb else tot / t3d, (c2_o * (cn_o - 1) / cn_o) if dnb else c2_o)]
             for side, ct, cr in cands:
                 if cr > (ct * mult) and cmin <= cr <= cmax and caps[a] > 1.0:
-                    m = min(caps[a], ((caps[a] * 0.05) * (cr / 2.0)) / (cr - 1.0))
+                    kelly_b = min(caps[a], ((caps[a] * 0.05) * (cr / 2.0)) / max(0.1, cr - 1.0))
+                    m = kelly_b * min(1.0, float(ct) / max(1.01, float(cr)))
                     paris[a] += 1; mises[a] += m
                     caps[a] += m * (cr - 1.0) if ftr == side else (0.0 if (dnb and ftr == "D") else -m)
                     break
