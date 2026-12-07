@@ -67,9 +67,12 @@ def render_analyse(*args):
     ocr_t = st.session_state.pop("_ocr_teams", None)
     if isinstance(ocr_t, tuple) and len(ocr_t) >= 2:
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
-        if m1: st.session_state["a_eq1"] = m1
-        if m2: st.session_state["a_eq2"] = m2
-        st.success(f"📸 **Capture reconnue :** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}" + (f" • 🕒 **{ocr_t[2]}**" if len(ocr_t) >= 3 and ocr_t[2] else ""))
+        missing = ([ocr_t[0]] if not m1 else []) + ([ocr_t[1]] if not m2 else [])
+        if missing:
+            st.error(f"⚠️ **Équipe introuvable dans {ligue} :** {', '.join(missing)}. Utilise le **Mode Coupe** ou importe un CSV à jour." if fr else f"⚠️ **Team not found in {ligue}:** {', '.join(missing)}. Use **Cup Mode** or upload a CSV.")
+        else:
+            st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
+            st.success(f"📸 **Capture reconnue :** {m1} vs {m2}" + (f" • 🕒 **{ocr_t[2]}**" if len(ocr_t) >= 3 and ocr_t[2] else ""))
 
     lv9, lv8, lv7, lv6 = ("🧬 V9 Genesis" if is_pro else "🔒 🧬 V9 Genesis (VIP)"), ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
     m4, m2 = ("🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"), ("⚡ V2 Classique" if fr else "⚡ V2 Classic")
