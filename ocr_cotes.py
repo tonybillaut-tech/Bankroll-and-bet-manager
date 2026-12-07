@@ -11,78 +11,103 @@ def _get_ocr():
     from rapidocr_onnxruntime import RapidOCR
     return RapidOCR()
 
-def _best_match(name: str, choices: list, cutoff: float = 0.45):
+def _best_match(name: str, choices: list, cutoff: float = 0.55):
     if not name or not choices: return None
-    nl = name.strip().lower()
+    nl = re.sub(r"[^a-z0-9\s]", " ", name.strip().lower()).strip()
+    if len(nl) < 4: return None
     for c in choices:
-        if nl in c.lower() or c.lower() in nl: return c
-    m = difflib.get_close_matches(name.strip(), choices, n=1, cutoff=cutoff)
-    return m[0] if m else None
+        cl = re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip()
+        if nl in cl or cl in nl: return c
+    m = difflib.get_close_matches(nl, [re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip() for c in choices], n=1, cutoff=cutoff)
+    if m:
+        idx = [re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip() for c in choices].index(m[0])
+        return choices[idx]
+    return None
+
+def _match_league(lines: list):
+    keys = list(CHAMPIONNATS.keys())
+    for ln in lines:
+        head = re.split(r"[•·|,]", ln)[0].strip()
+        m = _best_match(head, keys, cutoff=0.68)
+        if m: return m, ln
+    for ln in lines:
+        m = _best_match(ln, keys, cutoff=0.68)
+        if m: return m, ln
+    return None, ""
 
 def _format_kickoff(lines: list) -> str:
     now_p = datetime.now(ZoneInfo("Europe/Paris"))
     for raw in lines:
         low = raw.lower().replace("h", ":")
-        mt = re.search(r"(\d{1,2}:\d{2})", low)
-        t_str = mt.group(1) if mt else ""
-        md = re.search(r"(\d{1,2})[/\-.](\d{1,2})", low)
-        if md: return f"{int(md.group(1)):02d}/{int(md.group(2)):02d} {t_str}".strip()
+        mt = re.search(r"\b(\d{1,2}:\d{2})\b", low)
+        if not mt: continue
+        t_str = mt.group(1)
+        md = re.search(r"\b(\d{1,2})[/\-.](\d{1,2})\b", low)
+        if md: return f"{int(md.group(1)):02d}/{int(md.group(2)):02d} {t_str}"
         if any(w in low for w in ("demain", "tomorrow", "manana")):
-            return f"{(now_p + timedelta(days=1)).strftime('%d/%m')} {t_str}".strip()
-        if t_str: return f"{now_p.strftime('%d/%m')} {t_str}"
+            return f"{(now_p + timedelta(days=1)).strftime('%d/%m')} {t_str}"
+        return f"{now_p.strftime('%d/%m')} {t_str}"
     return ""
 
 def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict:
     try:
         im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+        w, h = im.size
+        im = im.crop((0, int(h * 0.08), w, int(h * 0.85)))
         if max(im.size) > 1000: im.thumbnail((1000, 1000))
         res, _ = _get_ocr()(np.array(im))
         if not res: return {"err": "Aucun texte lisible détecté sur cette capture."}
 
-        lines = [str(r[1]).strip() for r in res if len(r) >= 2 and str(r[1]).strip()]
-        lig_match, lig_raw = None, ""
-        for ln in lines:
-            m = _best_match(ln, list(CHAMPIONNATS.keys()), cutoff=0.58)
-            if m: lig_match, lig_raw = m, ln; break
+        items = sorted([(r[0][0][1], r[0][0][0], str(r[1]).strip()) for r in res if len(r) >= 2 and str(r[1]).strip()], key=lambda x: (round(x[0] / 18), x[1]))
+        lines = [it[2] for it in items]
 
+        lig_match, lig_raw = _match_league(lines)
         if not lig_match:
-            sample = next((x for x in lines if len(x) > 4 and not re.match(r"^[\d.,\s:/+-]+$", x)), "")
-            det = f"« {sample} »" if sample else "cette compétition"
-            return {"err": f"⚠️ {det} indisponible dans les 37 ligues."}
+            cand = next((x for x in lines if "•" in x or "liga" in x.lower() or "ligue" in x.lower() or "league" in x.lower() or "serie" in x.lower() or "bundesliga" in x.lower()), "")
+            det = f"« {cand.split('•')[0].strip()} »" if cand else "cette compétition"
+            return {"err": f"⚠️ {det} n'est pas encore disponible dans les 37 ligues de SmartStake."}
+
+        start_idx = 0
+        for i, ln in enumerate(lines):
+            if any(k in ln.lower() for k in ("résultat", "resultat", "1n2", "1x2", "match")):
+                start_idx = i; break
 
         odds = []
-        for ln in lines:
+        for ln in lines[start_idx:]:
+            if "€" in ln or "%" in ln: continue
             for m in re.findall(r"\b(\d{1,2}[.,]\d{2})\b", ln):
                 v = float(m.replace(",", "."))
-                if 1.02 <= v <= 35.0: odds.append(v)
+                if 1.02 <= v <= 30.0: odds.append(v)
+            if len(odds) >= 3: break
         if len(odds) < 3:
-            return {"err": "Cotes 1N2 non détectées clairement sur cette capture."}
+            return {"err": "Cotes 1N2 non détectées clairement."}
 
-        stop_w = ("cote", "pari", "match", "direct", "live", "plus", "total", "but", "handicap", "mi-temps", "1x2", "1n2", "resultat", "résultat", "winamax", "betclic", "unibet", "parions", "zebet", "pmu", "bwin")
+        ban = ("betclic", "winamax", "unibet", "parions", "zebet", "pmu", "bwin", "mycombi", "le top", "fast", "résultat", "resultat", "early", "nul", "joueurs", "gouvernement", "superliga", "ligue", "liga", "serie", "premier", "bundesliga")
         teams = []
-        for ln in lines:
-            if ln == lig_raw or len(ln) < 3 or len(ln) > 32: continue
+        lig_idx = lines.index(lig_raw) if lig_raw in lines else 0
+        for ln in lines[lig_idx + 1 : start_idx + 1]:
             low = ln.lower()
-            if any(w in low for w in stop_w) or re.search(r"\d{1,2}[.,]\d{2}|\d{1,2}:\d{2}|\d{1,2}/\d{1,2}", low): continue
-            if sum(c.isalpha() for c in ln) >= 3:
-                parts = re.split(r"\s+(?:-|vs\.?|v\.?|@)\s+", ln, flags=re.I)
-                for p in parts:
-                    p = p.strip()
-                    if len(p) >= 3 and p not in teams: teams.append(p)
-            if len(teams) >= 2: break
+            if any(b in low for b in ban) or re.search(r"\d{1,2}[.,]\d{2}|\d{1,2}:\d{2}|#\d+|€", low): continue
+            if sum(c.isalpha() for c in ln) >= 4 and len(ln) >= 4:
+                teams.append(ln)
+
+        h_raw = teams[0] if len(teams) >= 1 else ""
+        a_raw = teams[1] if len(teams) >= 2 else ""
+        if len(teams) >= 4:
+            h_raw, a_raw = f"{teams[0]} {teams[2]}", f"{teams[1]} {teams[3]}"
 
         return {
             "ligue": lig_match,
-            "home_raw": teams[0] if len(teams) >= 1 else "",
-            "away_raw": teams[1] if len(teams) >= 2 else "",
-            "kickoff": _format_kickoff(lines),
+            "home_raw": h_raw,
+            "away_raw": a_raw,
+            "kickoff": _format_kickoff(lines[:start_idx + 1]),
             "c1": round(odds[0], 2), "cn": round(odds[1], 2), "c2": round(odds[2], 2)
         }
     except Exception as e:
         return {"err": f"Erreur lecture locale : {e}"}
 
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
-    return _best_match(home_raw, eqs, 0.40), _best_match(away_raw, eqs, 0.40)
+    return _best_match(home_raw, eqs, 0.38), _best_match(away_raw, eqs, 0.38)
 
 def render_ocr_box(fr: bool):
     cap_img = st.file_uploader("📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
@@ -109,4 +134,4 @@ def render_ocr_box(fr: bool):
     msg = st.session_state.get("_ocr_msg")
     if isinstance(msg, tuple):
         st.error(msg[1]) if msg[0] == "err" else st.info(f"📋 {msg[1]}")
-                          
+        
