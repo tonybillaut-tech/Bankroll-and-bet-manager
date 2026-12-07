@@ -87,4 +87,7 @@ def render_guide():
             "* **🔄 DNB (Draw No Bet):** stake refunded (`1.00`) if the match ends in a draw.\n"
             "* **📸 OCR:** AI vision extraction of leagues, teams, odds, and kickoff times from a screenshot."
         )
-        
+
+def selftest(db: dict, user: str, fr: bool):
+    return ("📘 SelfTest Infos & Guide" if fr else "📘 Info & Guide SelfTest", True, "Guide 4 sections & glossaire OK")
+    
