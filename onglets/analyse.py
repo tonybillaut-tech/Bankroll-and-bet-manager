@@ -81,6 +81,9 @@ def render_analyse(*args):
         if df.empty: st.error(f"⚠️ Flux indisponible ({err})." if fr else f"⚠️ Feed unavailable ({err})."); return
         st.caption(f"✅ **{len(df)} matchs** • Calibration IA active" if fr else f"✅ **{len(df)} matches** • AI calibration active")
 
+    v4c = dict(v4c)
+    if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict):
+        v4c["_v9_migrants"] = db["_v4_meta"].get("_v9_migrants", [])
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
     eqs = sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
 
@@ -92,11 +95,12 @@ def render_analyse(*args):
         ko_txt = f" • 🕒 **{ocr_t[2]}**" if (len(ocr_t) >= 3 and ocr_t[2]) else ""
         st.success(f"📸 **Capture reconnue :** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}{ko_txt}" if fr else f"📸 **Screenshot recognized:** {m1 or ocr_t[0]} vs {m2 or ocr_t[1]}{ko_txt}")
 
+    lv9 = ("🧬 V9 Genesis" if is_pro else "🔒 🧬 V9 Genesis (VIP)")
     lv8, lv7, lv6 = ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
     m4, m2 = ("🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"), ("⚡ V2 Classique" if fr else "⚡ V2 Classic")
-    moteurs = [lv8, lv7, lv6, "🦖 V5 Darwin", m4, "🧬 V3 Dixon-Coles", m2]
+    moteurs = [lv9, lv8, lv7, lv6, "🦖 V5 Darwin", m4, "🧬 V3 Dixon-Coles", m2]
     cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, m4)]
-    if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7), (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8)])
+    if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7), (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8), (float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0, lv9)])
     _, best_m = max(cb)
     if st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs: st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
     algo = st.selectbox(f"🧠 {'Moteur IA' if fr else 'AI Engine'} (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
@@ -122,7 +126,7 @@ def render_analyse(*args):
     if submitted:
         if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds."); return
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
-        if any(x in algo for x in ("V6", "V7", "V8")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !" if fr else "🔒 VIP Pro only!"); return
+        if any(x in algo for x in ("V6", "V7", "V8", "V9")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !" if fr else "🔒 VIP Pro only!"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées." if fr else "🔒 10 free analyses used up."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
         bar = st.progress(0.35, text=f"🧠 {'Exécution' if fr else 'Running'} {' '.join(algo.split()[:2])}...")
@@ -135,10 +139,3 @@ def render_analyse(*args):
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
-def selftest(db: dict, user: str, fr: bool):
-    from ana_blocks import _calc_manual_rec
-    u = db.get(user, {}) if (isinstance(db, dict) and user in db) else {}
-    rec, _ = _calc_manual_rec(20.0, 2.10, u, fr)
-    ok = (len(CHAMPIONNATS) >= 30) and (0.50 <= rec <= 20.0)
-    return ("⚽ SelfTest Analyse & Manuel" if fr else "⚽ Analysis & Manual SelfTest", ok, f"{len(CHAMPIONNATS)} ligues • Mise manuel {rec:.2f} €")
-    
