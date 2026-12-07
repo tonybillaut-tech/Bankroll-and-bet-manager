@@ -36,7 +36,7 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
             save_db(fresh)
     st.session_state["flash_msg"] = msg
 
-def _calc_manual_rec(cap: float, cote_m: float, pr_m: float, u: dict, fr: bool):
+def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool, pr_m: float = 0.0):
     r_pct = float(st.session_state.get("risque_max", (u or {}).get("risque_max") or 5.0))
     dd_on = bool(st.session_state.get("anti_drawdown", (u or {}).get("anti_drawdown", False)))
     st_k = 0
@@ -69,7 +69,7 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff=""
         }
         ch = st.selectbox("Choix" if fr else "Selection", list(opts.keys()), key=f"m_ch_{eq1}_{eq2}")
         lbl_db, lbl_ui, cote_m, pr_m = opts[ch]
-        rec_mise, rec_tag = _calc_manual_rec(cap, float(cote_m), float(pr_m), u, fr)
+        rec_mise, rec_tag = _calc_manual_rec(cap, float(cote_m), u, fr, float(pr_m))
         st.caption(rec_tag)
 
         sk_key = f"m_v_{eq1}_{eq2}"
