@@ -1,4 +1,5 @@
-import time, streamlit as st, pandas as pd
+import time, base64, streamlit as st, pandas as pd
+import streamlit.components.v1 as components
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
 from ana_core import pick_opt, eval_match
@@ -49,11 +50,11 @@ def render_analyse(*args):
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
 
     if st.toggle("📸 Remplissage express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="tgl_ocr_box"):
-        cap_img = st.file_uploader("Importer une capture d'écran" if fr else "Upload screenshot", type=["png", "jpg", "jpeg", "webp"], key="ocr_img_up")
-        if cap_img is not None and st.session_state.get("_last_ocr_sig") != f"{cap_img.name}_{cap_img.size}":
+        b64_up = st.query_params.get("_img_b64", "")
+        if b64_up:
+            del st.query_params["_img_b64"]
             with st.spinner("🔍 Lecture de la capture..."):
-                res_ocr = scan_bookmaker_image(cap_img.getvalue(), cap_img.type)
-            st.session_state["_last_ocr_sig"] = f"{cap_img.name}_{cap_img.size}"
+                res_ocr = scan_bookmaker_image(base64.b64decode(b64_up), "image/jpeg")
             if res_ocr.get("err"): st.session_state["_ocr_err"] = res_ocr["err"]
             else:
                 st.session_state.pop("_ocr_err", None); st.session_state.pop("last_ana", None)
@@ -62,6 +63,33 @@ def render_analyse(*args):
                 st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
                 st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
                 st.rerun()
+
+        components.html("""
+        <input type="file" id="f" accept="*/*" style="color:white;font-size:15px;">
+        <div id="st" style="color:#aaa;font-size:13px;margin-top:6px;">Choisis une capture d'écran</div>
+        <script>
+        document.getElementById('f').onchange = function(e) {
+            const file = e.target.files[0]; if (!file) return;
+            document.getElementById('st').innerText = "Compression en cours...";
+            const reader = new FileReader();
+            reader.onload = function(ev) {
+                const img = new Image();
+                img.onload = function() {
+                    const c = document.createElement('canvas');
+                    const s = Math.min(1, 560 / Math.max(img.width, img.height));
+                    c.width = img.width * s; c.height = img.height * s;
+                    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                    const b64 = c.toDataURL('image/jpeg', 0.55).split(',')[1];
+                    const u = new URL(window.parent.location.href);
+                    u.searchParams.set('_img_b64', b64);
+                    window.parent.location.href = u.toString();
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        };
+        </script>
+        """, height=70)
         if st.session_state.get("_ocr_err"): st.error(st.session_state["_ocr_err"])
 
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", False, key="tgl_cup"):
@@ -123,10 +151,4 @@ def render_analyse(*args):
         time.sleep(0.10)
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         bar.empty()
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
-
-    res = st.session_state.get("last_ana")
-    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-
-def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30, f"{len(CHAMPIONNATS)} ligues")
     
