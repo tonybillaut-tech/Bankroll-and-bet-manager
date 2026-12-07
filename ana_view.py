@@ -35,7 +35,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
             mkt_ratio = min(1.0, float(c_th) / max(1.01, float(c_re)))
             m_raw = kelly_base * mkt_ratio
             eff = 0.0 if is_c else (0.5 if edge < 8.0 else 1.0)
-            mise = 0.0 if is_c else (round(max(0.50, m_raw * eff), 2) if cap >= 0.50 else 0.0)
+            mise = 0.0 if (is_c or cap <= 0) else round(m_raw * eff, 2)
             (st.error if is_c else (st.warning if eff < 1.0 else st.success))(f"{'🚨' if is_c else ('⚠️' if eff < 1.0 else '💎')} **VALUE BET : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Mise : **{mise:.2f} €**")
             ab1, ab2 = st.columns(2)
             ep = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": ko, "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise, "Statut": "🛒 Panier"}
@@ -51,4 +51,4 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, res.get("code", code_fd), ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)))
     if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
     score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
-            
+                
