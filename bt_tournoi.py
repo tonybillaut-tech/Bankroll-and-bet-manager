@@ -81,6 +81,7 @@ def render_tournoi(*args):
                 continue
             ligues_jouees.append(lg)
             v4c = get_v4_params(db, fd)
+            v4c["_v9_migrants"] = meta.get("_v9_migrants", [])
             sim_out = simuler_duel_rapide(dfw, 100.0, 10.0, t_dnb, codes_actifs, v4c)
             res_j = [(sim_out[k][0], sim_out[k][1], sim_out[k][2], k, nom.split()[0]) for k, nom in moteurs_actifs]
             res_j.sort(key=lambda x: (x[0], x[1]), reverse=True)
@@ -116,4 +117,4 @@ def render_tournoi(*args):
         _show_tournoi_res(tr_snap)
     elif isinstance(last_tr, dict) and last_tr.get("classement"):
         _show_tournoi_res(last_tr)
-        
+            
