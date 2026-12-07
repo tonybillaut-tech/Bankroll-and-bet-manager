@@ -5,6 +5,7 @@ from moteur import calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin
 from quant import predict_v6_quant
 from apex import predict_v7_apex
 from oracle import predict_v8_oracle
+from genesis import predict_v9_genesis
 
 def add_combo(*args, **kwargs):
     pass
@@ -37,6 +38,10 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     teams_s = set(df_s["HomeTeam"]).union(df_s["AwayTeam"])
     if eq1 not in teams_s or eq2 not in teams_s:
         df_s = df.reset_index(drop=True)
+    if "V9" in algo:
+        gn = predict_v9_genesis(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, genesis_genes=v4c.get("genesis_genes"), pool_migrants=v4c.get("_v9_migrants"))
+        if gn:
+            return _safe_probs((gn["p1"]*100.0, gn["pn"]*100.0, gn["p2"]*100.0, gn["lam_h"], gn["lam_a"], "🧬 Genesis • Évolution inter-ligues (11 gènes)"))
     if "V8" in algo:
         oc = predict_v8_oracle(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, v4c=v4c)
         if oc:
@@ -64,7 +69,8 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
     r6 = float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -997.0
     r7 = float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -996.0
     r8 = float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -995.0
-    top3 = sorted([(r4, "🤖 V4"), (r5, "🦖 V5"), (r6, "⚛️ V6"), (r7, "👑 V7"), (r8, "🌌 V8")], reverse=True)[:3]
+    r9 = float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -994.0
+    top3 = sorted([(r4, "🤖 V4"), (r5, "🦖 V5"), (r6, "⚛️ V6"), (r7, "👑 V7"), (r8, "🌌 V8"), (r9, "🧬 V9")], reverse=True)[:3]
     out = []
     for roi_m, name_m in top3:
         t1, tn, t2, _, _, _ = eval_match(name_m, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c)
@@ -76,4 +82,4 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
         vbs = [(round(((cr / ct) - 1.0) * 100.0, 1), lbl, round(ct, 2), cr) for lbl, ct, cr in cands if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50]
         out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": max(vbs, default=None)})
     return out
-    
+                               
