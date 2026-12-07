@@ -11,13 +11,26 @@ def _get_ocr():
     from rapidocr_onnxruntime import RapidOCR
     return RapidOCR()
 
-def _best_match(name: str, choices: list, cutoff: float = 0.55):
+_ALIASES = {
+    "psg": "paris sg", "paris saint germain": "paris sg",
+    "om": "marseille", "olympique de marseille": "marseille",
+    "ol": "lyon", "olympique lyonnais": "lyon",
+    "asse": "st etienne", "saint etienne": "st etienne",
+    "man utd": "man united", "manchester united": "man united",
+    "man city": "manchester city", "spurs": "tottenham",
+    "inter": "inter milan", "ac milan": "milan",
+    "atletico": "ath madrid", "atletico madrid": "ath madrid",
+    "athletic bilbao": "ath bilbao", "gladbach": "m gladbach"
+}
+
+def _best_match(name: str, choices: list, cutoff: float = 0.62):
     if not name or not choices: return None
     nl = re.sub(r"[^a-z0-9\s]", " ", name.strip().lower()).strip()
+    nl = _ALIASES.get(nl, nl)
     if len(nl) < 4: return None
     for c in choices:
         cl = re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip()
-        if nl in cl or cl in nl: return c
+        if nl == cl or (len(nl) >= 6 and (nl in cl or cl in nl)): return c
     clean_c = [re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip() for c in choices]
     m = difflib.get_close_matches(nl, clean_c, n=1, cutoff=cutoff)
     return choices[clean_c.index(m[0])] if m else None
@@ -113,7 +126,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
         return {"err": f"Erreur lecture locale : {e}"}
 
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
-    return _best_match(home_raw, eqs, 0.38), _best_match(away_raw, eqs, 0.38)
+    return _best_match(home_raw, eqs, 0.62), _best_match(away_raw, eqs, 0.62)
 
 def render_ocr_box(fr: bool):
     cap_img = st.file_uploader("📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
