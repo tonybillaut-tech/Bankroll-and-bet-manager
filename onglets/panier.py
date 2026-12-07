@@ -1,345 +1,306 @@
-from datetime import datetime
-import math
-import re
-from database import load_db, save_db
-from i18n import get_lang, t
+import hmac
+import importlib
+import inspect
+import pkgutil
+from database import hash_pin, load_db, save_db
+from i18n import get_lang, render_lang_selector, t
 from moteur import get_cap
-from panier_clean import is_kickoff_expired, kickoff_sort_key, now_paris, render_panier_best
+from onglets.analyse import render_analyse
+from onglets.backtest import render_backtest
+from onglets.donnees import render_donnees
+from onglets.panier import render_panier
 import streamlit as st
+from ui_shell import apply_theme, make_token, play_confirm_sound, render_footer
 
-PANIER_TAGS = ("🛒", "Panier", "📝", "Brouillon")
+st.set_page_config(
+    page_title="SmartStake — Value Bet & Bankroll AI",
+    page_icon="⚽",
+    layout="centered",
+)
+lang = get_lang()
+is_android = st.query_params.get("platform", "") == "android"
+st_tab = st.query_params.get("tab", "")
+apply_theme(st_tab or "analyse")
 
+st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+render_lang_selector()
+st.title("⚽ SmartStake")
+st.caption(t("subtitle"))
 
-def _is_panier(p):
-  return isinstance(p, dict) and any(
-      k in str(p.get("Statut", "")) for k in PANIER_TAGS
-  )
+db = load_db()
+if "user" not in st.session_state:
+  st.session_state["user"] = ""
+if not st.session_state["user"]:
+  su, st_k = st.query_params.get("u", ""), st.query_params.get("t", "")
+  if su and st_k and isinstance(db, dict):
+    m = next(
+        (k for k in db if k != "_v4_meta" and k.lower() == su.lower()), None
+    )
+    if m and hmac.compare_digest(
+        st_k, make_token(m, str(db[m].get("pin_hash", "")))
+    ):
+      st.session_state["user"] = m
 
-
-def _get_uid(db):
-  if isinstance(db, dict):
-    vu = {k.lower().strip(): k for k in db if k != "_v4_meta"}
-    vals = [
-        st.session_state.get(k)
-        for k in (
-            "user_id",
-            "user",
-            "username",
-            "pseudo",
-            "login",
-            "current_user",
+if not st.session_state["user"]:
+  t1, t2 = st.tabs([
+      "🔐 Connexion" if lang == "fr" else "🔐 Sign In",
+      "📝 Créer un compte" if lang == "fr" else "📝 Create Account",
+  ])
+  with t1:
+    ui = st.text_input(
+        "Identifiant" if lang == "fr" else "Username", key="login_u"
+    ).strip()
+    pi = st.text_input(
+        "Code PIN" if lang == "fr" else "PIN Code",
+        type="password",
+        key="login_p",
+    ).strip()
+    stay = st.checkbox(
+        "🔒 Rester connecté" if lang == "fr" else "🔒 Keep me signed in",
+        value=True,
+    )
+    if st.button(
+        "Se connecter" if lang == "fr" else "Sign In",
+        type="primary",
+        use_container_width=True,
+    ):
+      mu = next(
+          (k for k in db if k != "_v4_meta" and k.lower() == ui.lower()), None
+      )
+      if mu and (
+          not db[mu].get("pin_hash")
+          or db[mu].get("pin_hash") == hash_pin(pi)
+      ):
+        st.session_state["user"] = mu
+        if stay:
+          st.query_params["u"], st.query_params["t"] = mu, make_token(
+              mu, str(db[mu].get("pin_hash", ""))
+          )
+        st.rerun()
+      else:
+        st.error(
+            "Identifiant ou PIN incorrect."
+            if lang == "fr"
+            else "Invalid username or PIN."
         )
-    ] + list(st.session_state.values())
-    for v in vals:
-      if isinstance(v, str):
-        s = v.strip().lower()
-        for cand in (
-            s,
-            f"user_{s}",
-            s[5:] if s.startswith("user_") else "",
-        ):
-          if cand in vu:
-            return vu[cand]
-  return str(
-      st.session_state.get("user_id") or st.session_state.get("user") or ""
-  ).strip()
-
-
-def _dd_factor(u):
-  if not st.session_state.get("anti_drawdown", u.get("anti_drawdown", False)):
-    return 1.0
-  losses = 0
-  for p in reversed(u.get("paris") or []):
-    if not isinstance(p, dict):
-      continue
-    s = str(p.get("Statut", ""))
-    if "❌" in s or "Perdu" in s:
-      losses += 1
-    elif "✅" in s or "Gagné" in s:
-      break
-  return 0.5 if losses >= 3 else 1.0
-
-
-def _del_panier_item(uid: str, idx: int, match_name: str, prono: str, fr: bool):
-  db = load_db()
-  if not isinstance(db, dict):
-    return
-  t_uid = uid if uid in db else _get_uid(db)
-  plist = (db.get(t_uid) or {}).get("paris")
-  if not isinstance(plist, list):
-    return
-  if (
-      0 <= idx < len(plist)
-      and isinstance(plist[idx], dict)
-      and plist[idx].get("Match") == match_name
-  ):
-    plist.pop(idx)
-  else:
-    for i, p in enumerate(plist):
+  with t2:
+    nu = st.text_input(
+        "Identifiant" if lang == "fr" else "Username", key="reg_u"
+    ).strip()
+    np_i = st.text_input(
+        "Code PIN (4-8 car.)" if lang == "fr" else "PIN Code (4-8 chars)",
+        type="password",
+        key="reg_p",
+    ).strip()
+    cd = st.number_input(
+        "Capital (€)" if lang == "fr" else "Starting Bankroll (€)",
+        5.0,
+        50000.0,
+        20.0,
+        step=5.0,
+    )
+    if st.button(
+        "Créer mon compte" if lang == "fr" else "Create Account",
+        type="primary",
+        use_container_width=True,
+    ):
       if (
-          _is_panier(p)
-          and p.get("Match") == match_name
-          and (p.get("Pronostic") or "") == prono
+          len(nu) < 3
+          or nu == "_v4_meta"
+          or any(k.lower() == nu.lower() for k in db)
+          or len(np_i) < 4
       ):
-        plist.pop(i)
-        break
-    else:
-      return
-  db[t_uid]["paris"] = plist
-  save_db(db)
-  st.session_state["flash_msg"] = (
-      f"🗑️ Retiré : {match_name}" if fr else f"🗑️ Removed: {match_name}"
-  )
-
-
-def _clear_all_panier(uid: str, fr: bool):
-  db = load_db()
-  if not isinstance(db, dict):
-    return
-  t_uid = uid if uid in db else _get_uid(db)
-  if isinstance(db.get(t_uid), dict):
-    db[t_uid]["paris"] = [
-        p for p in (db[t_uid].get("paris") or []) if not _is_panier(p)
-    ]
-    save_db(db)
-    st.session_state["flash_msg"] = (
-        "🧹 Panier vidé !" if fr else "🧹 Bet slip cleared!"
-    )
-
-
-def render_panier(*args):
-  fr = get_lang() == "fr"
-  st.subheader(
-      "🛒 Mon Panier & Créateur de Combinés"
-      if fr
-      else "🛒 My Bet Slip & Accumulator Builder"
-  )
-  if st.session_state.get("flash_msg"):
-    st.toast(st.session_state.pop("flash_msg"))
-
-  db = load_db()
-  uid = _get_uid(db)
-  u = db.get(uid, {}) if (uid and isinstance(db, dict)) else {}
-  cap, r_cur, dd_m = (
-      get_cap(u),
-      float(st.session_state.get("risque_max", u.get("risque_max") or 5.0)),
-      _dd_factor(u),
-  )
-  paris = u.get("paris") if isinstance(u.get("paris"), list) else []
-
-  now = now_paris()
-  kept, expired = [], []
-  for p in paris:
-    (
-        expired.append(str(p.get("Match", "Match")))
-        if (_is_panier(p) and is_kickoff_expired(p, now))
-        else kept.append(p)
-    )
-  if expired:
-    paris = kept
-    u["paris"] = paris
-    if uid:
-      db[uid] = u
-      save_db(db)
-    st.info(
-        f"🧹 **{len(expired)} match(s) expiré(s) retiré(s) :**"
-        f" {', '.join(expired)}"
-        if fr
-        else (
-            f"🧹 **{len(expired)} expired match(es) removed:**"
-            f" {', '.join(expired)}"
+        st.warning(
+            "Vérifie l'identifiant (≥3 car.) et le PIN (≥4 car.)."
+            if lang == "fr"
+            else "Check username (≥3 chars) and PIN (≥4 chars)."
         )
-    )
-
-  items = sorted(
-      [(i, p) for i, p in enumerate(paris) if _is_panier(p)],
-      key=lambda x: kickoff_sort_key(x[1], x[0], now),
-  )
-  if not items:
-    st.info(
-        "🛒 **Ton panier est vide.** Analyse un match dans **`⚽ Analyse`** puis"
-        " clique sur **`🛒 Panier`**."
-        if fr
-        else (
-            "🛒 **Your bet slip is empty.** Analyze a match in **`⚽ Analysis`**"
-            " then click **`🛒 Bet Slip`**."
-        )
-    )
-    return
-
-  c1, c2 = st.columns((2.4, 1.1))
-  c1.caption(
-      f"💰 Capital : **{cap:.2f} €** • Risque max : **{r_cur:.1f} %** •"
-      f" **{len(items)}** sélection(s)"
-      if fr
-      else (
-          f"💰 Bankroll: **{cap:.2f} €** • Max risk: **{r_cur:.1f}%** •"
-          f" **{len(items)}** selection(s)"
-      )
-  )
-  c2.button(
-      "🧹 Vider" if fr else "🧹 Clear",
-      key="pn_clear_all",
-      on_click=_clear_all_panier,
-      args=(uid, fr),
-      use_container_width=True,
-  )
-  render_panier_best(items, fr)
-  sel_cb = []
-
-  for idx_b, pb in items:
-    m_b, pr_b = pb.get("Match", "Match"), pb.get("Pronostic") or ""
-    ko_b, dt_b = (
-        str(pb.get("Kickoff") or "").strip(),
-        str(pb.get("Date") or "").strip(),
-    )
-    c_init = float(pb.get("Cote_init", pb.get("Cote", 1.0)) or 1.0)
-    ms_b = float(pb.get("Mise (€)", pb.get("Mise", 0.0)) or 0.0)
-    c_cur = float(pb.get("Cote", c_init) or c_init)
-    is_h = "Humain" in str(pb.get("Moteur", ""))
-    has_val = is_h or ms_b > 0.0
-    skey = re.sub(r"\W+", "_", f"{m_b}_{pr_b}_{ko_b}_{idx_b}")
-    t_line = (
-        f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** `{ko_b}`"
-        if ko_b
-        else (
-            f"📅 **{'Ajouté le' if fr else 'Added on'} :** `{dt_b}`"
-            if dt_b
-            else ""
-        )
-    )
-
-    with st.container(border=True):
-      badge = (
-          (
-              "👤 Humain"
-              if is_h
-              else (
-                  f"{pb.get('Moteur', '🤖 IA')} •"
-                  f" {'💎 Value' if has_val else '⏳ Attente'}"
-              )
-          )
-          if fr
-          else (
-              "👤 Manual"
-              if is_h
-              else (
-                  f"{pb.get('Moteur', '🤖 AI')} •"
-                  f" {'💎 Value' if has_val else '⏳ Waiting'}"
-              )
-          )
-      )
-      st.markdown(
-          f"**{m_b}** `{badge}`\n\n{t_line}\n\n👉 `{pr_b}` • {c_init:.2f} →"
-          f" **{c_cur:.2f}** (`{c_cur - c_init:+.2f}`) • **{ms_b:.2f} €**"
-      )
-      if len(items) >= 2 and st.toggle(
-          "🎫 Combiné" if fr else "🎫 Accumulator", key=f"pn_tgl_{skey}"
-      ):
-        sel_cb.append((idx_b, pb, c_cur, has_val))
-
-      bc1, bc2, bc3 = st.columns((1.6, 1.6, 0.8))
-      if bc1.button(
-          "✏️ Rouvrir" if fr else "✏️ Reopen",
-          key=f"pn_ed_{skey}",
-          use_container_width=True,
-      ):
-        pts = re.sub(r"\s*\([^)]*\)\s*$", "", m_b).strip().split(" vs ", 1)
-        st.session_state["edit_draft"] = {
-            "code": pb.get("Code", ""),
-            "eq1": pts[0] if pts else "",
-            "eq2": pts[1] if len(pts) > 1 else "",
-            "c3": pb.get("Cotes3")
-            or [
-                c_cur if "(1)" in pr_b else None,
-                c_cur if "(N)" in pr_b else None,
-                c_cur if "(2)" in pr_b else None,
-            ],
-            "kickoff": ko_b,
+      else:
+        ph = hash_pin(np_i)
+        db[nu] = {
+            "capital_depart": float(cd),
+            "paris": [],
+            "is_pro": False,
+            "essai": 0,
+            "pin_hash": ph,
         }
-        st.session_state["active_tab"], st.query_params["tab"] = (
-            t("nav_analyse"),
-            "analyse",
-        )
+        save_db(db)
+        st.session_state["user"] = nu
+        st.query_params["u"], st.query_params["t"] = nu, make_token(nu, ph)
         st.rerun()
+  render_footer()
+  st.stop()
 
-      if has_val and bc2.button(
-          f"▶️ {ms_b:.2f} €",
-          key=f"pn_go_{skey}",
-          type="primary",
-          use_container_width=True,
-      ):
-        paris[idx_b]["Statut"], u["paris"] = "⏳ En cours", paris
-        if uid:
-          db[uid] = u
-          save_db(db)
-        st.session_state["flash_msg"] = (
-            f"▶️ Pari validé : {m_b} @ {c_cur:.2f}"
-            if fr
-            else f"▶️ Bet placed: {m_b} @ {c_cur:.2f}"
+user = st.session_state["user"]
+st.session_state["user_id"] = user
+ud = db.get(
+    user, {"capital_depart": 20.0, "paris": [], "is_pro": False, "essai": 0}
+)
+if is_android and st.query_params.get("gp_tier") in ("pro", "oracle"):
+  gp_t = st.query_params["gp_tier"]
+  ud.update(is_pro=True, vip_tier=gp_t, is_oracle=(gp_t == "oracle"))
+  db[user] = ud
+  save_db(db)
+  del st.query_params["gp_tier"]
+  st.session_state["active_tab"] = "💎 VIP"
+  st.session_state["flash_msg"] = (
+      f"✅ Abonnement **VIP {gp_t.upper()}** activé via Google Play !"
+      if lang == "fr"
+      else f"✅ **VIP {gp_t.upper()}** subscription activated via Google Play!"
+  )
+
+cap, is_pro, ef = (
+    get_cap(ud),
+    bool(ud.get("is_pro", False)),
+    int(ud.get("essai") or 0),
+)
+trial_lbl = (
+    f"🆓 `Essai ({ef}/10)`" if lang == "fr" else f"🆓 `Trial ({ef}/10)`"
+)
+vip_badge = (
+    "🌌 `VIP ORACLE`"
+    if ud.get("is_oracle")
+    else ("👑 `VIP PRO`" if is_pro else trial_lbl)
+)
+c1, c2, c3 = st.columns(3)
+c1.markdown(f"👤 **{user}** {vip_badge}")
+c2.markdown(f"{t('capital_label')} **{cap:.2f} €**")
+if c3.button(t("logout_btn"), use_container_width=True):
+  st.session_state["user"] = st.session_state["user_id"] = ""
+  for qp in ("u", "t", "tab"):
+    if qp in st.query_params:
+      del st.query_params[qp]
+  st.rerun()
+
+extra = []
+for _, mn, _ in pkgutil.iter_modules(["onglets"]):
+  if mn not in (
+      "analyse",
+      "backtest",
+      "donnees",
+      "bt_core",
+      "panier",
+      "panier_clean",
+  ):
+    try:
+      mod = importlib.import_module(f"onglets.{mn}")
+      fn = next(
+          (
+              v
+              for k, v in inspect.getmembers(mod, inspect.isfunction)
+              if k.startswith("render_")
+          ),
+          None,
+      )
+      if fn:
+        lbl = (
+            t("nav_bankroll")
+            if ("bank" in mn or "hist" in mn)
+            else (
+                t("nav_stats")
+                if "stat" in mn
+                else (
+                    t("nav_vip")
+                    if ("vip" in mn or "abo" in mn)
+                    else (
+                        t("nav_guide")
+                        if ("info" in mn or "guide" in mn)
+                        else (
+                            t("nav_charte")
+                            if "charte" in mn
+                            else f"📌 {mn.capitalize()}"
+                        )
+                    )
+                )
+            )
         )
-        st.rerun()
-      elif not has_val:
-        bc2.button(
-            "🔒 Sans Value" if fr else "🔒 No Value",
-            key=f"pn_lk_{skey}",
-            disabled=True,
-            use_container_width=True,
-        )
+        extra.append((lbl, mn, fn))
+    except Exception:
+      pass
 
-      bc3.button(
-          "🗑️",
-          key=f"pn_del_{skey}",
-          on_click=_del_panier_item,
-          args=(uid, idx_b, str(m_b), str(pr_b), fr),
-          use_container_width=True,
-      )
+nav = [
+    (t("nav_analyse"), "analyse", None),
+    (t("nav_panier"), "panier", render_panier),
+    (t("nav_backtest"), "backtest", None),
+    (t("nav_csv"), "donnees", None),
+] + extra
+labels, mods = [item[0] for item in nav], [item[1] for item in nav]
+if st.session_state.get("active_tab") not in labels:
+  st.session_state["active_tab"] = (
+      labels[mods.index(st_tab)] if st_tab in mods else next(iter(labels))
+  )
+ci = labels.index(st.session_state["active_tab"])
+_, cm, cfn = nav[ci]
+if cm != (st_tab or "analyse"):
+  apply_theme(cm)
 
-  if len(sel_cb) >= 2:
-    st.divider()
-    c_tot = round(math.prod(x[2] for x in sel_cb), 2)
-    no_val = [x[1].get("Match", "Match") for x in sel_cb if not x[3]]
-    st.markdown(
-        f"### 🎫 Combiné ({len(sel_cb)}) • Cote : **{c_tot:.2f}**"
-        if fr
-        else f"### 🎫 Accumulator ({len(sel_cb)}) • Odds: **{c_tot:.2f}**"
-    )
-    if no_val:
-      st.warning(
-          f"🛡️ **Bloqué** : **{', '.join(no_val)}** sans Value Bet."
-          if fr
-          else f"🛡️ **Locked**: **{', '.join(no_val)}** has no Value Bet."
+for rs in range(0, len(labels), 3):
+  cols = st.columns(3)
+  for ic in range(min(3, len(labels) - rs)):
+    lb = labels[rs + ic]
+    if cols[ic].button(
+        lb,
+        key=f"nav_{rs+ic}",
+        type="primary"
+        if st.session_state["active_tab"] == lb
+        else "secondary",
+        use_container_width=True,
+    ):
+      st.session_state["active_tab"], st.query_params["tab"] = (
+          lb,
+          mods[rs + ic],
       )
-    else:
-      k_cb = min(
-          max(0.50, round(cap * (r_cur / 350.0) * dd_m, 2)),
-          max(0.50, float(cap)),
-      )
-      m_cb = st.number_input(
-          "Mise (€)" if fr else "Stake (€)",
-          0.50,
-          max(1.0, float(cap)),
-          k_cb,
-          step=0.50,
-          key="pn_cb_mise",
-      )
-      if st.button(
-          f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € →"
-          f" {round(m_cb * c_tot, 2):.2f} €)",
-          key="pn_cb_go",
-          type="primary",
-          use_container_width=True,
-      ):
-        paris.append({
-            "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
-            "Code": sel_cb[0][1].get("Code", "CUP"),
-            "Moteur": (
-                "👤 Humain"
-                if all("Humain" in str(x[1].get("Moteur", "")) for x in sel_cb)
-                else "🎫 Combiné"
-            ),
-            "Match": " + ".join(x[1].get("Match", "") for x in sel_cb),
-            "Pronostic": " | ".join(x[1].get("Pronostic", "") for x in sel_cb),
-            "Cote": c_tot,
-            "Mise (€)": round(float(m_cb), 2),
+      st.rerun()
+
+st.divider()
+if st.session_state.get("flash_msg"):
+  fmsg = st.session_state.pop("flash_msg")
+  st.success(fmsg)
+  if str(fmsg).startswith(("✅", "▶️")):
+    play_confirm_sound()
+
+if cm == "analyse":
+  render_analyse(user, db, cap, is_pro)
+elif cm == "panier":
+  render_panier()
+elif cm == "backtest":
+  render_backtest()
+elif cm == "donnees":
+  render_donnees()
+elif cfn:
+  np_ = len(inspect.signature(cfn).parameters)
+  if np_ == 0:
+    cfn()
+  elif np_ == 2:
+    cfn(db, user)
+  elif np_ == 3:
+    cfn(ud, db, cap)
+  else:
+    cfn(db, user, is_pro, is_android)
+
+st.divider()
+cp, cn = st.columns(2)
+if ci > 0 and cp.button(
+    f"◀ {labels[ci-1]}", key="nav_prev", use_container_width=True
+):
+  st.session_state["active_tab"], st.query_params["tab"] = (
+      labels[ci - 1],
+      mods[ci - 1],
+  )
+  st.rerun()
+if ci < len(labels) - 1 and cn.button(
+    f"{labels[ci+1]} ▶", key="nav_next", use_container_width=True
+):
+  st.session_state["active_tab"], st.query_params["tab"] = (
+      labels[ci + 1],
+      mods[ci + 1],
+  )
+  st.rerun()
+
+if str(user).lower() == "frexitony":
+  from auto_check import render_autocheck_panel
+
+  render_autocheck_panel(user)
+
+render_footer()
   
