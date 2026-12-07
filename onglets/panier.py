@@ -11,13 +11,11 @@ try:
 except ImportError:
   from panier_clean import is_kickoff_expired, kickoff_sort_key, now_paris, render_panier_best
 
-PANIER_TAGS = ("🛒", "Panier", "📝", "Brouillon")
+TAGS = ("🛒", "Panier", "📝", "Brouillon")
 
 
-def _is_panier(p):
-  return isinstance(p, dict) and any(
-      k in str(p.get("Statut", "")) for k in PANIER_TAGS
-  )
+def _is_p(p):
+  return isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in TAGS)
 
 
 def _get_uid(db):
@@ -37,13 +35,9 @@ def _get_uid(db):
     for v in vals:
       if isinstance(v, str):
         s = v.strip().lower()
-        for cand in (
-            s,
-            f"user_{s}",
-            s[5:] if s.startswith("user_") else "",
-        ):
-          if cand in vu:
-            return vu[cand]
+        for c in (s, f"user_{s}", s[5:] if s.startswith("user_") else ""):
+          if c in vu:
+            return vu[c]
   return str(
       st.session_state.get("user_id") or st.session_state.get("user") or ""
   ).strip()
@@ -64,7 +58,7 @@ def _dd_factor(u):
   return 0.5 if losses >= 3 else 1.0
 
 
-def _del_panier_item(uid: str, idx: int, match_name: str, prono: str, fr: bool):
+def _del_panier_item(uid: str, idx: int, m_name: str, prono: str, fr: bool):
   db = load_db()
   if not isinstance(db, dict):
     return
@@ -75,14 +69,14 @@ def _del_panier_item(uid: str, idx: int, match_name: str, prono: str, fr: bool):
   if (
       0 <= idx < len(plist)
       and isinstance(plist[idx], dict)
-      and plist[idx].get("Match") == match_name
+      and plist[idx].get("Match") == m_name
   ):
     plist.pop(idx)
   else:
     for i, p in enumerate(plist):
       if (
-          _is_panier(p)
-          and p.get("Match") == match_name
+          _is_p(p)
+          and p.get("Match") == m_name
           and (p.get("Pronostic") or "") == prono
       ):
         plist.pop(i)
@@ -92,7 +86,7 @@ def _del_panier_item(uid: str, idx: int, match_name: str, prono: str, fr: bool):
   db[t_uid]["paris"] = plist
   save_db(db)
   st.session_state["flash_msg"] = (
-      f"🗑️ Retiré : {match_name}" if fr else f"🗑️ Removed: {match_name}"
+      f"🗑️ Retiré : {m_name}" if fr else f"🗑️ Removed: {m_name}"
   )
 
 
@@ -103,7 +97,7 @@ def _clear_all_panier(uid: str, fr: bool):
   t_uid = uid if uid in db else _get_uid(db)
   if isinstance(db.get(t_uid), dict):
     db[t_uid]["paris"] = [
-        p for p in (db[t_uid].get("paris") or []) if not _is_panier(p)
+        p for p in (db[t_uid].get("paris") or []) if not _is_p(p)
     ]
     save_db(db)
     st.session_state["flash_msg"] = (
@@ -118,41 +112,38 @@ def render_panier(*args):
       if fr
       else "🛒 My Bet Slip & Accumulator Builder"
   )
-
   db = load_db()
   uid = _get_uid(db)
   u = db.get(uid, {}) if (uid and isinstance(db, dict)) else {}
-  cap = get_cap(u)
-  r_cur = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
-  dd_m = _dd_factor(u)
+  cap, r_cur, dd_m = (
+      get_cap(u),
+      float(st.session_state.get("risque_max", u.get("risque_max") or 5.0)),
+      _dd_factor(u),
+  )
   paris = u.get("paris") if isinstance(u.get("paris"), list) else []
 
   now = now_paris()
-  kept, expired = [], []
+  kept, exp = [], []
   for p in paris:
     (
-        expired.append(str(p.get("Match", "Match")))
-        if (_is_panier(p) and is_kickoff_expired(p, now))
+        exp.append(str(p.get("Match", "Match")))
+        if (_is_p(p) and is_kickoff_expired(p, now))
         else kept.append(p)
     )
-  if expired:
+  if exp:
     paris = kept
     u["paris"] = paris
     if uid:
       db[uid] = u
       save_db(db)
     st.info(
-        f"🧹 **{len(expired)} match(s) expiré(s) retiré(s) :**"
-        f" {', '.join(expired)}"
+        f"🧹 **{len(exp)} match(s) expiré(s) retiré(s) :** {', '.join(exp)}"
         if fr
-        else (
-            f"🧹 **{len(expired)} expired match(es) removed:**"
-            f" {', '.join(expired)}"
-        )
+        else f"🧹 **{len(exp)} expired match(es) removed:** {', '.join(exp)}"
     )
 
   items = sorted(
-      [(i, p) for i, p in enumerate(paris) if _is_panier(p)],
+      [(i, p) for i, p in enumerate(paris) if _is_p(p)],
       key=lambda x: kickoff_sort_key(x[1], x[0], now),
   )
   if not items:
@@ -189,8 +180,10 @@ def render_panier(*args):
 
   for idx_b, pb in items:
     m_b, pr_b = pb.get("Match", "Match"), pb.get("Pronostic") or ""
-    ko_b = str(pb.get("Kickoff") or "").strip()
-    dt_b = str(pb.get("Date") or "").strip()
+    ko_b, dt_b = (
+        str(pb.get("Kickoff") or "").strip(),
+        str(pb.get("Date") or "").strip(),
+    )
     c_init = float(pb.get("Cote_init", pb.get("Cote", 1.0)) or 1.0)
     ms_b = float(pb.get("Mise (€)", pb.get("Mise", 0.0)) or 0.0)
     c_cur = float(pb.get("Cote", c_init) or c_init)
@@ -328,13 +321,21 @@ def render_panier(*args):
           type="primary",
           use_container_width=True,
       ):
-        paris.append({
-            "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
-            "Code": sel_cb[0][1].get("Code", "CUP"),
-            "Moteur": (
-                "👤 Humain"
-                if all("Humain" in str(x[1].get("Moteur", "")) for x in sel_cb)
-                else "🎫 Combiné"
-            ),
-            "Match": " + ".join(x[1].get("Match", "") for x in sel_cb),
-          
+        mot = (
+            "👤 Humain"
+            if all("Humain" in str(x[1].get("Moteur", "")) for x in sel_cb)
+            else "🎫 Combiné"
+        )
+        paris.append(
+            dict(
+                Date=datetime.now().strftime("%d/%m/%Y %H:%M"),
+                Code=sel_cb[0][1].get("Code", "CUP"),
+                Moteur=mot,
+                Match=" + ".join(x[1].get("Match", "") for x in sel_cb),
+                Pronostic=" | ".join(x[1].get("Pronostic", "") for x in sel_cb),
+                Cote=c_tot,
+                **{"Mise (€)": round(float(m_cb), 2), "Statut": "⏳ En cours"},
+            )
+        )
+        for idx_del in sorted([x[0] for x in sel_cb], reverse=True):
+  
