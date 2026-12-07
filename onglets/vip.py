@@ -22,12 +22,13 @@ def render_vip(*args):
     uid = _get_uid(db)
     u = db.get(uid, {}) if (uid and isinstance(db, dict)) else {}
     is_pro = bool(u.get("is_pro", False))
-    tier = str(u.get("vip_tier") or ("Pro" if is_pro else "Gratuit"))
+    tier_raw = str(u.get("vip_tier") or ("Pro" if is_pro else "Gratuit"))
+    tier = "Oracle+" if tier_raw == "Oracle" else tier_raw
     is_android = (str(st.query_params.get("android", "")) == "1")
 
     st.subheader("👑 Offres & Espace VIP SmartStake" if fr else "👑 SmartStake VIP Plans & Area")
     if is_pro:
-        st.success(f"💎 **Statut actif : VIP {tier}** — Tous les moteurs IA (`V2` à `V8 Oracle`), le Tournoi en Arène et l'Affinage Top 3 IA sont débloqués !" if fr else f"💎 **Active Status: VIP {tier}** — All AI engines (`V2` to `V8 Oracle`), Arena Tournament, and Top 3 AI Refine are unlocked!")
+        st.success(f"💎 **Statut actif : VIP {tier}** — Tous les moteurs IA (`V2` à `V9 Genesis`), le Tournoi en Arène et l'Affinage Top 3 IA sont débloqués !" if fr else f"💎 **Active Status: VIP {tier}** — All AI engines (`V2` to `V9 Genesis`), Arena Tournament, and Top 3 AI Refine are unlocked!")
 
     with st.container(border=True):
         st.markdown("### 🆓 Offre Découverte — **0,00 €**" if fr else "### 🆓 Starter Plan — **€0.00**")
@@ -58,14 +59,16 @@ def render_vip(*args):
             c2.link_button("🎁 Annuel (29,99 €/an)" if fr else "🎁 Yearly (€29.99/yr)", "smartstake://subscribe?sku=vip_pro_yearly", type="primary", use_container_width=True)
 
     with st.container(border=True):
-        st.markdown("### 🌌 VIP Oracle — **9,99 € / mois** • ou **59,99 € / an** *(-50 %)*" if fr else "### 🌌 VIP Oracle — **€9.99 / mo** • or **€59.99 / yr** *(-50%)*")
+        st.markdown("### 🌌 VIP Oracle+ — **9,99 € / mois** • ou **59,99 € / an** *(-50 %)*" if fr else "### 🌌 VIP Oracle+ — **€9.99 / mo** • or **€59.99 / yr** *(-50%)*")
         st.markdown(
             "• **Tout le pack VIP Pro** inclus\n"
             "• Débloque **🌌 V8 Oracle** (moteur hybride bayésien & détection d'anomalies de cotes)\n"
+            "• Débloque **🧬 V9 Genesis** (évolution génétique inter-ligues à 11 gènes)\n"
             "• **Backtest Multi-Ligues Portefeuille EU (Top 8 ligues)** & accès prioritaire"
             if fr else
             "• **Everything in VIP Pro** included\n"
             "• Unlocks **🌌 V8 Oracle** (Bayesian hybrid engine & odds anomaly detector)\n"
+            "• Unlocks **🧬 V9 Genesis** (11-gene cross-league evolutionary AI)\n"
             "• **EU Portfolio Multi-League Backtest (Top 8 leagues)** & priority access"
         )
         if is_android:
@@ -74,13 +77,13 @@ def render_vip(*args):
             c2.link_button("🎁 Annuel (59,99 €/an)" if fr else "🎁 Yearly (€59.99/yr)", "smartstake://subscribe?sku=vip_oracle_yearly", type="primary", use_container_width=True)
 
     if not is_android and not is_pro:
-        st.info("📱 **Les abonnements mensuels et annuels VIP Pro (4,89 €/mois ou 29,99 €/an) et VIP Oracle (9,99 €/mois ou 59,99 €/an) se souscrivent directement depuis l'application Android SmartStake via Google Play.**" if fr else "📱 **Monthly and annual VIP Pro (€4.89/mo or €29.99/yr) and VIP Oracle (€9.99/mo or €59.99/yr) subscriptions are available directly inside the SmartStake Android app via Google Play.**")
+        st.info("📱 **Les abonnements mensuels et annuels VIP Pro (4,89 €/mois ou 29,99 €/an) et VIP Oracle+ (9,99 €/mois ou 59,99 €/an) se souscrivent directement depuis l'application Android SmartStake via Google Play.**" if fr else "📱 **Monthly and annual VIP Pro (€4.89/mo or €29.99/yr) and VIP Oracle+ (€9.99/mo or €59.99/yr) subscriptions are available directly inside the SmartStake Android app via Google Play.**")
 
     st.divider()
     with st.expander("🔑 Activer un code promo / testeur VIP" if fr else "🔑 Activate a VIP promo / tester code", expanded=not is_pro):
         code_in = st.text_input("Code d'activation" if fr else "Activation code", placeholder="SMARTSTAKE2026", key="vip_promo_in").strip().upper()
         if st.button("✅ Valider le code" if fr else "✅ Redeem code", type="primary", use_container_width=True, key="btn_vip_redeem"):
-            valid_codes = {"SMARTSTAKE2026": "Pro", "VIPPRO2026": "Pro", "ORACLE2026": "Oracle"}
+            valid_codes = {"SMARTSTAKE2026": "Pro", "VIPPRO2026": "Pro", "ORACLE2026": "Oracle+", "GENESIS2026": "Oracle+"}
             custom_codes = db.get("_v4_meta", {}).get("vip_codes", {}) if isinstance(db, dict) else {}
             if isinstance(custom_codes, dict):
                 valid_codes.update({str(k).upper(): str(v) for k, v in custom_codes.items()})
@@ -107,7 +110,8 @@ def render_vip(*args):
             if target_u:
                 matched = next((k for k in users_list if k.lower() in (target_u.lower(), f"user_{target_u.lower()}")), target_u)
                 u_t = db.get(matched, {"capital_depart": 20.0, "paris": []})
-                st.caption(f"Compte ciblé : **`{matched}`** • Statut actuel : **{'VIP ' + str(u_t.get('vip_tier', 'Pro')) if u_t.get('is_pro') else 'Gratuit'}**")
+                cur_t = "Oracle+" if str(u_t.get("vip_tier")) == "Oracle" else str(u_t.get("vip_tier", "Pro"))
+                st.caption(f"Compte ciblé : **`{matched}`** • Statut actuel : **{'VIP ' + cur_t if u_t.get('is_pro') else 'Gratuit'}**")
                 c1, c2, c3 = st.columns(3)
                 if c1.button("👑 VIP Pro", key="adm_set_pro", use_container_width=True):
                     u_t["is_pro"], u_t["vip_tier"] = True, "Pro"
@@ -115,11 +119,11 @@ def render_vip(*args):
                     save_db(db)
                     st.success(f"✅ {matched} → VIP Pro !")
                     st.rerun()
-                if c2.button("🌌 VIP Oracle", key="adm_set_ora", use_container_width=True):
-                    u_t["is_pro"], u_t["vip_tier"] = True, "Oracle"
+                if c2.button("🌌 VIP Oracle+", key="adm_set_ora", use_container_width=True):
+                    u_t["is_pro"], u_t["vip_tier"] = True, "Oracle+"
                     db[matched] = u_t
                     save_db(db)
-                    st.success(f"✅ {matched} → VIP Oracle !")
+                    st.success(f"✅ {matched} → VIP Oracle+ !")
                     st.rerun()
                 if c3.button("🔓 Gratuit", key="adm_set_free", use_container_width=True):
                     u_t["is_pro"], u_t["vip_tier"] = False, "Gratuit"
@@ -129,7 +133,7 @@ def render_vip(*args):
 
 def selftest(db: dict, user: str, fr: bool):
     uid = _get_uid(db) or user
-    valid_codes = {"SMARTSTAKE2026": "Pro", "VIPPRO2026": "Pro", "ORACLE2026": "Oracle"}
+    valid_codes = {"SMARTSTAKE2026": "Pro", "VIPPRO2026": "Pro", "ORACLE2026": "Oracle+", "GENESIS2026": "Oracle+"}
     ok = bool(uid) and ("SMARTSTAKE2026" in valid_codes)
-    return ("👑 SelfTest VIP & Codes" if fr else "👑 VIP & Codes SelfTest", ok, f"UID: {uid or 'KO'} • SMARTSTAKE2026 OK")
-            
+    return ("👑 SelfTest VIP & Codes" if fr else "👑 VIP & Codes SelfTest", ok, f"UID: {uid or 'KO'} • Oracle+ OK")
+        
