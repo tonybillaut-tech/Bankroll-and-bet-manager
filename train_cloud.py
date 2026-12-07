@@ -17,7 +17,8 @@ def simuler_v4(df, C_val, alpha):
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
         for side, ct, cr in [("H", 1 + t3d / t3v, c1_o * (cn_o - 1) / cn_o), ("A", 1 + t3v / t3d, c2_o * (cn_o - 1) / cn_o)]:
             if cr > ct * 1.10 and 1.90 <= cr <= 3.50 and cap > 1.0:
-                mise = min(cap, ((cap * 0.05) * (cr / 2.0)) / (cr - 1.0))
+                kelly_b = min(cap, ((cap * 0.05) * (cr / 2.0)) / max(0.1, cr - 1.0))
+                mise = kelly_b * min(1.0, float(ct) / max(1.01, float(cr)))
                 paris += 1; mise_tot += mise
                 cap += mise * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -mise)
                 break
@@ -33,7 +34,8 @@ def eval_darwin(df, genome, elo_dict):
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
         for side, ct, cr in [("H", 1 + t3d / t3v, c1_o * (cn_o - 1) / cn_o), ("A", 1 + t3v / t3d, c2_o * (cn_o - 1) / cn_o)]:
             if cr > ct * 1.10 and 1.90 <= cr <= 3.50 and cap > 1.0:
-                mise = min(cap, ((cap * 0.05) * (cr / 2.0)) / (cr - 1.0))
+                kelly_b = min(cap, ((cap * 0.05) * (cr / 2.0)) / max(0.1, cr - 1.0))
+                mise = kelly_b * min(1.0, float(ct) / max(1.01, float(cr)))
                 paris += 1; mise_tot += mise
                 cap += mise * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -mise)
                 break
@@ -96,4 +98,4 @@ if __name__ == "__main__":
     logs.insert(0, {"date": nu.strftime("%d/%m/%Y"), "heure": nu.strftime("%H:%M UTC"), "duree": f"{round((time.time() - t0) / 60.0, 1)} min", "ligues": f"{ligues_ok}/{len(LIGUES)}", "records": int(records), "v5": round(sum(v5_l)/max(1, len(v5_l)), 1), "v6": round(sum(v6_l)/max(1, len(v6_l)), 1), "v7": round(sum(v7_l)/max(1, len(v7_l)), 1), "v8": round(sum(v8_l)/max(1, len(v8_l)), 1), "top": top_txt, "notes": det[:8]})
     db["_v4_meta"]["_train_logs"] = logs[:20]
     push_sb(db["_v4_meta"])
-    
+                                                    
