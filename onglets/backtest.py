@@ -34,6 +34,37 @@ def _dt_cols(x):
     pts = str(x.get("date", "—")).split(" ", 1)
     return next(iter(pts)), str(x.get("heure") or (pts[1] if len(pts) > 1 else "04:30 UTC"))
 
+def _render_duel_svg(chart: dict):
+    series = [(k, [float(v) for v in vals]) for k, vals in chart.items() if vals]
+    if not series or len(series[0][1]) < 2: return
+    all_v = [v for _, vals in series for v in vals]
+    vmin, vmax = min(all_v), max(all_v)
+    if vmax - vmin < 1.0: vmin -= 1.0; vmax += 1.0
+    w, h, px, py = 640, 220, 44, 20
+    colors = ("#38bdf8", "#fbbf24")
+    lines, legs = [], []
+    for idx, (lbl, vals) in enumerate(series[:2]):
+        c = colors[idx]
+        n = len(vals) - 1
+        pts = " ".join(f"{px + (i / n) * (w - 2 * px):.1f},{py + (1.0 - (v - vmin) / (vmax - vmin)) * (h - 2 * py):.1f}" for i, v in enumerate(vals))
+        lines.append(f'<polyline fill="none" stroke="{c}" stroke-width="2.6" stroke-linejoin="round" points="{pts}"/>')
+        legs.append(f'<span style="color:{c};font-weight:700;margin-right:14px;">━━ {lbl} ({vals[-1]:.2f} €)</span>')
+    y_mid = (vmin + vmax) / 2.0
+    svg = (
+        f'<div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:10px;margin-top:6px;">'
+        f'<div style="font-size:13px;margin-bottom:6px;">{"".join(legs)}</div>'
+        f'<svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;display:block;">'
+        f'<line x1="{px}" y1="{py}" x2="{w-px}" y2="{py}" stroke="#334155" stroke-dasharray="3,3"/>'
+        f'<line x1="{px}" y1="{h/2:.0f}" x2="{w-px}" y2="{h/2:.0f}" stroke="#334155" stroke-dasharray="3,3"/>'
+        f'<line x1="{px}" y1="{h-py}" x2="{w-px}" y2="{h-py}" stroke="#334155" stroke-dasharray="3,3"/>'
+        f'<text x="4" y="{py+4}" fill="#94a3b8" font-size="11">{vmax:.0f}€</text>'
+        f'<text x="4" y="{h/2+4:.0f}" fill="#94a3b8" font-size="11">{y_mid:.0f}€</text>'
+        f'<text x="4" y="{h-py}" fill="#94a3b8" font-size="11">{vmin:.0f}€</text>'
+        f'{"".join(lines)}'
+        f'</svg></div>'
+    )
+    st.markdown(svg, unsafe_allow_html=True)
+
 def render_backtest():
     fr = (get_lang() == "fr")
     st.subheader("📊 Backtest & Arène IA" if fr else "📊 Backtest & AI Arena")
@@ -119,10 +150,7 @@ def render_backtest():
         win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
         st.info(f"**🥊 Verdict ({du['lig']}) — {win_txt}**\n\n• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
         if isinstance(du.get("chart"), dict) and du["chart"]:
-            st.line_chart(pd.DataFrame(du["chart"]), use_container_width=True)
+            _render_duel_svg(du["chart"])
 
 def selftest(db: dict, user: str, fr: bool):
-    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
-    ok = isinstance(meta, dict) and (len(LIGUES_EU) >= 8)
-    return ("📊 SelfTest Backtest" if fr else "📊 Backtest SelfTest", ok, f"{len(LIGUES_EU)} ligues EU • {len(meta)} entrée(s) meta")
-                
+            
