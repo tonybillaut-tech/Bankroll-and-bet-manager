@@ -5,3 +5,5 @@ openpyxl
 scipy
 numpy
 scikit-learn
+rapidocr-onnxruntime
+opencv-python-headless
