@@ -11,18 +11,15 @@ def render_ocr_box(fr: bool):
         sig = hashlib.md5(raw).hexdigest()
         if st.session_state.get("_last_ocr_sig") != sig:
             st.session_state["_last_ocr_sig"] = sig
-            bar = st.progress(15, text="🖼️ Préparation de la capture..." if fr else "🖼️ Preparing screenshot...")
-            time.sleep(0.15)
-            bar.progress(50, text="🤖 Lecture IA des équipes & cotes..." if fr else "🤖 AI reading teams & odds...")
+            bar = st.progress(20, text="🖼️ Image reçue, lecture IA..." if fr else "🖼️ Image received, AI reading...")
             res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
+            bar.progress(90, text="⚡ Traitement..." if fr else "⚡ Processing...")
+            time.sleep(0.1)
+            bar.empty()
             if res_ocr.get("err"):
-                bar.empty()
-                st.session_state["_ocr_err"] = res_ocr["err"]
+                st.session_state["_ocr_msg"] = ("err", res_ocr["err"])
             else:
-                bar.progress(95, text="✅ Remplissage automatique..." if fr else "✅ Auto-filling fields...")
-                time.sleep(0.15)
-                bar.empty()
-                st.session_state.pop("_ocr_err", None)
+                st.session_state["_ocr_msg"] = ("ok", f"{res_ocr.get('ligue')} : {res_ocr.get('home_raw')} vs {res_ocr.get('away_raw')} ({res_ocr.get('c1')}/{res_ocr.get('cn')}/{res_ocr.get('c2')})")
                 st.session_state.pop("last_ana", None)
                 if res_ocr.get("ligue"):
                     st.session_state["a_lig"] = res_ocr["ligue"]
@@ -31,6 +28,10 @@ def render_ocr_box(fr: bool):
                 st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
                 st.rerun()
 
-    if st.session_state.get("_ocr_err"):
-        st.error(st.session_state["_ocr_err"])
-        
+    msg = st.session_state.get("_ocr_msg")
+    if isinstance(msg, tuple):
+        if msg[0] == "err":
+            st.error(msg[1])
+        else:
+            st.info(f"📋 Dernière lecture : {msg[1]}")
+            
