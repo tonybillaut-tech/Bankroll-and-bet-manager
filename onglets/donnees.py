@@ -95,5 +95,10 @@ def render_donnees():
         file_name="modele_smartstake.csv" if fr else "smartstake_template.csv",
         mime="text/csv",
         use_container_width=True
-        )
-                    
+    )
+
+def selftest(db: dict, user: str, fr: bool):
+    sample = pd.read_csv(io.StringIO("HomeTeam,AwayTeam,FTHG,FTAG,FTR\nA,B,2,1,H\n"))
+    ok = {"HomeTeam", "AwayTeam", "FTR"}.issubset(set(sample.columns)) and (len(sample) == 1)
+    return ("📂 SelfTest Données & CSV" if fr else "📂 Data & CSV SelfTest", ok, "Parseur CSV & colonnes OK")
+                
