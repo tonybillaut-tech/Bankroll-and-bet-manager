@@ -62,4 +62,7 @@ def clear_all_panier(uid: str, fr: bool):
         db[t_uid]["paris"] = [p for p in (db[t_uid].get("paris") or []) if not is_p(p)]
         save_db(db)
         st.session_state["flash_msg"] = "🧹 Panier vidé !" if fr else "🧹 Bet slip cleared!"
-      
+
+def render_panier_actions(*args):
+    pass
+    
