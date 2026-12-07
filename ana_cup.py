@@ -76,8 +76,10 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             edge = ((c_re / c_th) - 1.0) * 100.0
             if edge >= 8.0 and c_re >= 1.50:
                 found = True
-                mise = round(min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m, 2)
-                st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Mise : **{mise:.2f} €**")
+                kelly_base = min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m
+                mkt_ratio = min(1.0, float(c_th) / max(1.01, float(c_re)))
+                mise = round(max(0.50, kelly_base * mkt_ratio), 2) if cap >= 0.50 else 0.0
+                st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Mise : **{mise:.2f} €**")
                 ab1, ab2, ab3 = st.columns(3)
                 if ab1.button("➕ Combiné", key=f"cbc_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), "CUP", "🤖 IA"); st.rerun()
                 if ab2.button("📝 Brouillon", key=f"brc_{lbl}", use_container_width=True):
