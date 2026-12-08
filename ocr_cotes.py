@@ -52,14 +52,17 @@ def _call_gemini(parts: list) -> dict:
     models = ["gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
     host = "generativelanguage.googleapis.com"
     last_err = ""
-    try:
-        r = None
-        for mod in models:
-            resp = requests.post(f"https://{host}/v1beta/models/{mod}:generateContent", headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=12)
+    r = None
+    for mod in models:
+        try:
+            resp = requests.post(f"https://{host}/v1beta/models/{mod}:generateContent", headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=30)
             if resp.status_code == 200: r = resp; break
             last_err = f"{mod} ({resp.status_code})"
-            time.sleep(0.4)
-        if r is None: return {"err": f"Serveurs Gemini saturés ({last_err}). Réessaie dans 3s."}
+        except Exception as e:
+            last_err = f"{mod} (délai dépassé)" if "timed out" in str(e).lower() else str(e)
+        time.sleep(0.3)
+    if r is None: return {"err": f"Erreur réseau Gemini ({last_err})."}
+    try:
         txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
         m_json = re.search(r"\{.*\}", txt, re.S)
         data = json.loads(m_json.group(0) if m_json else txt)
@@ -73,7 +76,7 @@ def _call_gemini(parts: list) -> dict:
             return {"err": "Cotes 1N2 non détectées clairement."}
         return {"ligue": lig_match, "home_raw": str(data.get("home") or "").strip(), "away_raw": str(data.get("away") or "").strip(), "kickoff": _format_kickoff(data.get("kickoff")), "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2)}
     except Exception as e:
-        return {"err": f"Erreur réseau Gemini : {e}"}
+        return {"err": f"Erreur lecture Gemini : {e}"}
 
 def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict:
     small_bytes, clean_mime = _shrink_image(img_bytes)
@@ -108,7 +111,7 @@ def render_ocr_box(fr: bool):
             _apply_ocr_result(res_ocr)
 
     c_txt, c_btn = st.columns((3, 1))
-    raw_txt = c_txt.text_input("📋 Ou colle le texte du match (ex: PSG - OM 1.75 3.80 4.30)" if fr else "📋 Or paste match text", key="ocr_txt_in", label_visibility="collapsed", placeholder="📋 Colle match + cotes (ex: Real - Barça 2.10 3.40 3.20)" if fr else "📋 Paste match + odds")
+    raw_txt = c_txt.text_input("📋 Ou colle le texte du match" if fr else "📋 Or paste match text", key="ocr_txt_in", label_visibility="collapsed", placeholder="📋 Colle match + cotes (ex: Real - Barça 2.10 3.40 3.20)" if fr else "📋 Paste match + odds")
     if c_btn.button("⚡ Remplir" if fr else "⚡ Fill", key="ocr_txt_go", use_container_width=True) and raw_txt.strip():
         bar = st.progress(40, text="🤖 Lecture IA..." if fr else "🤖 AI parsing...")
         res_ocr = _call_gemini([{"text": f"Texte bookmaker : {raw_txt.strip()}"}])
@@ -117,5 +120,15 @@ def render_ocr_box(fr: bool):
 
     msg = st.session_state.get("_ocr_msg")
     if isinstance(msg, tuple):
-        st.error(msg[1]) if msg[0] == "err" else st.info(f"📋 {msg[1]}")
-        
+        if msg[0] == "err":
+            st.error(msg[1])
+            if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", type="primary", use_container_width=True):
+                st.session_state.pop("_last_ocr_sig", None)
+                st.session_state.pop("_ocr_msg", None)
+                if raw_txt.strip() and cap_img is None:
+                    res_ocr = _call_gemini([{"text": f"Texte bookmaker : {raw_txt.strip()}"}])
+                    _apply_ocr_result(res_ocr)
+                st.rerun()
+        else:
+            st.info(f"📋 {msg[1]}")
+            
