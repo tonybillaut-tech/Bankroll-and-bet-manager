@@ -37,24 +37,39 @@ def _format_kickoff(raw_ko: str) -> str:
     return f"{now_p.strftime('%d/%m')} {t_str}" if t_str else s
 
 
+def _match_league(raw_val: str, cutoff: float = 0.40) -> str | None:
+    val = str(raw_val or "").strip()
+    if not val or val.lower() in ("null", "none"):
+        return None
+    ligues = list(CHAMPIONNATS.keys())
+    # 1. Correspondance directe sans tenir compte des émojis
+    vl = re.sub(r"[^\w\s]", "", val).strip().lower()
+    for l in ligues:
+        ll = re.sub(r"[^\w\s]", "", l).strip().lower()
+        if vl and (vl in ll or ll in vl):
+            return l
+    # 2. Correspondance floue classique
+    return _best_match(val, ligues, cutoff=cutoff)
+
+
 def _call_gemini(parts: list) -> dict:
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
     if not api_key:
         return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
     ligues_str = ", ".join(CHAMPIONNATS.keys())
     prompt = (
-        "Pari sportif 1N2. JSON strict uniquement : "
+        "Pari sportif 1N2. Déduis aussi le championnat national D1 de chaque club. JSON strict uniquement : "
         f'{{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", '
         '"home": "équipe domicile complète", "away": "équipe extérieur complète", '
-        f'"home_ligue": "championnat national du club domicile parmi: {ligues_str} ou null", '
-        f'"away_ligue": "championnat national du club extérieur parmi: {ligues_str} ou null", '
+        f'"home_ligue": "championnat national du club domicile parmi: {ligues_str}", '
+        f'"away_ligue": "championnat national du club extérieur parmi: {ligues_str}", '
         '"kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}.'
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}] + parts}],
         "generationConfig": {
             "temperature": 0.0,
-            "maxOutputTokens": 260,
+            "maxOutputTokens": 280,
             "responseMimeType": "application/json",
             "thinkingConfig": {"thinkingBudget": 0},
         },
@@ -86,9 +101,9 @@ def _call_gemini(parts: list) -> dict:
         m_json = re.search(r"\{.*\}", txt, re.S)
         data = json.loads(m_json.group(0) if m_json else txt)
         lig_raw = str(data.get("ligue_raw") or "").strip()
-        lig_match = _best_match(str(data.get("ligue") or ""), list(CHAMPIONNATS.keys()), cutoff=0.55)
-        home_lig = _best_match(str(data.get("home_ligue") or ""), list(CHAMPIONNATS.keys()), cutoff=0.55)
-        away_lig = _best_match(str(data.get("away_ligue") or ""), list(CHAMPIONNATS.keys()), cutoff=0.55)
+        lig_match = _match_league(data.get("ligue"), cutoff=0.50)
+        home_lig = _match_league(data.get("home_ligue"), cutoff=0.40)
+        away_lig = _match_league(data.get("away_ligue"), cutoff=0.40)
 
         if not lig_match and not (home_lig and away_lig):
             det = f"« {lig_raw} »" if lig_raw and lig_raw.lower() != "null" else "cette compétition"
@@ -191,4 +206,4 @@ def render_ocr_box(fr: bool):
                 st.rerun()
         else:
             st.info(f"📋 {msg[1]}")
-    
+                  
