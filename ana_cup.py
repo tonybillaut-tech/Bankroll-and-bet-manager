@@ -20,10 +20,44 @@ def _cup_adj(t1, tn, t2, l1, l2, gap):
     s = max(1.0, t1 + tn + t2)
     return round(t1*100/s, 1), round(tn*100/s, 1), round(t2*100/s, 1), round(l1, 2), round(l2, 2)
 
+def _find_team_league(team_raw, all_l):
+    if not team_raw: return None, None
+    cur_l = st.session_state.get("a_lig")
+    ordered = ([cur_l] if cur_l in all_l else []) + [l for l in all_l if l != cur_l]
+    for lig in ordered:
+        df_l, _ = fetch_matches(CHAMPIONNATS[lig])
+        if not df_l.empty:
+            eqs = sorted(set(df_l["HomeTeam"]).union(df_l["AwayTeam"]))
+            m, _ = match_teams_in_league(team_raw, "", eqs)
+            if m: return lig, m
+    return None, None
+
 def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     all_l = list(CHAMPIONNATS.keys())
+
+    ocr_t = st.session_state.pop("_ocr_teams_cup", None) or st.session_state.pop("_ocr_teams", None)
+    ocr_missing = []
+    if isinstance(ocr_t, tuple) and len(ocr_t) >= 2:
+        h_raw, a_raw = ocr_t[0], ocr_t[1]
+        with st.spinner("🔍 Recherche des championnats pour les deux équipes..."):
+            lig1, m1 = _find_team_league(h_raw, all_l)
+            lig2, m2 = _find_team_league(a_raw, all_l)
+        if lig1 and m1:
+            st.session_state["a_cup_l1"] = lig1
+            st.session_state["a_cup_e1"] = m1
+        elif h_raw:
+            ocr_missing.append(h_raw)
+        if lig2 and m2:
+            st.session_state["a_cup_l2"] = lig2
+            st.session_state["a_cup_e2"] = m2
+        elif a_raw:
+            ocr_missing.append(a_raw)
+
     l1_n, l2_n = pick_opt("🏠 Ligue Domicile", all_l, "a_cup_l1", 0), pick_opt("✈️ Ligue Extérieur", all_l, "a_cup_l2", 0)
+    if ocr_missing:
+        st.warning(f"⚠️ **Équipe hors base de données :** {', '.join(ocr_missing)} (division inférieure non couverte par les flux).")
+
     fd1, fd2 = CHAMPIONNATS.get(l1_n), CHAMPIONNATS.get(l2_n)
     c1_f, c2_f = next(iter(fd1)), next(iter(fd2))
     gap = _TIER.get(c1_f, 1) - _TIER.get(c2_f, 1)
@@ -36,14 +70,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     cb_c = ["HomeTeam", "AwayTeam", "FTHG", "FTAG", "FTR"]
     df = pd.concat([df1[cb_c], df2[cb_c]], ignore_index=True).drop_duplicates()
     eqs1, eqs2 = sorted(set(df1["HomeTeam"]).union(df1["AwayTeam"])), sorted(set(df2["HomeTeam"]).union(df2["AwayTeam"]))
-    ocr_t = st.session_state.pop("_ocr_teams_cup", None) or st.session_state.get("_ocr_teams")
-    if ocr_t:
-        h_raw, a_raw, _ = ocr_t
-        m1, _ = match_teams_in_league(h_raw, "", eqs1)
-        _, m2 = match_teams_in_league("", a_raw, eqs2)
-        if m1: st.session_state["a_cup_e1"] = m1
-        if m2: st.session_state["a_cup_e2"] = m2
-        st.session_state.pop("_ocr_teams", None)
+
     if gap != 0: st.info(f"⚖️ **Écart hiérarchique (D{_TIER.get(c1_f,1)} vs D{_TIER.get(c2_f,1)})** : ajustement actif.")
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
     lv9, lv8, lv7, lv6 = ("🧬 V9 Genesis" if is_pro else "🔒 🧬 V9 Genesis (VIP)"), ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
@@ -76,4 +103,3 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     res = st.session_state.get("last_cup")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res)
-    
