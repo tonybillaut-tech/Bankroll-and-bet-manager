@@ -1,42 +1,3 @@
-import base64, hashlib, io, json, re, time, socket, requests
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
-from PIL import Image
-import streamlit as st
-from moteur import CHAMPIONNATS
-
-try:
-    from onglets.team_aliases import best_team_match as _best_match
-except ImportError:
-    from team_aliases import best_team_match as _best_match
-
-requests.packages.urllib3.util.connection.allowed_gai_family = lambda: socket.AF_INET
-
-
-def _shrink_image(img_bytes: bytes):
-    im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-    if max(im.size) > 520:
-        im.thumbnail((520, 520))
-    buf = io.BytesIO()
-    im.save(buf, format="JPEG", quality=55, optimize=True)
-    return buf.getvalue(), "image/jpeg"
-
-
-def _format_kickoff(raw_ko: str) -> str:
-    s = str(raw_ko or "").strip()
-    if not s or s.lower() in ("null", "none", "n/a"):
-        return ""
-    now_p, low = datetime.now(ZoneInfo("Europe/Paris")), s.lower().replace("h", ":")
-    mt = re.search(r"(\d{1,2}:\d{2})", low)
-    t_str = mt.group(1) if mt else ""
-    md = re.search(r"(\d{1,2})[/\-.](\d{1,2})", low)
-    if md:
-        return f"{int(md.group(1)):02d}/{int(md.group(2)):02d} {t_str}".strip()
-    if any(w in low for w in ("demain", "tomorrow", "manana")):
-        return f"{(now_p + timedelta(days=1)).strftime('%d/%m')} {t_str}".strip()
-    return f"{now_p.strftime('%d/%m')} {t_str}" if t_str else s
-
-
 def _call_gemini(parts: list) -> dict:
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
     if not api_key:
@@ -57,13 +18,13 @@ def _call_gemini(parts: list) -> dict:
         },
     }
     models = ["gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
-    host = "https://googleapis.com"
     last_err = ""
     r = None
     for mod in models:
         try:
+            url = "https://googleapis.com" + mod + ":generateContent"
             resp = requests.post(
-                f"https://{host}/v1beta/models/{mod}:generateContent",
+                url,
                 headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
                 json=payload,
                 timeout=30,
@@ -100,75 +61,4 @@ def _call_gemini(parts: list) -> dict:
         }
     except Exception as e:
         return {"err": f"Erreur lecture Gemini : {e}"}
-
-
-def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict:
-    small_bytes, clean_mime = _shrink_image(img_bytes)
-    b64 = base64.b64encode(small_bytes).decode("utf-8")
-    return _call_gemini([{"inline_data": {"mime_type": clean_mime, "data": b64}}])
-
-
-def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
-    return _best_match(home_raw, eqs, 0.58), _best_match(away_raw, eqs, 0.58)
-
-
-def _apply_ocr_result(res_ocr: dict):
-    if res_ocr.get("err"):
-        st.session_state["_ocr_msg"] = ("err", res_ocr["err"])
-    else:
-        st.session_state["_ocr_msg"] = (
-            "ok",
-            f"{res_ocr.get('ligue')} : {res_ocr.get('home_raw')} vs {res_ocr.get('away_raw')} ({res_ocr.get('c1')}/{res_ocr.get('cn')}/{res_ocr.get('c2')})",
-        )
-        st.session_state.pop("last_ana", None)
-        if res_ocr.get("ligue"):
-            st.session_state["a_lig"] = res_ocr["ligue"]
-        st.session_state["_ocr_teams"] = (
-            res_ocr.get("home_raw", ""),
-            res_ocr.get("away_raw", ""),
-            res_ocr.get("kickoff", ""),
-        )
-        st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
-        st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
-        st.rerun()
-
-
-def render_ocr_box(fr: bool):
-    cap_img = st.file_uploader("📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
-    if cap_img is not None:
-        raw = cap_img.getvalue()
-        sig = hashlib.md5(raw).hexdigest()
-        if st.session_state.get("_last_ocr_sig") != sig:
-            st.session_state["_last_ocr_sig"] = sig
-            bar = st.progress(40, text="🤖 Analyse IA Vision..." if fr else "🤖 AI Vision reading...")
-            res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
-            bar.empty()
-            _apply_ocr_result(res_ocr)
-
-    c_txt, c_btn = st.columns((3, 1))
-    raw_txt = c_txt.text_input(
-        "📋 Ou colle le texte du match" if fr else "📋 Or paste match text",
-        key="ocr_txt_in",
-        label_visibility="collapsed",
-        placeholder="📋 Colle match + cotes (ex: Real - Barça 2.10 3.40 3.20)" if fr else "📋 Paste match + odds",
-    )
-    if c_btn.button("⚡ Remplir" if fr else "⚡ Fill", key="ocr_txt_go", use_container_width=True) and raw_txt.strip():
-        bar = st.progress(40, text="🤖 Lecture IA..." if fr else "🤖 AI parsing...")
-        res_ocr = _call_gemini([{"text": f"Texte bookmaker : {raw_txt.strip()}"}])
-        bar.empty()
-        _apply_ocr_result(res_ocr)
-
-    msg = st.session_state.get("_ocr_msg")
-    if isinstance(msg, tuple):
-        if msg[0] == "err":
-            st.error(msg[1])
-            if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", type="primary", use_container_width=True):
-                st.session_state.pop("_last_ocr_sig", None)
-                st.session_state.pop("_ocr_msg", None)
-                if raw_txt.strip() and cap_img is None:
-                    res_ocr = _call_gemini([{"text": f"Texte bookmaker : {raw_txt.strip()}"}])
-                    _apply_ocr_result(res_ocr)
-                st.rerun()
-        else:
-            st.info(f"📋 {msg[1]}")
         
