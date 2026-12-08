@@ -173,22 +173,21 @@ def _apply_ocr_result(res_ocr: dict):
 
 
 def render_ocr_box(fr: bool):
-    # Sélecteur HTML natif ultra-fiable sur mobile (compresse en JS et envoie en Base64)
-    btn_lbl = "📸 Choisir une capture d'écran" if fr else "📸 Select screenshot"
+    # 1. Zone de collage direct d'image (presse-papiers Android / PC sans quitter le navigateur)
+    paste_ph = "📋 Touche ici puis colle ta capture depuis ton clavier..." if fr else "📋 Tap here & paste screenshot from keyboard..."
     components.html(f"""
     <div style="font-family:sans-serif; margin-bottom:2px;">
-      <label for="mob_img_in" style="display:block; width:100%; box-sizing:border-box; text-align:center;
-        background:#262730; color:#fafafa; border:1px solid #4a4c5a; border-radius:8px;
-        padding:10px 14px; font-size:15px; font-weight:600; cursor:pointer;">
-        {btn_lbl}
-      </label>
-      <input id="mob_img_in" type="file" accept="image/*" style="display:none;" />
+      <div id="paste_zone" contenteditable="true"
+        style="width:100%; box-sizing:border-box; text-align:center;
+        background:#1e222d; color:#a3a8b8; border:1px dashed #5c637a; border-radius:8px;
+        padding:11px 10px; font-size:14px; outline:none; cursor:text;">
+        {paste_ph}
+      </div>
     </div>
     <script>
-    const inp = document.getElementById('mob_img_in');
-    inp.addEventListener('change', function(e) {{
-      const file = e.target.files[0];
-      if (!file) return;
+    const pz = document.getElementById('paste_zone');
+    function sendBlob(blob) {{
+      pz.innerText = "⏳ Compression & envoi...";
       const reader = new FileReader();
       reader.onload = function(ev) {{
         const img = new Image();
@@ -210,27 +209,31 @@ def render_ocr_box(fr: bool):
             setter.call(target, b64);
             target.dispatchEvent(new Event('input', {{ bubbles: true }}));
             target.dispatchEvent(new Event('change', {{ bubbles: true }}));
+            pz.innerText = "✅ Image transmise !";
           }}
         }};
         img.src = ev.target.result;
       }};
-      reader.readAsDataURL(file);
+      reader.readAsDataURL(blob);
+    }}
+    pz.addEventListener('paste', function(e) {{
+      const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+      for (let i = 0; i < items.length; i++) {{
+        if (items[i].type.indexOf('image') !== -1) {{
+          e.preventDefault();
+          sendBlob(items[i].getAsFile());
+          return;
+        }}
+      }}
     }});
     </script>
-    """, height=48)
+    """, height=50)
 
-    # Champ pont invisible qui reçoit le Base64 dès que la photo est choisie
+    # Champ pont caché recevant l'image collée
     st.markdown("""
     <style>
     div[data-testid="stTextInput"]:has(input[aria-label="OCR_B64_BRIDGE"]) {
         position: absolute !important;
         left: -9999px !important;
         height: 0 !important;
-        overflow: hidden !important;
-    }
-    </style>
-    """, unsafe_allow_html=True)
-    b64_bridge = st.text_input("OCR_B64_BRIDGE", key="ocr_b64_bridge", label_visibility="collapsed")
-    if b64_bridge and b64_bridge.startswith("data:image"):
-        sig = hashlib.md5(b64_bridge.encode("utf-8")).hexdigest()
-    
+                    
