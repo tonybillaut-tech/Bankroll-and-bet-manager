@@ -172,11 +172,22 @@ def _apply_ocr_result(res_ocr: dict):
 
 
 def render_ocr_box(fr: bool):
-    cap_img = st.file_uploader(
-        "📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot",
-        type=["png", "jpg", "jpeg", "webp"],
-        key="ocr_img_up",
-    )
+    up_idx = st.session_state.get("_ocr_up_idx", 0)
+    c_up, c_rst = st.columns((5, 1))
+    with c_up:
+        cap_img = st.file_uploader(
+            "📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot",
+            type=["png", "jpg", "jpeg", "webp"],
+            key=f"ocr_img_up_{up_idx}",
+        )
+    with c_rst:
+        st.write("")
+        st.write("")
+        if st.button("🔄", key="ocr_reset_up", help="Réinitialiser le bouton d'import"):
+            st.session_state["_ocr_up_idx"] = up_idx + 1
+            st.session_state.pop("_last_ocr_sig", None)
+            st.rerun()
+
     if cap_img is None:
         st.session_state.pop("_last_ocr_sig", None)
     else:
