@@ -110,7 +110,7 @@ def render_panier(*args):
             k_cb, edge_cb, align_cb = _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m)
             st.caption(f"💎 Kelly pondéré : **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**)" if fr else f"💎 Weighted Kelly: **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**)")
             cb_sig = "_".join(str(x[0]) for x in sel_cb) + f"_{c_tot:.2f}"
-            m_cb = st.number_input("Mise (€)" if fr else "Stake (€)", 0.0, max(1.0, float(cap)), float(k_cb), step=0.10, key=f"pn_cb_mise_{cb_sig}")
+            m_cb = st.number_input("Mise conseillée (€)" if fr else "Suggested stake (€)", 0.0, max(1.0, float(cap)), float(k_cb), step=0.10, key=f"pn_cb_mise_{cb_sig}")
             if m_cb <= 0.0:
                 st.button("🛑 Mise nulle (0.00 €)" if fr else "🛑 Zero stake (0.00 €)", key="pn_cb_blk", disabled=True, use_container_width=True)
             elif st.button(f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € → {round(m_cb * c_tot, 2):.2f} €)", key="pn_cb_go", type="primary", use_container_width=True):
@@ -131,4 +131,4 @@ def selftest(db: dict, user: str, fr: bool):
     sim.append({"Match": "Test FC", "Statut": "🛒 Panier", "Cote": 2.0, "Mise (€)": 1.0})
     sim.pop()
     return ("🛒 SelfTest Panier" if fr else "🛒 Bet Slip SelfTest", bool(uid), f"UID: {uid or 'KO'} • Ajout/Suppr OK")
-            
+    
