@@ -6,6 +6,7 @@ from database import save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
 from ana_core import pick_opt, eval_match, add_combo
 from ana_refine import render_refine
+from ocr_cotes import match_teams_in_league
 
 _TIER = {"FL1": 1, "PL": 1, "PD": 1, "SA": 1, "BL1": 1, "PPL": 1, "DED": 1, "BJL": 1, "TSL": 1, "SPL": 1, "GSL": 1, "BSA": 1, "CL": 1, "FL2": 2, "ELC": 2, "SD": 2, "SB": 2, "BL2": 2, "EL1": 3}
 
@@ -35,6 +36,17 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     cb_c = ["HomeTeam", "AwayTeam", "FTHG", "FTAG", "FTR"]
     df = pd.concat([df1[cb_c], df2[cb_c]], ignore_index=True).drop_duplicates()
     eqs1, eqs2 = sorted(set(df1["HomeTeam"]).union(df1["AwayTeam"])), sorted(set(df2["HomeTeam"]).union(df2["AwayTeam"]))
+
+    # --- INJECTION AUTO OCR DES ÉQUIPES EN MODE COUPE ---
+    ocr_t = st.session_state.pop("_ocr_teams_cup", None) or st.session_state.get("_ocr_teams")
+    if ocr_t:
+        h_raw, a_raw, _ = ocr_t
+        m1, _ = match_teams_in_league(h_raw, "", eqs1)
+        _, m2 = match_teams_in_league("", a_raw, eqs2)
+        if m1: st.session_state["a_cup_e1"] = m1
+        if m2: st.session_state["a_cup_e2"] = m2
+        st.session_state.pop("_ocr_teams", None)
+
     if gap != 0: st.info(f"⚖️ **Écart hiérarchique (D{_TIER.get(c1_f,1)} vs D{_TIER.get(c2_f,1)})** : ajustement de niveau actif.")
 
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
@@ -49,8 +61,17 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
 
     eq1, eq2 = pick_opt("🏠 Domicile", eqs1, "a_cup_e1", 0), pick_opt("✈️ Extérieur", eqs2, "a_cup_e2", 1 if eqs1 == eqs2 else 0)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
+
+    # --- INJECTION AUTO OCR DES COTES EN MODE COUPE ---
+    keep_c = st.session_state.pop("_keep_cotes", None)
+    def_c1 = float(keep_c[0]) if keep_c else None
+    def_cn = float(keep_c[1]) if keep_c else None
+    def_c2 = float(keep_c[2]) if keep_c else None
+
     k1, kn, k2 = st.columns(3)
-    c1_b, cn_b, c2_b = k1.number_input("Cote 1", 1.01, 50.0, value=None, placeholder="2.10", step=0.05), kn.number_input("Cote N", 1.01, 50.0, value=None, placeholder="3.30", step=0.05), k2.number_input("Cote 2", 1.01, 50.0, value=None, placeholder="3.40", step=0.05)
+    c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=def_c1, placeholder="2.10", step=0.05)
+    cn_b = kn.number_input("Cote N", 1.01, 50.0, value=def_cn, placeholder="3.30", step=0.05)
+    c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=def_c2, placeholder="3.40", step=0.05)
     dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
 
     if st.button("🚀 Analyser le match de Coupe", type="primary", use_container_width=True):
@@ -101,10 +122,4 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             if b2.button(f"📥 Valider ({m_val:.2f} €)", key=f"mc_ok_{eq1}_{eq2}", use_container_width=True):
                 u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
                 db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari humain Coupe : {lbl_m} @ {cote_m:.2f}"; st.rerun()
-        if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
-        gs = sorted([((math.exp(-l1)*(l1**g1)/math.factorial(g1))*(math.exp(-l2)*(l2**g2)/math.factorial(g2))*100.0, f"{g1}-{g2}") for g1 in range(5) for g2 in range(5)], reverse=True)
-        top_p, top_s = next(iter(gs))
-        with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}", expanded=True):
-            for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *(Mise : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
-            st.caption(f"🛡️ Risque max : **{r_pct:.1f} %** *(réglable dans 📜 Bankroll)*")
     
