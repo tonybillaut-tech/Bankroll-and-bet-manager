@@ -32,7 +32,7 @@ def render_top10(db: dict, fr: bool):
 
     with st.container(border=True):
         etendre = st.toggle("↕️ Afficher les 19 ligues" if fr else "↕️ Show all 19 leagues", False, key="top10_full")
-        st.dataframe(df_top, use_container_width=True, hide_index=True, height=None if etendre else 360)
+        st.dataframe(df_top, use_container_width=True, hide_index=True, height=710 if etendre else 360)
 
     t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
     with st.expander("🧬 Journal Auto-Trains (04h30)" if fr else "🧬 Nightly Auto-Train Logs", expanded=False):
