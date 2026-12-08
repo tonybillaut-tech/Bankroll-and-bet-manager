@@ -11,6 +11,25 @@ try:
 except ImportError:
     from panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render_panier_best
 
+def _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m):
+    if cap <= 0 or c_tot <= 1.01:
+        return 0.0, 0.0, 0.0
+    p_prod = 1.0
+    for _, pb, c_cur, _ in sel_cb:
+        pr = float(pb.get("Proba") or 0.0)
+        if pr <= 0.0:
+            ed = float(pb.get("Edge") or 0.0)
+            c_fair = c_cur / max(0.5, 1.0 + ed / 100.0) if ed > 0 else c_cur
+            pr = 100.0 / max(1.01, c_fair)
+        p_prod *= max(0.01, min(0.99, pr / 100.0))
+    c_th = 1.0 / max(0.0001, p_prod)
+    edge = ((c_tot / c_th) - 1.0) * 100.0
+    kelly_base = min(cap, ((cap * r_cur / 100.0) * (c_tot / 2.0)) / max(0.1, c_tot - 1.0)) * dd_m
+    mkt_ratio = min(1.0, float(c_th) / max(1.01, float(c_tot)))
+    eff = 0.0 if edge < 5.0 else (0.5 if edge < 8.0 else 1.0)
+    mise = round(kelly_base * mkt_ratio * eff, 2)
+    return min(float(cap), mise), round(edge, 1), round(mkt_ratio * 100.0, 0)
+
 def render_panier(*args):
     fr = get_lang() == "fr"
     st.subheader("🛒 Mon Panier & Créateur de Combinés" if fr else "🛒 My Bet Slip & Accumulator Builder")
@@ -88,9 +107,13 @@ def render_panier(*args):
         if no_val:
             st.warning(f"🛡️ **Bloqué** : **{', '.join(no_val)}** sans Value Bet." if fr else f"🛡️ **Locked**: **{', '.join(no_val)}** has no Value Bet.")
         else:
-            k_cb = min(max(0.50, round(cap * (r_cur / 350.0) * dd_m, 2)), max(0.50, float(cap)))
-            m_cb = st.number_input("Mise (€)" if fr else "Stake (€)", 0.50, max(1.0, float(cap)), k_cb, step=0.50, key="pn_cb_mise")
-            if st.button(f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € → {round(m_cb * c_tot, 2):.2f} €)", key="pn_cb_go", type="primary", use_container_width=True):
+            k_cb, edge_cb, align_cb = _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m)
+            st.caption(f"💎 Kelly pondéré : **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**)" if fr else f"💎 Weighted Kelly: **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**)")
+            cb_sig = "_".join(str(x[0]) for x in sel_cb) + f"_{c_tot:.2f}"
+            m_cb = st.number_input("Mise (€)" if fr else "Stake (€)", 0.0, max(1.0, float(cap)), float(k_cb), step=0.10, key=f"pn_cb_mise_{cb_sig}")
+            if m_cb <= 0.0:
+                st.button("🛑 Mise nulle (0.00 €)" if fr else "🛑 Zero stake (0.00 €)", key="pn_cb_blk", disabled=True, use_container_width=True)
+            elif st.button(f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € → {round(m_cb * c_tot, 2):.2f} €)", key="pn_cb_go", type="primary", use_container_width=True):
                 mot = "👤 Humain" if all("Humain" in str(x[1].get("Moteur", "")) for x in sel_cb) else "🎫 Combiné"
                 paris.append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": sel_cb[0][1].get("Code", "CUP"), "Moteur": mot, "Match": " + ".join(x[1].get("Match", "") for x in sel_cb), "Pronostic": " | ".join(x[1].get("Pronostic", "") for x in sel_cb), "Cote": c_tot, "Mise (€)": round(float(m_cb), 2), "Statut": "⏳ En cours"})
                 for idx_del in sorted([x[0] for x in sel_cb], reverse=True):
@@ -108,4 +131,4 @@ def selftest(db: dict, user: str, fr: bool):
     sim.append({"Match": "Test FC", "Statut": "🛒 Panier", "Cote": 2.0, "Mise (€)": 1.0})
     sim.pop()
     return ("🛒 SelfTest Panier" if fr else "🛒 Bet Slip SelfTest", bool(uid), f"UID: {uid or 'KO'} • Ajout/Suppr OK")
-                    
+            
