@@ -50,7 +50,7 @@ def _call_gemini(parts: list) -> dict:
         "generationConfig": {"temperature": 0.0, "maxOutputTokens": 200, "responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 0}}
     }
     models = ["gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
-    host = "https://googleapis.com"
+    host = "generativelanguage.googleapis.com"
     last_err = ""
     try:
         r = None
