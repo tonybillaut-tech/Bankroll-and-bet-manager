@@ -31,7 +31,8 @@ def render_top10(db: dict, fr: bool):
             col.metric(f"{med} {nom}", f"{val:+.1f}%")
 
     with st.container(border=True):
-        st.dataframe(df_top, use_container_width=True, hide_index=True)
+        etendre = st.toggle("↕️ Afficher les 19 ligues" if fr else "↕️ Show all 19 leagues", False, key="top10_full")
+        st.dataframe(df_top, use_container_width=True, hide_index=True, height=None if etendre else 360)
 
     t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
     with st.expander("🧬 Journal Auto-Trains (04h30)" if fr else "🧬 Nightly Auto-Train Logs", expanded=False):
@@ -43,4 +44,4 @@ def render_top10(db: dict, fr: bool):
                 cur = next(iter(t_logs)); dc, hc = _dt_cols(cur)
                 v9_s = f" • 🧬 **{float(cur['v9']):+.1f}%**" if cur.get("v9") is not None else ""
                 st.info(f"**📋 {dc} • {hc}** — {cur.get('ligues', '19/19')} • 🦖 **{float(cur.get('v5', 0)):+.1f}%** • ⚛️ **{float(cur.get('v6', 0)):+.1f}%** • 👑 **{float(cur.get('v7', 0)):+.1f}%** • 🌌 **{float(cur.get('v8', 0)):+.1f}%**{v9_s} • Top : {_fmt_flag(cur.get('top', '—'))}")
-              
+                
