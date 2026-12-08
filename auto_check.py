@@ -1,4 +1,5 @@
-import time, importlib, pkgutil
+import io, time, importlib, pkgutil
+from PIL import Image, ImageDraw
 import streamlit as st
 import onglets
 from database import load_db
@@ -6,13 +7,48 @@ from check_tests import check_files_and_modules, check_engines_and_sim
 from check_tabs import run_all_tabs_dryrun
 from i18n import get_lang
 
+def _check_ocr_pipeline(fr: bool) -> tuple:
+    try:
+        from ocr_cotes import scan_bookmaker_image
+    except Exception as e:
+        return ("📸 OCR & Remplissage Auto", False, f"Import ocr_cotes impossible : {e}")
+
+    api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+    if not api_key:
+        return ("📸 OCR & Remplissage Auto", False, "GEMINI_API_KEY absente dans Secrets")
+
+    try:
+        im = Image.new("RGB", (420, 140), color=(25, 30, 40))
+        d = ImageDraw.Draw(im)
+        d.text((15, 15), "Ligue des Champions - 08/12 21:00", fill=(255, 255, 255))
+        d.text((15, 50), "AEK Athenes - Galatasaray", fill=(255, 255, 255))
+        d.text((15, 90), "1: 2.48   N: 3.55   2: 2.82", fill=(255, 220, 100))
+        buf = io.BytesIO()
+        im.save(buf, format="PNG")
+
+        t0 = time.time()
+        res = scan_bookmaker_image(buf.getvalue(), "image/png")
+        dt = round(time.time() - t0, 2)
+
+        if res.get("err"):
+            return ("📸 OCR & Remplissage Auto", False, f"Échec Gemini ({dt}s) : {res['err']}")
+
+        lig = res.get("ligue") or "?"
+        hl = res.get("home_ligue") or "Aucune"
+        al = res.get("away_ligue") or "Aucune"
+        c_ok = (res.get("c1") == 2.48 and res.get("cn") == 3.55 and res.get("c2") == 2.82)
+        detail = f"OK ({dt}s) • Ligue: {lig} | L1: {hl} | L2: {al} | Cotes: {res.get('c1')}/{res.get('cn')}/{res.get('c2')}"
+        return ("📸 OCR & Remplissage Auto", c_ok, detail)
+    except Exception as e:
+        return ("📸 OCR & Remplissage Auto", False, f"Erreur exécution Vision : {e}")
+
 def _run_tabs_selftests(db: dict, user: str, fr: bool, bar=None) -> list:
     results = []
     mods = [m for _, m, _ in sorted(pkgutil.iter_modules(onglets.__path__)) if m not in ("panier_actions", "panier_clean", "bt_core")]
     total = max(1, len(mods))
     for i, mod_name in enumerate(mods):
         if bar:
-            pct = int(68 + (i / total) * 22)
+            pct = int(68 + (i / total) * 20)
             bar.progress(pct / 100, text=f"🛡️ {pct}% • Self-Test : {mod_name}..." if fr else f"🛡️ {pct}% • Self-Test: {mod_name}...")
         try:
             mod = importlib.import_module(f"onglets.{mod_name}")
@@ -54,7 +90,11 @@ def run_full_autocheck(user: str = "", bar=None):
     try: results.extend(_run_tabs_selftests(db, user, fr, bar))
     except Exception as e: results.append(("🛡️ Self-Tests Onglets", False, str(e)))
 
-    if bar: bar.progress(0.93, text="🏆 93% • Hall of Fame & Auto-Train..." if fr else "🏆 93% • Hall of Fame & Auto-Train...")
+    if bar: bar.progress(0.89, text="📸 89% • Test OCR Vision & Remplissage..." if fr else "📸 89% • OCR Vision & Auto-fill test...")
+    try: results.append(_check_ocr_pipeline(fr))
+    except Exception as e: results.append(("📸 OCR & Remplissage Auto", False, str(e)))
+
+    if bar: bar.progress(0.95, text="🏆 95% • Hall of Fame & Auto-Train..." if fr else "🏆 95% • Hall of Fame & Auto-Train...")
     active_w = sum(1 for k, v in (db or {}).items() if k != "_v4_meta" and isinstance(v, dict) and v.get("paris"))
     results.append(("🏆 Hall of Fame Hebdo" if fr else "🏆 Weekly Hall of Fame", True, f"{active_w} joueur(s) actifs"))
 
@@ -79,4 +119,4 @@ def render_autocheck_panel(user: str = ""):
             (st.success if all_ok else st.error)(f"{'✅ 100 % opérationnel' if all_ok else '⚠️ Anomalie détectée'} ({sum(r[1] for r in res)}/{len(res)} en {dt}s)")
             for name, ok, detail in res:
                 st.markdown(f"{'✅' if ok else '❌'} **{name}** : `{detail}`")
-        
+    
