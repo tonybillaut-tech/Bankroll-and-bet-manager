@@ -27,9 +27,13 @@ def apply_theme(mk: str):
     bg, acc, brd = _TH.get(k, _TH["analyse"])
     st.markdown(f"""<style>
     .stApp {{ background:{bg}!important; background-attachment:fixed!important; color:#f1f5f9!important; }}
-    .stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp p,.stApp label,.stApp li,.stApp span,.stApp strong {{ color:#f1f5f9!important; }}
+    .stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp h5,.stApp h6,.stApp p,.stApp label,.stApp li,.stApp span,.stApp strong {{ color:#f1f5f9!important; }}
+    .stApp h1 {{ font-size:1.65rem!important; line-height:1.2!important; }}
+    .stApp h2 {{ font-size:1.35rem!important; line-height:1.25!important; }}
+    .stApp h3 {{ font-size:1.12rem!important; line-height:1.3!important; }}
     .stApp small,.stApp [data-testid="stCaptionContainer"] p {{ color:#cbd5e1!important; }}
     .block-container {{ padding-top:1.2rem; padding-bottom:2rem; }}
+    div[data-testid="stVerticalBlockBorderWrapper"] {{ background:rgba(15,23,42,0.88)!important; border:1px solid {brd}!important; border-radius:14px!important; }}
     div[data-testid="stMetric"] {{ background:rgba(15,23,42,0.92)!important; backdrop-filter:blur(8px); padding:8px 6px!important; border-radius:12px; border:1px solid {brd}!important; }}
     div[data-testid="stMetricValue"] {{ font-size:1.15rem!important; color:#fff!important; }}
     div[data-testid="stMetricLabel"] p {{ font-size:0.74rem!important; color:#cbd5e1!important; white-space:normal!important; line-height:1.15!important; }}
@@ -39,6 +43,10 @@ def apply_theme(mk: str):
     div[data-testid="stAlert"] {{ background:rgba(15,23,42,0.94)!important; color:#f1f5f9!important; border:1px solid {brd}!important; border-radius:12px!important; }}
     button[kind="primary"] {{ background:linear-gradient(135deg,{acc},#0f172a 190%)!important; color:#fff!important; border:1px solid {brd}!important; }}
     button[kind="secondary"] {{ background:rgba(30,41,59,0.92)!important; color:#f8fafc!important; border:1px solid {brd}!important; }}
+    span[data-baseweb="tag"] {{ background-color:{acc}!important; color:#fff!important; border-radius:8px!important; }}
+    div[data-baseweb="select"] > div {{ background-color:rgba(15,23,42,0.92)!important; border-color:{brd}!important; border-radius:10px!important; }}
+    div[data-baseweb="button-group"] {{ background:rgba(15,23,42,0.92)!important; border:1px solid {brd}!important; border-radius:12px!important; }}
+    div[data-baseweb="button-group"] button[aria-checked="true"] {{ background:linear-gradient(135deg,{acc},#0f172a 190%)!important; border-color:{acc}!important; color:#fff!important; }}
     input,textarea {{ background-color:#1e293b!important; color:#f8fafc!important; }}
     div[data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap!important; gap:0.35rem!important; }}
     div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width:0!important; flex:1 1 0!important; }}
@@ -118,9 +126,4 @@ def render_footer():
           if (t.includes('\\u{1F5D1}') || /suppr|retirer|effacer|delete|remove|del\./i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
           else if (/lancer|analyse|analysis|duel|tournoi|tournament|affiner|run|start/i.test(t) && !t.startsWith('\\u26BD')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
           else if (/valider|place bet|settle|submit|\\u25B6|\\u{1F4E5}|\\u2705|\\u274C/iu.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
-          else if (/ajouter|add to/i.test(t)) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
-        }, true);
-      }
-    } catch(e) {}
-    </script>""", height=0)
-        
+    
