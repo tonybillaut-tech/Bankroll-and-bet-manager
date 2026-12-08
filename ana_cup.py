@@ -155,4 +155,4 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
                 elif ab3.button(f"{'⚠️' if eff < 1.0 else '📥'} ({mise:.2f} €)", key=f"svc_{lbl}", type="primary", use_container_width=True):
                     u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
                     db[user] = u
-                    
+    
