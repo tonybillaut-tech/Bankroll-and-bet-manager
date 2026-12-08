@@ -63,6 +63,7 @@ def render_backtest():
         default=st.session_state.get("bt_mode", m_duel) if st.session_state.get("bt_mode") in bt_modes else m_duel,
         label_visibility="collapsed",
         selection_mode="single",
+        width="stretch",
         key="bt_mode_seg"
     ) or m_duel
     st.session_state["bt_mode"] = mode
@@ -164,4 +165,4 @@ def render_backtest():
 
 def selftest(db: dict, user: str, fr: bool):
     return ("📊 SelfTest Backtest" if fr else "📊 Backtest SelfTest", isinstance(db.get("_v4_meta", {}), dict) and len(LIGUES_EU) >= 8, f"{len(LIGUES_EU)} ligues EU")
-                           
+        
