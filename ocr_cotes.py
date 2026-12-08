@@ -47,7 +47,7 @@ def _call_gemini(parts: list) -> dict:
     prompt = f'Pari sportif 1N2. Déduis aussi le championnat national D1 de chaque club. JSON strict uniquement : {{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", "home": "équipe domicile complète", "away": "équipe extérieur complète", "home_ligue": "championnat national du club domicile parmi: {ligues_str}", "away_ligue": "championnat national du club extérieur parmi: {ligues_str}", "kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}}.'
     payload = {"contents": [{"parts": [{"text": prompt}] + parts}], "generationConfig": {"temperature": 0.0, "maxOutputTokens": 280, "responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 0}}}
     models = ["gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
-    base = "https" + chr(58) + "//https://googleapis.com"
+    base = "https" + chr(58) + "//generativelanguage" + chr(46) + "googleapis" + chr(46) + "com"
     last_err, r = "", None
     for mod in models:
         try:
