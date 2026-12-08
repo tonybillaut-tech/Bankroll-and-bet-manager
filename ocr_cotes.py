@@ -109,15 +109,21 @@ def render_ocr_box(fr: bool):
         sig = hashlib.md5(raw).hexdigest()
         if st.session_state.get("_last_ocr_sig") != sig:
             st.session_state["_last_ocr_sig"] = sig
-            bar = st.progress(40, text="🤖 Analyse IA Vision..." if fr else "🤖 AI Vision reading...")
+            bar = st.progress(10, text="📥 1/3 Image reçue..." if fr else "📥 1/3 Image received...")
+            time.sleep(0.1)
+            bar.progress(45, text="🤖 2/3 Lecture IA Gemini..." if fr else "🤖 2/3 AI Gemini reading...")
             res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
+            bar.progress(90, text="⚡ 3/3 Remplissage auto..." if fr else "⚡ 3/3 Auto-filling...")
+            time.sleep(0.1)
             bar.empty()
             _apply_ocr_result(res_ocr)
     c_txt, c_btn = st.columns((3, 1))
     raw_txt = c_txt.text_input("📋 Ou colle le texte du match" if fr else "📋 Or paste match text", key="ocr_txt_in", label_visibility="collapsed", placeholder="📋 Colle match + cotes (ex: Real - Barça 2.10 3.40 3.20)" if fr else "📋 Paste match + odds")
     if c_btn.button("⚡ Remplir" if fr else "⚡ Fill", key="ocr_txt_go", use_container_width=True) and raw_txt.strip():
-        bar = st.progress(40, text="🤖 Lecture IA..." if fr else "🤖 AI parsing...")
+        bar = st.progress(20, text="🤖 1/2 Lecture IA..." if fr else "🤖 1/2 AI parsing...")
         res_ocr = _call_gemini([{"text": f"Texte bookmaker : {raw_txt.strip()}"}])
+        bar.progress(90, text="⚡ 2/2 Remplissage..." if fr else "⚡ 2/2 Filling...")
+        time.sleep(0.1)
         bar.empty()
         _apply_ocr_result(res_ocr)
     msg = st.session_state.get("_ocr_msg")
@@ -130,4 +136,4 @@ def render_ocr_box(fr: bool):
                 st.rerun()
         else:
             st.info(f"📋 {msg[1]}")
-    
+                                                         
