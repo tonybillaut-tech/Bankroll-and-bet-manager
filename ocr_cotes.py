@@ -173,67 +173,49 @@ def _apply_ocr_result(res_ocr: dict):
 
 
 def render_ocr_box(fr: bool):
-    # 1. Zone de collage direct d'image (presse-papiers Android / PC sans quitter le navigateur)
     paste_ph = "📋 Touche ici puis colle ta capture depuis ton clavier..." if fr else "📋 Tap here & paste screenshot from keyboard..."
-    components.html(f"""
-    <div style="font-family:sans-serif; margin-bottom:2px;">
-      <div id="paste_zone" contenteditable="true"
-        style="width:100%; box-sizing:border-box; text-align:center;
-        background:#1e222d; color:#a3a8b8; border:1px dashed #5c637a; border-radius:8px;
-        padding:11px 10px; font-size:14px; outline:none; cursor:text;">
-        {paste_ph}
-      </div>
-    </div>
-    <script>
-    const pz = document.getElementById('paste_zone');
-    function sendBlob(blob) {{
-      pz.innerText = "⏳ Compression & envoi...";
-      const reader = new FileReader();
-      reader.onload = function(ev) {{
-        const img = new Image();
-        img.onload = function() {{
-          const canvas = document.createElement('canvas');
-          const maxS = 520;
-          let w = img.width, h = img.height;
-          if (Math.max(w, h) > maxS) {{
-            if (w > h) {{ h = Math.round(h * maxS / w); w = maxS; }}
-            else {{ w = Math.round(w * maxS / h); h = maxS; }}
-          }}
-          canvas.width = w; canvas.height = h;
-          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          const b64 = canvas.toDataURL('image/jpeg', 0.65);
-          const pInputs = window.parent.document.querySelectorAll('input[aria-label="OCR_B64_BRIDGE"]');
-          if (pInputs.length > 0) {{
-            const target = pInputs[0];
-            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-            setter.call(target, b64);
-            target.dispatchEvent(new Event('input', {{ bubbles: true }}));
-            target.dispatchEvent(new Event('change', {{ bubbles: true }}));
-            pz.innerText = "✅ Image transmise !";
-          }}
-        }};
-        img.src = ev.target.result;
-      }};
-      reader.readAsDataURL(blob);
-    }}
-    pz.addEventListener('paste', function(e) {{
-      const items = (e.clipboardData || e.originalEvent.clipboardData).items;
-      for (let i = 0; i < items.length; i++) {{
-        if (items[i].type.indexOf('image') !== -1) {{
-          e.preventDefault();
-          sendBlob(items[i].getAsFile());
-          return;
-        }}
-      }}
-    }});
-    </script>
-    """, height=50)
+    html_code = (
+        '<div style="font-family:sans-serif;margin-bottom:2px;">'
+        '<div id="paste_zone" contenteditable="true" '
+        'style="width:100%;box-sizing:border-box;text-align:center;background:#1e222d;color:#a3a8b8;'
+        'border:1px dashed #5c637a;border-radius:8px;padding:11px 10px;font-size:14px;outline:none;cursor:text;">'
+        + paste_ph +
+        '</div></div>'
+        '<script>'
+        'const pz=document.getElementById("paste_zone");'
+        'function sendBlob(blob){'
+        'pz.innerText="⏳ Compression & envoi...";'
+        'const reader=new FileReader();'
+        'reader.onload=function(ev){'
+        'const img=new Image();'
+        'img.onload=function(){'
+        'const canvas=document.createElement("canvas");'
+        'const maxS=520;let w=img.width,h=img.height;'
+        'if(Math.max(w,h)>maxS){if(w>h){h=Math.round(h*maxS/w);w=maxS;}else{w=Math.round(w*maxS/h);h=maxS;}}'
+        'canvas.width=w;canvas.height=h;'
+        'canvas.getContext("2d").drawImage(img,0,0,w,h);'
+        'const b64=canvas.toDataURL("image/jpeg",0.65);'
+        'const pInputs=window.parent.document.querySelectorAll(\'input[aria-label="OCR_B64_BRIDGE"]\');'
+        'if(pInputs.length>0){'
+        'const target=pInputs[0];'
+        'const setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;'
+        'setter.call(target,b64);'
+        'target.dispatchEvent(new Event("input",{bubbles:true}));'
+        'target.dispatchEvent(new Event("change",{bubbles:true}));'
+        'pz.innerText="✅ Image transmise !";'
+        '}};img.src=ev.target.result;};reader.readAsDataURL(blob);}'
+        'pz.addEventListener("paste",function(e){'
+        'const items=(e.clipboardData||e.originalEvent.clipboardData).items;'
+        'for(let i=0;i<items.length;i++){'
+        'if(items[i].type.indexOf("image")!==-1){e.preventDefault();sendBlob(items[i].getAsFile());return;}}'
+        '});</script>'
+    )
+    components.html(html_code, height=50)
 
-    # Champ pont caché recevant l'image collée
-    st.markdown("""
-    <style>
-    div[data-testid="stTextInput"]:has(input[aria-label="OCR_B64_BRIDGE"]) {
-        position: absolute !important;
-        left: -9999px !important;
-        height: 0 !important;
-                    
+    css_hide = '<style>div[data-testid="stTextInput"]:has(input[aria-label="OCR_B64_BRIDGE"]){position:absolute!important;left:-9999px!important;height:0!important;overflow:hidden!important;}</style>'
+    st.markdown(css_hide, unsafe_allow_html=True)
+
+    b64_bridge = st.text_input("OCR_B64_BRIDGE", key="ocr_b64_bridge", label_visibility="collapsed")
+    if b64_bridge and b64_bridge.startswith("data:image"):
+        sig = hashlib.md5(b64_bridge.encode("utf-8")).hexdigest()
+        if st.session_state.get("_last_ocr_sig") != sig:
