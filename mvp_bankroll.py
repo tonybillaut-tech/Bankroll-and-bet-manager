@@ -19,6 +19,24 @@ is_android = st.query_params.get("platform", "") == "android"
 st_tab = st.query_params.get("tab", "")
 apply_theme(st_tab or "analyse")
 
+st.markdown(
+    """
+    <style>
+    [data-testid="stDataFrame"] {
+        overflow: visible !important;
+    }
+    [data-testid="stDataFrame"] [data-testid="stElementToolbar"] {
+        top: -2.4rem !important;
+        right: 0 !important;
+        left: auto !important;
+        transform: none !important;
+        z-index: 999 !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
 render_lang_selector()
 st.title("⚽ SmartStake")
@@ -315,4 +333,4 @@ if str(user).lower() == "frexitony":
     render_autocheck_panel(user)
 
 render_footer()
-            
+                
