@@ -22,15 +22,20 @@ apply_theme(st_tab or "analyse")
 st.markdown(
     """
     <style>
-    [data-testid="stDataFrame"] {
+    [data-testid="stDataFrame"],
+    [data-testid="stDataFrame"] > div,
+    [data-testid="stElementContainer"]:has([data-testid="stDataFrame"]) {
         overflow: visible !important;
     }
-    [data-testid="stDataFrame"] [data-testid="stElementToolbar"] {
+    [data-testid="stDataFrame"] [data-testid="stElementToolbar"],
+    [data-testid="stElementToolbar"] {
         top: -2.4rem !important;
+        inset-block-start: -2.4rem !important;
         right: 0 !important;
+        inset-inline-end: 0 !important;
         left: auto !important;
         transform: none !important;
-        z-index: 999 !important;
+        z-index: 9999 !important;
     }
     </style>
     """,
@@ -323,14 +328,4 @@ if ci < len(labels) - 1 and cn.button(
 ):
     st.session_state["active_tab"], st.query_params["tab"] = (
         labels[ci + 1],
-        mods[ci + 1],
-    )
-    st.rerun()
-
-if str(user).lower() == "frexitony":
-    from auto_check import render_autocheck_panel
-
-    render_autocheck_panel(user)
-
-render_footer()
                 
