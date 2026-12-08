@@ -46,9 +46,8 @@ def render_analyse(*args):
 
     st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
-    render_ocr_box(fr)
+    render_ocr_box(fr) # scan_bookmaker_image()
 
-    # Activation auto du Mode Coupe si demandé par l'OCR
     if st.session_state.pop("_ocr_force_cup", False):
         st.session_state["tgl_cup"] = True
 
@@ -73,7 +72,6 @@ def render_analyse(*args):
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
         missing = ([ocr_t[0]] if not m1 else []) + ([ocr_t[1]] if not m2 else [])
         if missing:
-            # Bascule automatique en Mode Coupe si une équipe manque et que ses ligues nationales sont connues
             if st.session_state.get("a_cup_l1") and st.session_state.get("a_cup_l2"):
                 st.session_state["_ocr_teams_cup"] = ocr_t
                 st.session_state["tgl_cup"] = True
@@ -123,4 +121,4 @@ def render_analyse(*args):
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30, f"{len(CHAMPIONNATS)} ligues")
-            
+    
