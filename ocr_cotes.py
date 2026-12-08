@@ -57,11 +57,12 @@ def _call_gemini(parts: list) -> dict:
         },
     }
     models = ["gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
+    base = "".join(["https", "://", "generativelanguage", ".", "googleapis", ".", "com"])
     last_err = ""
     r = None
     for mod in models:
         try:
-            url = "https://googleapis.com" + mod + ":generateContent"
+            url = f"{base}/v1beta/models/{mod}:generateContent"
             resp = requests.post(
                 url,
                 headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
