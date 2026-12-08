@@ -1,11 +1,8 @@
 import streamlit as st
 import pandas as pd
 import math
-from datetime import datetime
-from database import save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
-from ana_core import pick_opt, eval_match, add_combo
-from ana_refine import render_refine
+from ana_core import pick_opt, eval_match
 from ocr_cotes import match_teams_in_league
 
 _TIER = {"FL1": 1, "PL": 1, "PD": 1, "SA": 1, "BL1": 1, "PPL": 1, "DED": 1, "BJL": 1, "TSL": 1, "SPL": 1, "GSL": 1, "BSA": 1, "CL": 1, "FL2": 2, "ELC": 2, "SD": 2, "SB": 2, "BL2": 2, "EL1": 3}
@@ -41,7 +38,6 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     df = pd.concat([df1[cb_c], df2[cb_c]], ignore_index=True).drop_duplicates()
     eqs1, eqs2 = sorted(set(df1["HomeTeam"]).union(df1["AwayTeam"])), sorted(set(df2["HomeTeam"]).union(df2["AwayTeam"]))
 
-    # --- INJECTION AUTO OCR DES ÉQUIPES EN MODE COUPE ---
     ocr_t = st.session_state.pop("_ocr_teams_cup", None) or st.session_state.get("_ocr_teams")
     if ocr_t:
         h_raw, a_raw, _ = ocr_t
@@ -82,7 +78,6 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     ko_cur = str(st.session_state.get("_keep_kickoff", "") or "")
     if ko_cur: st.caption(f"🕒 **Coup d'envoi détecté :** {ko_cur}")
 
-    # --- INJECTION AUTO OCR DES COTES EN MODE COUPE ---
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
     k1, kn, k2 = st.columns(3)
     c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=float(kc1) if kc1 else None, placeholder="2.10", step=0.05, key="cup_c1")
@@ -95,55 +90,24 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
         if any(x in algo for x in ("V6", "V7", "V8", "V9")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
-        if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
-        t1, tn, t2, l1, l2, _ = eval_match(algo, df, eq1, eq2, c1_b, cn_b, c2_b, dg, qc, ac, v4c)
+        if not is_pro and user:
+            from database import save_db
+            u["essai"] = essai + 1; db[user] = u; save_db(db)
+        t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         t1, tn, t2, l1, l2 = _cup_adj(t1, tn, t2, l1, l2, gap)
-        st.session_state["last_cup"] = {"eq1": eq1, "eq2": eq2, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": c1_b, "cn": cn_b, "c2": c2_b, "dnb": dnb}
+        st.session_state["last_cup"] = {
+            "eq1": eq1, "eq2": eq2, "code": "CUP", "kickoff": ko_cur,
+            "moteur": " ".join(algo.split()[:2]),
+            "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2,
+            "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b),
+            "dnb": dnb, "q_info": q_info,
+        }
 
     res = st.session_state.get("last_cup")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
-        t1, tn, t2, l1, l2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["l1"], res["l2"], res["c1"], res["cn"], res["c2"], res["dnb"]
-        m1, mn, m2 = st.columns(3)
-        m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste {100/max(1.0, t1):.2f}")
-        mn.metric("🤝 Nul", f"{tn:.1f}%", f"Juste {100/max(1.0, tn):.2f}")
-        m2.metric(f"✈️ {eq2}", f"{t2:.1f}%", f"Juste {100/max(1.0, t2):.2f}")
-
-        tot = max(1.0, t1 + tn + t2)
-        # Format : (probabilité_%, label, cote_juste, cote_bookmaker)
-        if dnb:
-            cands = [
-                (t1 * 100.0 / max(1.0, t1 + t2), f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1_b*(cn_b-1)/cn_b),
-                (t2 * 100.0 / max(1.0, t1 + t2), f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2_b*(cn_b-1)/cn_b),
-            ]
-        else:
-            cands = [
-                (t1, f"Victoire {eq1} (1)", tot/max(1.0, t1), c1_b),
-                (tn, "Match Nul (N)", tot/max(1.0, tn), cn_b),
-                (t2, f"Victoire {eq2} (2)", tot/max(1.0, t2), c2_b),
-            ]
-
-        # Tri par probabilité décroissante (l'issue la plus probable en premier)
-        cands.sort(key=lambda x: x[0], reverse=True)
-
-        found = False
-        for prob_pct, lbl, c_th, c_re in cands:
-            edge = ((c_re / c_th) - 1.0) * 100.0
-            if edge >= 8.0 and c_re >= 1.50:
-                found = True
-                kelly_base = min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m
-                mkt_ratio = min(1.0, float(c_th) / max(1.01, float(c_re)))
-                mise = round(max(0.50, kelly_base * mkt_ratio), 2) if cap >= 0.50 else 0.0
-                st.success(f"💎 **VALUE BET : {lbl}** ({prob_pct:.1f}%) • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Mise : **{mise:.2f} €**")
-                ab1, ab2, ab3 = st.columns(3)
-                if ab1.button("➕ Combiné", key=f"cbc_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), "CUP", "🤖 IA"); st.rerun()
-                if ab2.button("📝 Brouillon", key=f"brc_{lbl}", use_container_width=True):
-                    u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Mise (€)": mise, "Statut": "📝 Brouillon"})
-                    db[user] = u; save_db(db); st.session_state["flash_msg"] = f"📝 Brouillon Coupe : {lbl} @ {c_re:.2f}"; st.rerun()
-                if ab3.button(f"📥 ({mise:.2f} €)", key=f"svc_{lbl}", type="primary", use_container_width=True):
-                    u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": res.get("moteur", "—"), "Match": f"{eq1} vs {eq2}", "Pronostic": lbl, "Cote": round(c_re, 2), "Mise (€)": mise, "Statut": "⏳ En cours"})
-                    db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari Coupe : {lbl} @ {c_re:.2f} ({mise:.2f} €)"; st.rerun()
-        if not found: st.warning("🛡️ **Aucun Value Bet détecté.**")
-        with st.expander("👤 Pari humain simple (miser ou brouillon)", expanded=False):
-            opts = {f"1 • {eq1} @{c1_b:.2f}": (f"Victoire {eq1} (1)", c1_b), f"N • Nul @{cn_b:.2f}": ("Match Nul (N)", cn_b), f"2 • {eq2} @{c2_b:.2f}": (f"Victoire {eq2} (2)", c2_b)}
-            ch = st.selectbox("Choix", list(opts.keys()), key=f"mc_ch_{eq1}_{eq2}")
-                    
+        try:
+            from onglets.ana_view import render_ana_result
+        except ImportError:
+            from ana_view import render_ana_result
+        render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, "CUP", res)
+                   
