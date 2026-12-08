@@ -30,9 +30,9 @@ def render_top10(db: dict, fr: bool):
         for col, med, (val, nom) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium):
             col.metric(f"{med} {nom}", f"{val:+.1f}%")
 
+    nb_l = len(df_top)
+    etendre = st.toggle(f"↕️ Afficher les {nb_l} ligues" if fr else f"↕️ Show all {nb_l} leagues", False, key="top10_full")
     with st.container(border=True):
-        nb_l = len(df_top)
-        etendre = st.toggle(f"↕️ Afficher les {nb_l} ligues" if fr else f"↕️ Show all {nb_l} leagues", False, key="top10_full")
         st.dataframe(df_top, use_container_width=True, hide_index=True, height=(nb_l * 35 + 38) if etendre else 360)
 
     t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
