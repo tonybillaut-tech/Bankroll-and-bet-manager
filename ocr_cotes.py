@@ -148,6 +148,7 @@ def _apply_ocr_result(res_ocr: dict):
             f"{lig_det} : {res_ocr.get('home_raw')} vs {res_ocr.get('away_raw')} ({res_ocr.get('c1')}/{res_ocr.get('cn')}/{res_ocr.get('c2')})",
         )
         st.session_state.pop("last_ana", None)
+        st.session_state.pop("last_cup", None)
         if lig_det:
             st.session_state["a_lig"] = lig_det
         if res_ocr.get("home_ligue"):
@@ -171,11 +172,18 @@ def _apply_ocr_result(res_ocr: dict):
 
 
 def render_ocr_box(fr: bool):
-    cap_img = st.file_uploader("📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
-    if cap_img is not None:
+    cap_img = st.file_uploader(
+        "📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot",
+        type=["png", "jpg", "jpeg", "webp"],
+        key="ocr_img_up",
+    )
+    if cap_img is None:
+        st.session_state.pop("_last_ocr_sig", None)
+    else:
         raw = cap_img.getvalue()
         sig = hashlib.md5(raw).hexdigest()
-        if st.session_state.get("_last_ocr_sig") != sig:
+        re_btn = st.button("⚡ Relire cette capture" if fr else "⚡ Re-read screenshot", key="ocr_img_re", use_container_width=True)
+        if st.session_state.get("_last_ocr_sig") != sig or re_btn:
             st.session_state["_last_ocr_sig"] = sig
             bar = st.progress(40, text="🤖 Analyse IA Vision..." if fr else "🤖 AI Vision reading...")
             res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
