@@ -3,7 +3,6 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from PIL import Image
 import streamlit as st
-import streamlit.components.v1 as components
 from moteur import CHAMPIONNATS
 
 try:
@@ -104,30 +103,31 @@ def _apply_ocr_result(res_ocr: dict):
     st.rerun()
 
 def render_ocr_box(fr: bool):
-    paste_ph = "📋 Touche ici puis colle ta capture depuis ton clavier..." if fr else "📋 Tap here & paste screenshot from keyboard..."
-    html_code = '<div style="font-family:sans-serif;margin-bottom:2px;"><div id="paste_zone" contenteditable="true" style="width:100%;box-sizing:border-box;text-align:center;background:#1e222d;color:#a3a8b8;border:1px dashed #5c637a;border-radius:8px;padding:11px 10px;font-size:14px;outline:none;cursor:text;">' + paste_ph + '</div></div><script>const pz=document.getElementById("paste_zone");function sendBlob(blob){pz.innerText="⏳ Compression & envoi...";const reader=new FileReader();reader.onload=function(ev){const img=new Image();img.onload=function(){const canvas=document.createElement("canvas");const maxS=520;let w=img.width,h=img.height;if(Math.max(w,h)>maxS){if(w>h){h=Math.round(h*maxS/w);w=maxS;}else{w=Math.round(w*maxS/h);h=maxS;}}canvas.width=w;canvas.height=h;canvas.getContext("2d").drawImage(img,0,0,w,h);const b64=canvas.toDataURL("image/jpeg",0.65);const pInputs=window.parent.document.querySelectorAll(\'input[aria-label="OCR_B64_BRIDGE"]\');if(pInputs.length>0){const target=pInputs[0];const setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;setter.call(target,b64);target.dispatchEvent(new Event("input",{bubbles:true}));target.dispatchEvent(new Event("change",{bubbles:true}));pz.innerText="✅ Image transmise !";}};img.src=ev.target.result;};reader.readAsDataURL(blob);}pz.addEventListener("paste",function(e){const items=(e.clipboardData||e.originalEvent.clipboardData).items;for(let i=0;i<items.length;i++){if(items[i].type.indexOf("image")!==-1){e.preventDefault();sendBlob(items[i].getAsFile());return;}}});</script>'
-    components.html(html_code, height=50)
-    st.markdown('<style>div[data-testid="stTextInput"]:has(input[aria-label="OCR_B64_BRIDGE"]){position:absolute!important;left:-9999px!important;height:0!important;overflow:hidden!important;}</style>', unsafe_allow_html=True)
-    b64_bridge = st.text_input("OCR_B64_BRIDGE", key="ocr_b64_bridge", label_visibility="collapsed")
-    if b64_bridge and b64_bridge.startswith("data:image"):
-        sig = hashlib.md5(b64_bridge.encode("utf-8")).hexdigest()
-        if st.session_state.get("_last_ocr_sig") != sig:
-            st.session_state["_last_ocr_sig"] = sig
-            bar = st.progress(40, text="🤖 Analyse IA Vision..." if fr else "🤖 AI Vision reading...")
-            res_ocr = _call_gemini([{"inline_data": {"mime_type": "image/jpeg", "data": b64_bridge.split(",", 1)[1]}}])
-            bar.empty()
-            _apply_ocr_result(res_ocr)
-    cap_img = st.file_uploader("📸 Ou importer un fichier image" if fr else "📸 Or upload image file", key="ocr_img_up")
-    if cap_img is None:
-        st.session_state.pop("_last_ocr_up_sig", None)
-    else:
+    cap_img = st.file_uploader("📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
+    if cap_img is not None:
         raw = cap_img.getvalue()
         sig = hashlib.md5(raw).hexdigest()
-        if st.session_state.get("_last_ocr_up_sig") != sig:
-            st.session_state["_last_ocr_up_sig"] = sig
+        if st.session_state.get("_last_ocr_sig") != sig:
+            st.session_state["_last_ocr_sig"] = sig
             bar = st.progress(40, text="🤖 Analyse IA Vision..." if fr else "🤖 AI Vision reading...")
             res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
             bar.empty()
             _apply_ocr_result(res_ocr)
     c_txt, c_btn = st.columns((3, 1))
-                 
+    raw_txt = c_txt.text_input("📋 Ou colle le texte du match" if fr else "📋 Or paste match text", key="ocr_txt_in", label_visibility="collapsed", placeholder="📋 Colle match + cotes (ex: Real - Barça 2.10 3.40 3.20)" if fr else "📋 Paste match + odds")
+    if c_btn.button("⚡ Remplir" if fr else "⚡ Fill", key="ocr_txt_go", use_container_width=True) and raw_txt.strip():
+        bar = st.progress(40, text="🤖 Lecture IA..." if fr else "🤖 AI parsing...")
+        res_ocr = _call_gemini([{"text": f"Texte bookmaker : {raw_txt.strip()}"}])
+        bar.empty()
+        _apply_ocr_result(res_ocr)
+    msg = st.session_state.get("_ocr_msg")
+    if isinstance(msg, tuple):
+        if msg[0] == "err":
+            st.error(msg[1])
+            if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", type="primary", use_container_width=True):
+                st.session_state.pop("_last_ocr_sig", None)
+                st.session_state.pop("_ocr_msg", None)
+                st.rerun()
+        else:
+            st.info(f"📋 {msg[1]}")
+    
