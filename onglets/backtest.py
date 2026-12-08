@@ -2,7 +2,7 @@ import time
 import streamlit as st
 import pandas as pd
 from database import load_db
-from moteur import CHAMPIONNATS, get_v4_params
+from moteur import CHAMPIONNATS
 from bt_tournoi import render_tournoi
 from bt_duel import launch_duel_job
 from bt_chart import render_duel_svg
@@ -10,10 +10,10 @@ from i18n import get_lang
 
 try:
     from onglets.bt_core import LIGUES_EU, entrainer_csv
+    from onglets.bt_top10 import render_top10
 except ImportError:
     from bt_core import LIGUES_EU, entrainer_csv
-
-_FLAGS = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.items()}
+    from bt_top10 import render_top10
 
 @st.cache_resource
 def _bg_jobs(): return {}
@@ -27,16 +27,6 @@ def _pick(t, opts, k):
                 st.session_state[k] = op
                 st.rerun()
     return st.session_state[k]
-
-def _fmt_flag(s):
-    txt = str(s or "—")
-    for c, f in _FLAGS.items():
-        if txt.startswith(f"{c} "): return f"{f}{txt[len(c):]}"
-    return txt
-
-def _dt_cols(x):
-    pts = str(x.get("date", "—")).split(" ", 1)
-    return next(iter(pts)), str(x.get("heure") or (pts[1] if len(pts) > 1 else "04:30 UTC"))
 
 def render_backtest():
     fr, db, jobs = (get_lang() == "fr"), load_db(), _bg_jobs()
@@ -58,54 +48,15 @@ def render_backtest():
     bt_modes = [m_duel, m_tour, m_top] + ([m_csv] if has_c else [])
 
     mode = st.segmented_control(
-        "Mode",
-        bt_modes,
+        "Mode", bt_modes,
         default=st.session_state.get("bt_mode", m_duel) if st.session_state.get("bt_mode") in bt_modes else m_duel,
-        label_visibility="collapsed",
-        selection_mode="single",
-        width="stretch",
-        key="bt_mode_seg"
+        label_visibility="collapsed", selection_mode="single", width="stretch", key="bt_mode_seg"
     ) or m_duel
     st.session_state["bt_mode"] = mode
 
-    # --- MODE TOP 10 ---
-    if mode == m_top:
-        rows, col_lig = [], ("Ligue" if fr else "League")
-        for n, c in CHAMPIONNATS.items():
-            p = get_v4_params(db, c)
-            v4 = round(float(p.get("roi_bt", 0)), 1)
-            v5, v6, v7, v8, v9 = p.get("darwin_roi"), p.get("quant_roi"), p.get("apex_roi"), p.get("oracle_roi"), p.get("genesis_roi")
-            _, lead = max([(v4, "🤖 V4")] + [(float(x), lb) for x, lb in ((v5, "🦖 V5"), (v6, "⚛️ V6"), (v7, "👑 V7"), (v8, "🌌 V8"), (v9, "🧬 V9")) if x is not None])
-            rows.append({col_lig: n, "Leader": lead, "🤖 V4": v4, "🦖 V5": v5, "⚛️ V6": v6, "👑 V7": v7, "🌌 V8": v8, "🧬 V9": v9})
-        df_top = pd.DataFrame(rows).sort_values("🧬 V9", ascending=False, na_position="last")
-        podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k in ("🤖 V4", "🦖 V5", "⚛️ V6", "👑 V7", "🌌 V8", "🧬 V9")], reverse=True)[:3]
+    if mode == m_top: render_top10(db, fr); return
+    if mode == m_tour: render_tournoi(db, jobs); return
 
-        with st.container(border=True):
-            st.markdown(f"**{'🏅 Podium Moyen Global' if fr else '🏅 Global Average Podium'}**")
-            for col, med, (val, nom) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium):
-                col.metric(f"{med} {nom}", f"{val:+.1f}%")
-
-        with st.container(border=True):
-            st.dataframe(df_top, use_container_width=True, hide_index=True)
-
-        t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
-        with st.expander("🧬 Journal Auto-Trains (04h30)" if fr else "🧬 Nightly Auto-Train Logs", expanded=False):
-            if isinstance(t_logs, list) and t_logs:
-                st.dataframe(pd.DataFrame([{"Date": _dt_cols(x)[0], ("Heure" if fr else "Time"): _dt_cols(x)[1], ("Durée" if fr else "Duration"): str(x.get("duree", "—"))} for x in t_logs]), use_container_width=True, hide_index=True)
-                if st.button("📋 Rapport dernier cycle" if fr else "📋 Last cycle report", key="btn_rep_at", use_container_width=True):
-                    st.session_state["show_at_rep"] = not st.session_state.get("show_at_rep", False)
-                if st.session_state.get("show_at_rep", False):
-                    cur = next(iter(t_logs)); dc, hc = _dt_cols(cur)
-                    v9_s = f" • 🧬 **{float(cur['v9']):+.1f}%**" if cur.get("v9") is not None else ""
-                    st.info(f"**📋 {dc} • {hc}** — {cur.get('ligues', '19/19')} • 🦖 **{float(cur.get('v5', 0)):+.1f}%** • ⚛️ **{float(cur.get('v6', 0)):+.1f}%** • 👑 **{float(cur.get('v7', 0)):+.1f}%** • 🌌 **{float(cur.get('v8', 0)):+.1f}%**{v9_s} • Top : {_fmt_flag(cur.get('top', '—'))}")
-        return
-
-    # --- MODE TOURNOI ---
-    if mode == m_tour:
-        render_tournoi(db, jobs)
-        return
-
-    # --- MODE DUEL & CSV ---
     with st.container(border=True):
         st.markdown(f"**{'⚙️ Configuration de la simulation' if fr else '⚙️ Simulation Setup'}**")
         c_opt = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
@@ -121,10 +72,8 @@ def render_backtest():
 
         if mode == m_csv and is_c:
             if st.button("🧠 Calibrer mes IA sur ce CSV" if fr else "🧠 Calibrate AI on this CSV", type="primary", use_container_width=True):
-                with st.spinner("Calibrage..." if fr else "Calibrating..."):
-                    entrainer_csv(db, cdf.copy(), cap_i, marge, dnb)
-                st.success("✅ Ligue CSV calibrée !" if fr else "✅ CSV league calibrated!")
-                st.rerun()
+                with st.spinner("Calibrage..." if fr else "Calibrating..."): entrainer_csv(db, cdf.copy(), cap_i, marge, dnb)
+                st.success("✅ Ligue CSV calibrée !" if fr else "✅ CSV league calibrated!"); st.rerun()
             return
 
         noms_ia = list(algos.keys())
@@ -137,21 +86,15 @@ def render_backtest():
         if isinstance(cur_j, dict) and cur_j.get("run"):
             pct = max(5, int(cur_j.get("pct", 5)))
             st.progress(pct, text=f"⏳ {'Calcul en cours' if fr else 'Running'} • {pct}% • {cur_j.get('msg', '')}")
-            if st.button("⏹️ Arrêter" if fr else "⏹️ Stop", use_container_width=True):
-                cur_j["stop"] = True; cur_j["run"] = False; st.rerun()
+            if st.button("⏹️ Arrêter" if fr else "⏹️ Stop", use_container_width=True): cur_j["stop"] = True; cur_j["run"] = False; st.rerun()
             time.sleep(1.5); st.rerun()
 
         if st.button(f"⚔️ {'Lancer le Duel' if fr else 'Start Duel'} ({lbl_a} vs {lbl_b})", type="primary", use_container_width=True):
-            if code_a == code_b:
-                st.warning("Choisis deux IA différentes." if fr else "Pick two different AI models.")
-                return
+            if code_a == code_b: st.warning("Choisis deux IA différentes." if fr else "Pick two different AI models."); return
             launch_duel_job(db, jobs, cdf, lig, is_all, is_c, cap_i, marge, dnb, code_a, code_b, lbl_a, lbl_b, fr)
 
-    # --- RÉSULTATS DU DUEL ---
-    if isinstance(cur_j, dict) and cur_j.get("err"):
-        st.error(f"⚠️ {'Erreur Duel' if fr else 'Duel Error'} : {cur_j['err']}")
-    if isinstance(cur_j, dict) and isinstance(cur_j.get("res"), dict):
-        st.session_state["last_duel_res"] = cur_j["res"]
+    if isinstance(cur_j, dict) and cur_j.get("err"): st.error(f"⚠️ {'Erreur Duel' if fr else 'Duel Error'} : {cur_j['err']}")
+    if isinstance(cur_j, dict) and isinstance(cur_j.get("res"), dict): st.session_state["last_duel_res"] = cur_j["res"]
 
     du = st.session_state.get("last_duel_res")
     if isinstance(du, dict):
@@ -160,9 +103,8 @@ def render_backtest():
             win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
             st.markdown(f"**🥊 Verdict ({du['lig']}) — {win_txt}**")
             st.markdown(f"• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
-            if isinstance(du.get("chart"), dict) and du["chart"]:
-                render_duel_svg(du["chart"])
+            if isinstance(du.get("chart"), dict) and du["chart"]: render_duel_svg(du["chart"])
 
 def selftest(db: dict, user: str, fr: bool):
     return ("📊 SelfTest Backtest" if fr else "📊 Backtest SelfTest", isinstance(db.get("_v4_meta", {}), dict) and len(LIGUES_EU) >= 8, f"{len(LIGUES_EU)} ligues EU")
-        
+            
