@@ -50,9 +50,8 @@ def apply_theme(mk: str):
     div[data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap!important; gap:0.35rem!important; }}
     div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width:0!important; flex:1 1 0!important; }}
     div[data-testid="stHorizontalBlock"] button {{ padding:0.45rem 0.25rem!important; font-size:0.84rem!important; border-radius:10px!important; }}
-    div[data-testid="stDataFrame"] {{ margin-top:-16px!important; }}
-    div[data-testid="stFullScreenFrame"] {{ padding-top:44px!important; margin-top:0!important; }}
-    div[data-testid="stFullScreenFrame"] [data-testid="stElementToolbar"] {{ top:44px!important; }}
+    div[data-testid="stDataFrame"],div[data-testid="stFullScreenFrame"] {{ overflow:visible!important; margin-top:24px!important; }}
+    div[data-testid="stFullScreenFrame"] [data-testid="stElementToolbar"],div[data-testid="stDataFrame"] [data-testid="stElementToolbar"] {{ top:-36px!important; inset-block-start:-36px!important; right:0!important; z-index:999!important; }}
     </style>""", unsafe_allow_html=True)
 
 def render_footer():
@@ -105,9 +104,4 @@ def render_footer():
           if (t.includes('\\u{1F5D1}') || /suppr|retirer|effacer|delete|remove|del\./i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);
           else if (/lancer|analyse|analysis|duel|tournoi|tournament|affiner|run|start/i.test(t) && !t.startsWith('\\u26BD')) beep([[440, 0, 0.09], [660, 0.08, 0.16]]);
           else if (/valider|place bet|settle|submit|\\u25B6|\\u{1F4E5}|\\u2705|\\u274C/iu.test(t)) beep([[587.33, 0, 0.13], [880, 0.10, 0.26]]);
-          else if (/ajouter|add to/i.test(t)) beep([[523.25, 0, 0.09], [659.25, 0.07, 0.14]]);
-        }, true);
-      }
-    } catch(e) {}
-    </script>""", height=0)
     
