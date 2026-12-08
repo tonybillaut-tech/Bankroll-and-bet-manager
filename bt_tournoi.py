@@ -17,43 +17,57 @@ MOTEURS_T = [
 
 def _show_tournoi_res(tr):
     nb_j = len(tr.get("journees", [])) or 8
-    st.caption(f"💾 Dernier tournoi enregistré : **{tr.get('zone', '🇪🇺 Europe')}** le **{tr.get('date', '—')}** *(DNB : {'Oui' if tr.get('dnb') else 'Non'})*")
-    st.markdown(f"### 🏆 Classement Final ({nb_j} Journées)")
-    for rk, r in enumerate(tr.get("classement", []), 1):
-        med = "🥇" if rk == 1 else ("🥈" if rk == 2 else ("🥉" if rk == 3 else f"{rk}️⃣"))
-        st.markdown(f"{med} **{r['nom']}** — **{r['pts']} pts** *(Capital cumulé : **{r['cap']} €** • ROI moy : **{r['roi']:+.1f}%** • {r['paris']} paris)*")
-    with st.expander(f"📋 Détail des {nb_j} journées", expanded=False):
-        for j_txt in tr.get("journees", []):
-            st.write(j_txt)
+    with st.container(border=True):
+        st.markdown(f"**🏆 Classement Final ({nb_j} Journées)**")
+        st.caption(f"💾 Dernier tournoi : **{tr.get('zone', '🇪🇺 Europe')}** le **{tr.get('date', '—')}** *(DNB : {'Oui' if tr.get('dnb') else 'Non'})*")
+        for rk, r in enumerate(tr.get("classement", []), 1):
+            med = "🥇" if rk == 1 else ("🥈" if rk == 2 else ("🥉" if rk == 3 else f"{rk}️⃣"))
+            st.markdown(f"{med} **{r['nom']}** — **{r['pts']} pts** *(Capital : **{r['cap']} €** • ROI moy : **{r['roi']:+.1f}%** • {r['paris']}p)*")
+        with st.expander(f"📋 Détail des {nb_j} journées", expanded=False):
+            for j_txt in tr.get("journees", []):
+                st.write(j_txt)
 
 def render_tournoi(*args):
-    st.subheader("🏟️ Tournoi des Champions")
-    st.caption("Les moteurs sélectionnés s'affrontent aux points selon leur classement à chaque journée.")
-
     db = next((a for a in args if isinstance(a, dict)), None) or load_db() or {}
     meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
     last_tr = meta.get("_last_tournoi") if isinstance(meta, dict) else None
 
-    map_moteurs = {n: (k, n) for k, n in MOTEURS_T}
-    defaut_noms = ["🧬 V9 Genesis", "🌌 V8 Oracle", "⚛️ V6 Quant"]
-    choix_noms = st.multiselect(
-        "Participants du tournoi (minimum 2)",
-        options=list(map_moteurs.keys()),
-        default=defaut_noms,
-        key="tr_moteurs",
-    )
-    moteurs_actifs = [map_moteurs[n] for n in choix_noms]
-    codes_actifs = tuple(k for k, _ in moteurs_actifs)
+    with st.container(border=True):
+        st.markdown("**🏟️ Tournoi des Champions**")
+        st.caption("Les moteurs sélectionnés s'affrontent aux points à chaque journée.")
 
-    options_zone = ["🇪🇺 Europe (8)", "🌎 Monde (8)", "🎲 Aléatoire (5)"]
-    if isinstance(last_tr, dict) and last_tr.get("ligues"):
-        options_zone.append("🔁 Rejouer les mêmes ligues")
+        map_moteurs = {n: (k, n) for k, n in MOTEURS_T}
+        choix_noms = st.multiselect(
+            "Participants du tournoi (minimum 2)",
+            options=list(map_moteurs.keys()),
+            default=["🧬 V9 Genesis", "🌌 V8 Oracle", "⚛️ V6 Quant"],
+            key="tr_moteurs",
+        )
+        moteurs_actifs = [map_moteurs[n] for n in choix_noms]
+        codes_actifs = tuple(k for k, _ in moteurs_actifs)
 
-    zone = st.radio("Format du Tournoi", options_zone, horizontal=True, key="tr_zone")
-    t_dnb = st.toggle("🔄 Remboursé si Nul (DNB) sur le tournoi", True, key="tr_dnb")
+        options_zone = ["🇪🇺 Europe (8)", "🌎 Monde (8)", "🎲 Aléatoire (5)"]
+        if isinstance(last_tr, dict) and last_tr.get("ligues"):
+            options_zone.append("🔁 Mêmes ligues")
 
-    if st.button(f"🚀 Lancer le Tournoi {zone}", type="primary", use_container_width=True, disabled=len(moteurs_actifs) < 2):
-        if "Rejouer" in zone and isinstance(last_tr, dict) and last_tr.get("ligues"):
+        if st.session_state.get("tr_zone") not in options_zone:
+            st.session_state["tr_zone"] = options_zone[0]
+
+        st.markdown("**Format du Tournoi**")
+        c1, c2 = st.columns(2)
+        for i, opt in enumerate(options_zone):
+            col = c1 if i % 2 == 0 else c2
+            is_sel = (st.session_state["tr_zone"] == opt)
+            if col.button(opt, key=f"tr_z_{i}", type="primary" if is_sel else "secondary", use_container_width=True):
+                st.session_state["tr_zone"] = opt
+                st.rerun()
+        zone = st.session_state["tr_zone"]
+
+        t_dnb = st.toggle("🔄 Remboursé si Nul (DNB) sur le tournoi", True, key="tr_dnb")
+        lancer = st.button(f"🚀 Lancer le Tournoi {zone}", type="primary", use_container_width=True, disabled=len(moteurs_actifs) < 2)
+
+    if lancer:
+        if "Mêmes" in zone and isinstance(last_tr, dict) and last_tr.get("ligues"):
             ligs = last_tr["ligues"]
         elif "Aléatoire" in zone:
             pool = [k for k, v in CHAMPIONNATS.items() if next(iter(v)) not in ("CL", "WC")]
@@ -64,10 +78,8 @@ def render_tournoi(*args):
             ligs = L_EU
 
         scores = {k: {"nom": n, "pts": 0, "cap": 0.0, "rois": [], "paris": 0} for k, n in moteurs_actifs}
-        journees_txt = []
-        ligues_jouees = []
-        tot_j = len(ligs)
-        nb_m = len(moteurs_actifs)
+        journees_txt, ligues_jouees = [], []
+        tot_j, nb_m = len(ligs), len(moteurs_actifs)
         pts_bar = [nb_m - 1 - i for i in range(nb_m)]
         prog = st.progress(0.0, text="Initialisation du tournoi...")
 
@@ -95,26 +107,14 @@ def render_tournoi(*args):
             journees_txt.append(f"**J{idx+1} • {lg}** : " + " | ".join(ligne_j))
 
         prog.empty()
-        cl = []
-        for k, d in scores.items():
-            rm = round(sum(d["rois"]) / max(1, len(d["rois"])), 1)
-            cl.append({"nom": d["nom"], "pts": d["pts"], "cap": round(d["cap"], 2), "roi": rm, "paris": d["paris"]})
+        cl = [{"nom": d["nom"], "pts": d["pts"], "cap": round(d["cap"], 2), "roi": round(sum(d["rois"]) / max(1, len(d["rois"])), 1), "paris": d["paris"]} for d in scores.values()]
         cl.sort(key=lambda x: (x["pts"], x["cap"]), reverse=True)
-        tr_snap = {
-            "zone": zone,
-            "date": datetime.now().strftime("%d/%m/%Y à %H:%M"),
-            "dnb": t_dnb,
-            "ligues": ligues_jouees,
-            "classement": cl,
-            "journees": journees_txt,
-        }
+        tr_snap = {"zone": zone, "date": datetime.now().strftime("%d/%m/%Y à %H:%M"), "dnb": t_dnb, "ligues": ligues_jouees, "classement": cl, "journees": journees_txt}
         if isinstance(db, dict):
-            if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
-                db["_v4_meta"] = {}
-            db["_v4_meta"]["_last_tournoi"] = tr_snap
+            db.setdefault("_v4_meta", {})["_last_tournoi"] = tr_snap
             save_db(db)
         st.balloons()
         _show_tournoi_res(tr_snap)
     elif isinstance(last_tr, dict) and last_tr.get("classement"):
         _show_tournoi_res(last_tr)
-            
+        
