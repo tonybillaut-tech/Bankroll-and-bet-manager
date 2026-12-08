@@ -20,10 +20,12 @@ def _cup_adj(t1, tn, t2, l1, l2, gap):
     s = max(1.0, t1 + tn + t2)
     return round(t1*100/s, 1), round(tn*100/s, 1), round(t2*100/s, 1), round(l1, 2), round(l2, 2)
 
-def _find_team_league(team_raw, all_l):
+def _find_team_league(team_raw, all_l, hint_l=None):
     if not team_raw: return None, None
-    cur_l = st.session_state.get("a_lig")
-    ordered = ([cur_l] if cur_l in all_l else []) + [l for l in all_l if l != cur_l]
+    ordered = []
+    for cand in (hint_l, st.session_state.get("a_lig")):
+        if cand in all_l and cand not in ordered: ordered.append(cand)
+    ordered.extend([l for l in all_l if l not in ordered])
     for lig in ordered:
         df_l, _ = fetch_matches(CHAMPIONNATS[lig])
         if not df_l.empty:
@@ -37,27 +39,35 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     all_l = list(CHAMPIONNATS.keys())
 
     ocr_t = st.session_state.pop("_ocr_teams_cup", None) or st.session_state.pop("_ocr_teams", None)
-    ocr_missing = []
     if isinstance(ocr_t, tuple) and len(ocr_t) >= 2:
         h_raw, a_raw = ocr_t[0], ocr_t[1]
-        with st.spinner("🔍 Recherche des championnats pour les deux équipes..."):
-            lig1, m1 = _find_team_league(h_raw, all_l)
-            lig2, m2 = _find_team_league(a_raw, all_l)
+        with st.spinner("🔍 Vérification des clubs dans les 37 ligues..."):
+            lig1, m1 = _find_team_league(h_raw, all_l, st.session_state.get("a_cup_l1"))
+            lig2, m2 = _find_team_league(a_raw, all_l, st.session_state.get("a_cup_l2"))
+        missing = []
         if lig1 and m1:
-            st.session_state["a_cup_l1"] = lig1
-            st.session_state["a_cup_e1"] = m1
+            st.session_state["a_cup_l1"], st.session_state["a_cup_e1"] = lig1, m1
         elif h_raw:
-            ocr_missing.append(h_raw)
+            missing.append(h_raw)
         if lig2 and m2:
-            st.session_state["a_cup_l2"] = lig2
-            st.session_state["a_cup_e2"] = m2
+            st.session_state["a_cup_l2"], st.session_state["a_cup_e2"] = lig2, m2
         elif a_raw:
-            ocr_missing.append(a_raw)
+            missing.append(a_raw)
+        if missing:
+            st.session_state["_cup_ocr_missing"] = missing
+        else:
+            st.session_state.pop("_cup_ocr_missing", None)
+            st.success(f"📸 **Match de Coupe reconnu :** {m1} ({lig1}) vs {m2} ({lig2})")
+
+    if st.session_state.get("_cup_ocr_missing"):
+        miss_str = ", ".join(st.session_state["_cup_ocr_missing"])
+        st.error(f"⛔ **Club(s) absent(s) de la base de données :** **{miss_str}**.\n\nCe club évolue dans une division inférieure non couverte par SmartStake (ex : D2/D3 polonaise). Importe un CSV personnalisé ou choisis un autre match.")
+        if st.button("✍️ Ignorer et choisir manuellement", use_container_width=True):
+            st.session_state.pop("_cup_ocr_missing", None)
+            st.rerun()
+        return
 
     l1_n, l2_n = pick_opt("🏠 Ligue Domicile", all_l, "a_cup_l1", 0), pick_opt("✈️ Ligue Extérieur", all_l, "a_cup_l2", 0)
-    if ocr_missing:
-        st.warning(f"⚠️ **Équipe hors base de données :** {', '.join(ocr_missing)} (division inférieure non couverte par les flux).")
-
     fd1, fd2 = CHAMPIONNATS.get(l1_n), CHAMPIONNATS.get(l2_n)
     c1_f, c2_f = next(iter(fd1)), next(iter(fd2))
     gap = _TIER.get(c1_f, 1) - _TIER.get(c2_f, 1)
