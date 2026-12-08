@@ -1,4 +1,4 @@
-import base64, hashlib, io, json, re, time, socket, requests
+import base64, io, json, re, time, socket, requests
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from PIL import Image
@@ -41,17 +41,20 @@ def _call_gemini(parts: list) -> dict:
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
     if not api_key:
         return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
+    ligues_str = ", ".join(CHAMPIONNATS.keys())
     prompt = (
         "Pari sportif 1N2. JSON strict uniquement : "
-        '{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: ' + ", ".join(CHAMPIONNATS.keys()) + ' ou null", '
+        f'{{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", '
         '"home": "équipe domicile complète", "away": "équipe extérieur complète", '
+        f'"home_ligue": "championnat national du club domicile parmi: {ligues_str} ou null", '
+        f'"away_ligue": "championnat national du club extérieur parmi: {ligues_str} ou null", '
         '"kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}.'
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}] + parts}],
         "generationConfig": {
             "temperature": 0.0,
-            "maxOutputTokens": 200,
+            "maxOutputTokens": 260,
             "responseMimeType": "application/json",
             "thinkingConfig": {"thinkingBudget": 0},
         },
@@ -84,14 +87,21 @@ def _call_gemini(parts: list) -> dict:
         data = json.loads(m_json.group(0) if m_json else txt)
         lig_raw = str(data.get("ligue_raw") or "").strip()
         lig_match = _best_match(str(data.get("ligue") or ""), list(CHAMPIONNATS.keys()), cutoff=0.55)
-        if not lig_match:
+        home_lig = _best_match(str(data.get("home_ligue") or ""), list(CHAMPIONNATS.keys()), cutoff=0.55)
+        away_lig = _best_match(str(data.get("away_ligue") or ""), list(CHAMPIONNATS.keys()), cutoff=0.55)
+
+        if not lig_match and not (home_lig and away_lig):
             det = f"« {lig_raw} »" if lig_raw and lig_raw.lower() != "null" else "cette compétition"
             return {"err": f"⚠️ {det} indisponible dans les 37 ligues de SmartStake."}
+
         c1, cn, c2 = float(data.get("c1") or 0), float(data.get("cn") or 0), float(data.get("c2") or 0)
         if not (1.01 <= c1 <= 50 and 1.01 <= cn <= 50 and 1.01 <= c2 <= 50):
             return {"err": "Cotes 1N2 non détectées clairement."}
+
         return {
-            "ligue": lig_match,
+            "ligue": lig_match or home_lig,
+            "home_ligue": home_lig,
+            "away_ligue": away_lig,
             "home_raw": str(data.get("home") or "").strip(),
             "away_raw": str(data.get("away") or "").strip(),
             "kickoff": _format_kickoff(data.get("kickoff")),
@@ -111,65 +121,4 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
 
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
     return _best_match(home_raw, eqs, 0.58), _best_match(away_raw, eqs, 0.58)
-
-
-def _apply_ocr_result(res_ocr: dict):
-    if res_ocr.get("err"):
-        st.session_state["_ocr_msg"] = ("err", res_ocr["err"])
-    else:
-        st.session_state["_ocr_msg"] = (
-            "ok",
-            f"{res_ocr.get('ligue')} : {res_ocr.get('home_raw')} vs {res_ocr.get('away_raw')} ({res_ocr.get('c1')}/{res_ocr.get('cn')}/{res_ocr.get('c2')})",
-        )
-        st.session_state.pop("last_ana", None)
-        if res_ocr.get("ligue"):
-            st.session_state["a_lig"] = res_ocr["ligue"]
-        st.session_state["_ocr_teams"] = (
-            res_ocr.get("home_raw", ""),
-            res_ocr.get("away_raw", ""),
-            res_ocr.get("kickoff", ""),
-        )
-        st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
-        st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
-        st.rerun()
-
-
-def render_ocr_box(fr: bool):
-    cap_img = st.file_uploader("📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
-    if cap_img is not None:
-        raw = cap_img.getvalue()
-        sig = hashlib.md5(raw).hexdigest()
-        if st.session_state.get("_last_ocr_sig") != sig:
-            st.session_state["_last_ocr_sig"] = sig
-            bar = st.progress(40, text="🤖 Analyse IA Vision..." if fr else "🤖 AI Vision reading...")
-            res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
-            bar.empty()
-            _apply_ocr_result(res_ocr)
-
-    c_txt, c_btn = st.columns((3, 1))
-    raw_txt = c_txt.text_input(
-        "📋 Ou colle le texte du match" if fr else "📋 Or paste match text",
-        key="ocr_txt_in",
-        label_visibility="collapsed",
-        placeholder="📋 Colle match + cotes (ex: Real - Barça 2.10 3.40 3.20)" if fr else "📋 Paste match + odds",
-    )
-    if c_btn.button("⚡ Remplir" if fr else "⚡ Fill", key="ocr_txt_go", use_container_width=True) and raw_txt.strip():
-        bar = st.progress(40, text="🤖 Lecture IA..." if fr else "🤖 AI parsing...")
-        res_ocr = _call_gemini([{"text": f"Texte bookmaker : {raw_txt.strip()}"}])
-        bar.empty()
-        _apply_ocr_result(res_ocr)
-
-    msg = st.session_state.get("_ocr_msg")
-    if isinstance(msg, tuple):
-        if msg[0] == "err":
-            st.error(msg[1])
-            if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", type="primary", use_container_width=True):
-                st.session_state.pop("_last_ocr_sig", None)
-                st.session_state.pop("_ocr_msg", None)
-                if raw_txt.strip() and cap_img is None:
-                    res_ocr = _call_gemini([{"text": f"Texte bookmaker : {raw_txt.strip()}"}])
-                    _apply_ocr_result(res_ocr)
-                st.rerun()
-        else:
-            st.info(f"📋 {msg[1]}")
-            
+    
