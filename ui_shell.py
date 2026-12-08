@@ -50,6 +50,8 @@ def apply_theme(mk: str):
     div[data-testid="stHorizontalBlock"] {{ flex-wrap:nowrap!important; gap:0.35rem!important; }}
     div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width:0!important; flex:1 1 0!important; }}
     div[data-testid="stHorizontalBlock"] button {{ padding:0.45rem 0.25rem!important; font-size:0.84rem!important; border-radius:10px!important; }}
+    [data-testid="stElementToolbar"],div[data-testid="stFullScreenFrame"] > div {{ top:42px!important; }}
+    div[data-testid="stFullScreenFrame"] {{ padding-top:42px!important; }}
     </style>""", unsafe_allow_html=True)
 
 def render_footer():
