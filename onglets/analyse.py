@@ -48,10 +48,11 @@ def render_analyse(*args):
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
     render_ocr_box(fr) # scan_bookmaker_image()
 
+    st.session_state.setdefault("tgl_cup", False)
     if st.session_state.pop("_ocr_force_cup", False):
         st.session_state["tgl_cup"] = True
 
-    if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", False, key="tgl_cup"):
+    if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", key="tgl_cup"):
         render_cup(db, user, u, cap, is_pro, essai, dd_m); return
 
     cdf, c_lbl = st.session_state.get("custom_df"), ("📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)")
@@ -74,7 +75,7 @@ def render_analyse(*args):
         if missing:
             if st.session_state.get("a_cup_l1") and st.session_state.get("a_cup_l2"):
                 st.session_state["_ocr_teams_cup"] = ocr_t
-                st.session_state["tgl_cup"] = True
+                st.session_state["_ocr_force_cup"] = True
                 st.rerun()
             st.error(f"⚠️ **Équipe introuvable dans {ligue} :** {', '.join(missing)}. Utilise le **Mode Coupe** ou importe un CSV à jour." if fr else f"⚠️ **Team not found in {ligue}:** {', '.join(missing)}. Use **Cup Mode** or upload a CSV.")
         else:
@@ -121,4 +122,3 @@ def render_analyse(*args):
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30, f"{len(CHAMPIONNATS)} ligues")
-    
