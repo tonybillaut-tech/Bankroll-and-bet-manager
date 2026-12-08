@@ -30,9 +30,7 @@ def render_top10(db: dict, fr: bool):
         for col, med, (val, nom) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium):
             col.metric(f"{med} {nom}", f"{val:+.1f}%")
 
-    nb_l = len(df_top)
-    etendre = st.toggle(f"↕️ Afficher les {nb_l} ligues" if fr else f"↕️ Show all {nb_l} leagues", False, key="top10_full")
-    st.dataframe(df_top, use_container_width=True, hide_index=True, height=(nb_l * 35 + 38) if etendre else 360)
+    st.dataframe(df_top, use_container_width=True, hide_index=True)
 
     t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
     with st.expander("🧬 Journal Auto-Trains (04h30)" if fr else "🧬 Nightly Auto-Train Logs", expanded=False):
@@ -43,5 +41,5 @@ def render_top10(db: dict, fr: bool):
             if st.session_state.get("show_at_rep", False):
                 cur = next(iter(t_logs)); dc, hc = _dt_cols(cur)
                 v9_s = f" • 🧬 **{float(cur['v9']):+.1f}%**" if cur.get("v9") is not None else ""
-                st.info(f"**📋 {dc} • {hc}** — {cur.get('ligues', f'{nb_l}/{nb_l}')} • 🦖 **{float(cur.get('v5', 0)):+.1f}%** • ⚛️ **{float(cur.get('v6', 0)):+.1f}%** • 👑 **{float(cur.get('v7', 0)):+.1f}%** • 🌌 **{float(cur.get('v8', 0)):+.1f}%**{v9_s} • Top : {_fmt_flag(cur.get('top', '—'))}")
-            
+                st.info(f"**📋 {dc} • {hc}** — {cur.get('ligues', f'{len(df_top)}/{len(df_top)}')} • 🦖 **{float(cur.get('v5', 0)):+.1f}%** • ⚛️ **{float(cur.get('v6', 0)):+.1f}%** • 👑 **{float(cur.get('v7', 0)):+.1f}%** • 🌌 **{float(cur.get('v8', 0)):+.1f}%**{v9_s} • Top : {_fmt_flag(cur.get('top', '—'))}")
+                
