@@ -1,6 +1,7 @@
 import hashlib, hmac
 import streamlit as st
 from i18n import get_lang
+from ui_sound import inject_sound_script
 
 _TH = {
     "analyse": ("radial-gradient(circle at 50% 0%,#0d3b29 0%,#091c16 42%,#0b0f14 100%)", "#10b981", "rgba(16,185,129,0.28)"),
@@ -87,23 +88,5 @@ def render_footer():
                 "* **Intellectual Property:** Algorithms, architecture, and interface protected © 2026 SmartStake."
             )
 
-    js = "\n".join([
-        "<script>",
-        "try {",
-        "  const win = window.parent, doc = win.document;",
-        "  if (!doc._ssSoundV7) {",
-        "    doc._ssSoundV7 = true; win._ssLastBeep = 0;",
-        "    const beep = (notes) => {",
-        "      if (win.localStorage && win.localStorage.getItem('ss_muted') === '1') return;",
-        "      const nowMs = Date.now(); if (nowMs - win._ssLastBeep < 280) return; win._ssLastBeep = nowMs;",
-        "      const C = win.AudioContext || win.webkitAudioContext; if (!C) return;",
-        "      if (!win._ssCtx) win._ssCtx = new C(); if (win._ssCtx.state === 'suspended') win._ssCtx.resume();",
-        "      const c = win._ssCtx, n = c.currentTime;",
-        "      notes.forEach(([f, d, u]) => { const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(f, n + d); g.gain.setValueAtTime(0.001, n + d); g.gain.exponentialRampToValueAtTime(0.22, n + d + 0.015); g.gain.exponentialRampToValueAtTime(0.001, n + d + u); o.connect(g); g.connect(c.destination); o.start(n + d); o.stop(n + d + u + 0.02); });",
-        "    };",
-        "    doc.addEventListener('click', (e) => {",
-        "      const el = e.target && e.target.closest ? e.target.closest('button, [data-testid=\"stBaseButton-primary\"], [data-testid=\"stBaseButton-secondary\"], [data-testid=\"stFormSubmitButton\"] button') : null; if (!el) return;",
-        "      const t = (el.innerText || el.textContent || '').replace(/\\uFE0F/g, '').trim();",
-        "      if (t.includes('Effets sonores') || t.includes('Sound effects')) { const m = t.includes('Activés') || t.includes('On (mute)'); if (win.localStorage) win.localStorage.setItem('ss_muted', m ? '1' : '0'); if (!m) beep([[587.33, 0, 0.12], [880, 0.09, 0.22]]); return; }",
-        "      if (t.includes('\\u{1F5D1}') || /suppr|retirer|effacer|delete|remove|del\\./i.test(t)) beep([[340, 0, 0.13], [210, 0.10, 0.24]]);",
+    inject_sound_script()
     
