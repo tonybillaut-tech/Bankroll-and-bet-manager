@@ -3,8 +3,8 @@ import pandas as pd
 from database import load_db
 from bt_tournoi import render_tournoi
 from bt_core import LIGUES_EU
-from onglets.bt_top10 import render_top10
-from onglets.bt_arena import render_arena
+from bt_top10 import render_top10
+from bt_arena import render_arena
 from i18n import get_lang
 
 @st.cache_resource
