@@ -24,6 +24,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     m2.metric(f"✈️ {eq2}", f"{t2:.1f}%", f"{fw} {100/max(1.0, t2):.2f}")
     tot = max(1.0, t1 + tn + t2)
     cands = [(f"1 DNB ({eq1})", f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1_b*(cn_b-1)/cn_b, round(t1*100/max(1.0, t1+t2), 1)), (f"2 DNB ({eq2})", f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2_b*(cn_b-1)/cn_b, round(t2*100/max(1.0, t1+t2), 1))] if dnb else [(f"Victoire {eq1} (1)", f"{eq1} Win (1)", tot/max(1.0, t1), c1_b, round(t1, 1)), ("Match Nul (N)", "Draw (X)", tot/max(1.0, tn), cn_b, round(tn, 1)), (f"Victoire {eq2} (2)", f"{eq2} Win (2)", tot/max(1.0, t2), c2_b, round(t2, 1))]
+    cands.sort(key=lambda x: x[4], reverse=True)
     found = False
     for idx, (lbl_db, lbl_en, c_th, c_re, pr_c) in enumerate(cands):
         disp, edge = (lbl_db if fr else lbl_en), ((c_re / c_th) - 1.0) * 100.0
@@ -51,4 +52,4 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, res.get("code", code_fd), ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)))
     if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
     score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
-                
+    
