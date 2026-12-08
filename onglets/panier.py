@@ -101,21 +101,38 @@ def render_panier(*args):
 
     if len(sel_cb) >= 2:
         st.divider()
-        c_tot = round(math.prod(x[2] for x in sel_cb), 2)
+        c_calc = round(math.prod(x[2] for x in sel_cb), 2)
         no_val = [x[1].get("Match", "Match") for x in sel_cb if not x[3]]
-        st.markdown(f"### 🎫 Combiné ({len(sel_cb)}) • Cote : **{c_tot:.2f}**" if fr else f"### 🎫 Accumulator ({len(sel_cb)}) • Odds: **{c_tot:.2f}**")
+        st.markdown(f"### 🎫 Combiné ({len(sel_cb)}) • Cote théorique : **{c_calc:.2f}**" if fr else f"### 🎫 Accumulator ({len(sel_cb)}) • Theoretical odds: **{c_calc:.2f}**")
         if no_val:
             st.warning(f"🛡️ **Bloqué** : **{', '.join(no_val)}** sans Value Bet." if fr else f"🛡️ **Locked**: **{', '.join(no_val)}** has no Value Bet.")
         else:
+            sel_sig = "_".join(str(x[0]) for x in sel_cb) + f"_{c_calc:.2f}"
+            col_c, col_m = st.columns(2)
+            c_tot = col_c.number_input("Cote bookmaker" if fr else "Bookmaker odds", min_value=1.01, max_value=10000.0, value=float(c_calc), step=0.01, key=f"pn_cb_cote_{sel_sig}")
+            c_tot = round(float(c_tot), 2)
+
             k_cb, edge_cb, align_cb = _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m)
-            st.caption(f"💎 Kelly pondéré : **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**)" if fr else f"💎 Weighted Kelly: **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**)")
-            cb_sig = "_".join(str(x[0]) for x in sel_cb) + f"_{c_tot:.2f}"
-            m_cb = st.number_input("Mise conseillée (€)" if fr else "Suggested stake (€)", 0.0, max(1.0, float(cap)), float(k_cb), step=0.10, key=f"pn_cb_mise_{cb_sig}")
+            diff_str = f" (`{c_tot - c_calc:+.2f}`)" if abs(c_tot - c_calc) >= 0.01 else ""
+            st.caption(f"💎 Kelly pondéré : **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**){diff_str}" if fr else f"💎 Weighted Kelly: **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**){diff_str}")
+
+            cb_sig = f"{sel_sig}_{c_tot:.2f}"
+            m_cb = col_m.number_input("Mise conseillée (€)" if fr else "Suggested stake (€)", 0.0, max(1.0, float(cap)), float(k_cb), step=0.10, key=f"pn_cb_mise_{cb_sig}")
             if m_cb <= 0.0:
                 st.button("🛑 Mise nulle (0.00 €)" if fr else "🛑 Zero stake (0.00 €)", key="pn_cb_blk", disabled=True, use_container_width=True)
             elif st.button(f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € → {round(m_cb * c_tot, 2):.2f} €)", key="pn_cb_go", type="primary", use_container_width=True):
                 mot = "👤 Humain" if all("Humain" in str(x[1].get("Moteur", "")) for x in sel_cb) else "🎫 Combiné"
-                paris.append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": sel_cb[0][1].get("Code", "CUP"), "Moteur": mot, "Match": " + ".join(x[1].get("Match", "") for x in sel_cb), "Pronostic": " | ".join(x[1].get("Pronostic", "") for x in sel_cb), "Cote": c_tot, "Mise (€)": round(float(m_cb), 2), "Statut": "⏳ En cours"})
+                paris.append({
+                    "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
+                    "Code": sel_cb[0][1].get("Code", "CUP"),
+                    "Moteur": mot,
+                    "Match": " + ".join(x[1].get("Match", "") for x in sel_cb),
+                    "Pronostic": " | ".join(x[1].get("Pronostic", "") for x in sel_cb),
+                    "Cote_init": c_calc,
+                    "Cote": c_tot,
+                    "Mise (€)": round(float(m_cb), 2),
+                    "Statut": "⏳ En cours",
+                })
                 for idx_del in sorted([x[0] for x in sel_cb], reverse=True):
                     paris.pop(idx_del)
                 u["paris"] = paris
@@ -131,4 +148,4 @@ def selftest(db: dict, user: str, fr: bool):
     sim.append({"Match": "Test FC", "Statut": "🛒 Panier", "Cote": 2.0, "Mise (€)": 1.0})
     sim.pop()
     return ("🛒 SelfTest Panier" if fr else "🛒 Bet Slip SelfTest", bool(uid), f"UID: {uid or 'KO'} • Ajout/Suppr OK")
-    
+        
