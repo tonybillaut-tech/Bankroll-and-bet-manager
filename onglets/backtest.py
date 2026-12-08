@@ -7,7 +7,6 @@ from bt_tournoi import render_tournoi
 from bt_duel import launch_duel_job
 from bt_chart import render_duel_svg
 from i18n import get_lang
-from theme import apply_theme, page_header
 
 try:
     from onglets.bt_core import LIGUES_EU, entrainer_csv
@@ -40,15 +39,9 @@ def _dt_cols(x):
     return next(iter(pts)), str(x.get("heure") or (pts[1] if len(pts) > 1 else "04:30 UTC"))
 
 def render_backtest():
-    # 1. Application du thème global (polices + fenêtres) avec l'accent bleu de cet onglet
-    apply_theme(accent_color="#2563EB")
-
     fr, db, jobs = (get_lang() == "fr"), load_db(), _bg_jobs()
-    page_header(
-        "📊",
-        "Backtest & Arène IA" if fr else "Backtest & AI Arena",
-        "Comparez les performances historiques et simulez des duels entre moteurs." if fr else "Compare historical performance and simulate AI duels."
-    )
+    st.subheader("📊 Backtest & Arène IA" if fr else "📊 Backtest & AI Arena")
+    st.caption("Comparez les performances historiques et simulez des duels entre moteurs." if fr else "Compare historical performance and simulate AI duels.")
 
     cdf = st.session_state.get("custom_df")
     has_c = isinstance(cdf, pd.DataFrame) and len(cdf) >= 65
@@ -64,7 +57,6 @@ def render_backtest():
     m_top, m_csv = "🏆 Top 10", "🧠 CSV"
     bt_modes = [m_duel, m_tour, m_top] + ([m_csv] if has_c else [])
 
-    # 2. Sélecteur de mode moderne (remplace les 4 boutons empilés)
     mode = st.segmented_control(
         "Mode",
         bt_modes,
@@ -88,7 +80,7 @@ def render_backtest():
         podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k in ("🤖 V4", "🦖 V5", "⚛️ V6", "👑 V7", "🌌 V8", "🧬 V9")], reverse=True)[:3]
 
         with st.container(border=True):
-            st.markdown(f'<div class="card-title">{"🏅 Podium Moyen Global" if fr else "🏅 Global Average Podium"}</div>', unsafe_allow_html=True)
+            st.markdown(f"**{'🏅 Podium Moyen Global' if fr else '🏅 Global Average Podium'}**")
             for col, med, (val, nom) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium):
                 col.metric(f"{med} {nom}", f"{val:+.1f}%")
 
@@ -112,9 +104,9 @@ def render_backtest():
         render_tournoi(db, jobs)
         return
 
-    # --- MODE DUEL & CSV (Fenêtre de configuration unifiée) ---
+    # --- MODE DUEL & CSV ---
     with st.container(border=True):
-        st.markdown(f'<div class="card-title">{"⚙️ Configuration de la simulation" if fr else "⚙️ Simulation Setup"}</div>', unsafe_allow_html=True)
+        st.markdown(f"**{'⚙️ Configuration de la simulation' if fr else '⚙️ Simulation Setup'}**")
         c_opt = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
         eu_opt = "🌍 Portefeuille EU (Top 8 ligues)" if fr else "🌍 EU Portfolio (Top 8 leagues)"
         lig = _pick("🏟️ Cible" if fr else "🏟️ Target", ([c_opt] if has_c else []) + [eu_opt] + list(CHAMPIONNATS.keys()), "bt_lig")
@@ -154,7 +146,7 @@ def render_backtest():
                 return
             launch_duel_job(db, jobs, cdf, lig, is_all, is_c, cap_i, marge, dnb, code_a, code_b, lbl_a, lbl_b, fr)
 
-    # --- RÉSULTATS DU DUEL (Fenêtre dédiée) ---
+    # --- RÉSULTATS DU DUEL ---
     if isinstance(cur_j, dict) and cur_j.get("err"):
         st.error(f"⚠️ {'Erreur Duel' if fr else 'Duel Error'} : {cur_j['err']}")
     if isinstance(cur_j, dict) and isinstance(cur_j.get("res"), dict):
@@ -165,11 +157,11 @@ def render_backtest():
         with st.container(border=True):
             diff_e = round(du["cb"] - du["ca"], 2)
             win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
-            st.markdown(f'<div class="card-title">🥊 Verdict ({du["lig"]}) — {win_txt}</div>', unsafe_allow_html=True)
+            st.markdown(f"**🥊 Verdict ({du['lig']}) — {win_txt}**")
             st.markdown(f"• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
             if isinstance(du.get("chart"), dict) and du["chart"]:
                 render_duel_svg(du["chart"])
 
 def selftest(db: dict, user: str, fr: bool):
     return ("📊 SelfTest Backtest" if fr else "📊 Backtest SelfTest", isinstance(db.get("_v4_meta", {}), dict) and len(LIGUES_EU) >= 8, f"{len(LIGUES_EU)} ligues EU")
-    
+                           
