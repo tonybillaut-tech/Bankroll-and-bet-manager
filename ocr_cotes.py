@@ -42,13 +42,11 @@ def _match_league(raw_val: str, cutoff: float = 0.40) -> str | None:
     if not val or val.lower() in ("null", "none"):
         return None
     ligues = list(CHAMPIONNATS.keys())
-    # 1. Correspondance directe sans tenir compte des émojis
     vl = re.sub(r"[^\w\s]", "", val).strip().lower()
     for l in ligues:
         ll = re.sub(r"[^\w\s]", "", l).strip().lower()
         if vl and (vl in ll or ll in vl):
             return l
-    # 2. Correspondance floue classique
     return _best_match(val, ligues, cutoff=cutoff)
 
 
@@ -164,7 +162,11 @@ def _apply_ocr_result(res_ocr: dict):
             res_ocr.get("kickoff", ""),
         )
         st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
-        st.session_state["_keep_cotes"] = (res_ocr["c1"], res_ocr["cn"], res_ocr["c2"])
+        c1, cn, c2 = float(res_ocr["c1"]), float(res_ocr["cn"]), float(res_ocr["c2"])
+        st.session_state["_keep_cotes"] = (c1, cn, c2)
+        st.session_state["cup_c1"] = c1
+        st.session_state["cup_cn"] = cn
+        st.session_state["cup_c2"] = c2
         st.rerun()
 
 
@@ -206,4 +208,4 @@ def render_ocr_box(fr: bool):
                 st.rerun()
         else:
             st.info(f"📋 {msg[1]}")
-                  
+    
