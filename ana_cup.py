@@ -24,11 +24,15 @@ def _cup_adj(t1, tn, t2, l1, l2, gap):
 def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     all_l = list(CHAMPIONNATS.keys())
-    l1_n, l2_n = pick_opt("🏠 Ligue Domicile", all_l, "a_cup_l1", 0), pick_opt("✈️ Ligue Extérieur", all_l, "a_cup_l2", 0)
+    l1_n = pick_opt("🏠 Ligue Domicile", all_l, "a_cup_l1", 0)
+    l2_n = pick_opt("✈️ Ligue Extérieur", all_l, "a_cup_l2", 0)
     fd1, fd2 = CHAMPIONNATS.get(l1_n), CHAMPIONNATS.get(l2_n)
     c1_f, c2_f = next(iter(fd1)), next(iter(fd2))
     gap = _TIER.get(c1_f, 1) - _TIER.get(c2_f, 1)
-    v4c = get_v4_params(db, fd1 if gap <= 0 else fd2)
+    v4c = dict(get_v4_params(db, fd1 if gap <= 0 else fd2))
+    if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict):
+        v4c["_v9_migrants"] = db["_v4_meta"].get("_v9_migrants", [])
+
     with st.spinner("Chargement des deux ligues..."):
         df1, e1 = fetch_matches(fd1)
         df2, e2 = (df1, e1) if fd1 == fd2 else fetch_matches(fd2)
@@ -50,17 +54,33 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     if gap != 0: st.info(f"⚖️ **Écart hiérarchique (D{_TIER.get(c1_f,1)} vs D{_TIER.get(c2_f,1)})** : ajustement de niveau actif.")
 
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
-    lv7, lv6 = ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
-    moteurs = [lv7, lv6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
-    cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, "🤖 V4 Méta-IA")]
-    if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7)])
+    lv9 = "🧬 V9 Genesis" if is_pro else "🔒 🧬 V9 Genesis (VIP)"
+    lv8 = "🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"
+    lv7 = "👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"
+    lv6 = "⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)"
+    moteurs = [lv9, lv8, lv7, lv6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
+    cb = [
+        (float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"),
+        (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, "🤖 V4 Méta-IA"),
+    ]
+    if is_pro:
+        cb.extend([
+            (float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6),
+            (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7),
+            (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8),
+            (float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0, lv9),
+        ])
     _, best_m = max(cb)
     sig = f"cup:{c1_f}:{c2_f}"
-    if st.session_state.get("_ana_last_lig") != sig or st.session_state.get("ana_moteur") not in moteurs: st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = sig, best_m
-    algo = st.radio(f"Moteur (🏆 Leader : {best_m})", moteurs, key="ana_moteur", horizontal=True)
+    if st.session_state.get("_ana_last_lig") != sig or st.session_state.get("ana_moteur") not in moteurs:
+        st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = sig, best_m
+    algo = st.selectbox(f"🧠 Moteur IA (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
 
     eq1, eq2 = pick_opt("🏠 Domicile", eqs1, "a_cup_e1", 0), pick_opt("✈️ Extérieur", eqs2, "a_cup_e2", 1 if eqs1 == eqs2 else 0)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
+
+    ko_cur = str(st.session_state.get("_keep_kickoff", "") or "")
+    if ko_cur: st.caption(f"🕒 **Coup d'envoi détecté :** {ko_cur}")
 
     # --- INJECTION AUTO OCR DES COTES EN MODE COUPE ---
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
@@ -73,7 +93,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     if st.button("🚀 Analyser le match de Coupe", type="primary", use_container_width=True):
         if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes."); return
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
-        if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
+        if any(x in algo for x in ("V6", "V7", "V8", "V9")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
         t1, tn, t2, l1, l2, _ = eval_match(algo, df, eq1, eq2, c1_b, cn_b, c2_b, dg, qc, ac, v4c)
@@ -87,17 +107,33 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         m1.metric(f"🏠 {eq1}", f"{t1:.1f}%", f"Juste {100/max(1.0, t1):.2f}")
         mn.metric("🤝 Nul", f"{tn:.1f}%", f"Juste {100/max(1.0, tn):.2f}")
         m2.metric(f"✈️ {eq2}", f"{t2:.1f}%", f"Juste {100/max(1.0, t2):.2f}")
+
         tot = max(1.0, t1 + tn + t2)
-        cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1_b*(cn_b-1)/cn_b), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2_b*(cn_b-1)/cn_b)] if dnb else [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1_b), ("Match Nul (N)", tot/max(1.0, tn), cn_b), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2_b)]
+        # Format : (probabilité_%, label, cote_juste, cote_bookmaker)
+        if dnb:
+            cands = [
+                (t1 * 100.0 / max(1.0, t1 + t2), f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1_b*(cn_b-1)/cn_b),
+                (t2 * 100.0 / max(1.0, t1 + t2), f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2_b*(cn_b-1)/cn_b),
+            ]
+        else:
+            cands = [
+                (t1, f"Victoire {eq1} (1)", tot/max(1.0, t1), c1_b),
+                (tn, "Match Nul (N)", tot/max(1.0, tn), cn_b),
+                (t2, f"Victoire {eq2} (2)", tot/max(1.0, t2), c2_b),
+            ]
+
+        # Tri par probabilité décroissante (l'issue la plus probable en premier)
+        cands.sort(key=lambda x: x[0], reverse=True)
+
         found = False
-        for lbl, c_th, c_re in cands:
+        for prob_pct, lbl, c_th, c_re in cands:
             edge = ((c_re / c_th) - 1.0) * 100.0
             if edge >= 8.0 and c_re >= 1.50:
                 found = True
                 kelly_base = min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m
                 mkt_ratio = min(1.0, float(c_th) / max(1.01, float(c_re)))
                 mise = round(max(0.50, kelly_base * mkt_ratio), 2) if cap >= 0.50 else 0.0
-                st.success(f"💎 **VALUE BET : {lbl}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Mise : **{mise:.2f} €**")
+                st.success(f"💎 **VALUE BET : {lbl}** ({prob_pct:.1f}%) • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Mise : **{mise:.2f} €**")
                 ab1, ab2, ab3 = st.columns(3)
                 if ab1.button("➕ Combiné", key=f"cbc_{lbl}", use_container_width=True): add_combo(f"{eq1} vs {eq2}", lbl, c_re, 1.0 / max(1.01, c_th), "CUP", "🤖 IA"); st.rerun()
                 if ab2.button("📝 Brouillon", key=f"brc_{lbl}", use_container_width=True):
@@ -110,12 +146,4 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         with st.expander("👤 Pari humain simple (miser ou brouillon)", expanded=False):
             opts = {f"1 • {eq1} @{c1_b:.2f}": (f"Victoire {eq1} (1)", c1_b), f"N • Nul @{cn_b:.2f}": ("Match Nul (N)", cn_b), f"2 • {eq2} @{c2_b:.2f}": (f"Victoire {eq2} (2)", c2_b)}
             ch = st.selectbox("Choix", list(opts.keys()), key=f"mc_ch_{eq1}_{eq2}")
-            m_val = st.number_input("Mise (€)", 0.50, max(1.0, float(cap)), min(max(0.50, round(cap * 0.02, 2)), max(0.50, float(cap))), step=0.50, key=f"mc_v_{eq1}_{eq2}")
-            lbl_m, cote_m = opts[ch]
-            b1, b2 = st.columns(2)
-            if b1.button("📝 Brouillon", key=f"mc_br_{eq1}_{eq2}", use_container_width=True):
-                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Cote_init": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "📝 Brouillon"})
-                db[user] = u; save_db(db); st.session_state["flash_msg"] = f"📝 Brouillon Coupe : {lbl_m} @ {cote_m:.2f}"; st.rerun()
-            if b2.button(f"📥 Valider ({m_val:.2f} €)", key=f"mc_ok_{eq1}_{eq2}", use_container_width=True):
-                u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
-    
+                    
