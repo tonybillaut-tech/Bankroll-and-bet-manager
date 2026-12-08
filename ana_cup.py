@@ -63,19 +63,16 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
 
     # --- INJECTION AUTO OCR DES COTES EN MODE COUPE ---
-    keep_c = st.session_state.pop("_keep_cotes", None)
-    def_c1 = float(keep_c[0]) if keep_c else None
-    def_cn = float(keep_c[1]) if keep_c else None
-    def_c2 = float(keep_c[2]) if keep_c else None
-
+    kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
     k1, kn, k2 = st.columns(3)
-    c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=def_c1, placeholder="2.10", step=0.05)
-    cn_b = kn.number_input("Cote N", 1.01, 50.0, value=def_cn, placeholder="3.30", step=0.05)
-    c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=def_c2, placeholder="3.40", step=0.05)
+    c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=float(kc1) if kc1 else None, placeholder="2.10", step=0.05, key="cup_c1")
+    cn_b = kn.number_input("Cote N", 1.01, 50.0, value=float(kcn) if kcn else None, placeholder="3.30", step=0.05, key="cup_cn")
+    c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=float(kc2) if kc2 else None, placeholder="3.40", step=0.05, key="cup_c2")
     dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
 
     if st.button("🚀 Analyser le match de Coupe", type="primary", use_container_width=True):
         if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes."); return
+        st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
         if ("V6" in algo or "V7" in algo) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
@@ -121,5 +118,4 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
                 db[user] = u; save_db(db); st.session_state["flash_msg"] = f"📝 Brouillon Coupe : {lbl_m} @ {cote_m:.2f}"; st.rerun()
             if b2.button(f"📥 Valider ({m_val:.2f} €)", key=f"mc_ok_{eq1}_{eq2}", use_container_width=True):
                 u.setdefault("paris", []).append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": "CUP", "Moteur": "👤 Humain", "Match": f"{eq1} vs {eq2}", "Pronostic": lbl_m, "Cote": round(float(cote_m), 2), "Mise (€)": round(float(m_val), 2), "Statut": "⏳ En cours"})
-                db[user] = u; save_db(db); st.session_state["flash_msg"] = f"✅ Pari humain Coupe : {lbl_m} @ {cote_m:.2f}"; st.rerun()
     
