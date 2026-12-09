@@ -49,9 +49,6 @@ def render_analyse(*args):
     render_ocr_box(fr) # scan_bookmaker_image()
 
     st.session_state.setdefault("tgl_cup", False)
-    if st.session_state.pop("_ocr_force_cup", False):
-        st.session_state["tgl_cup"] = True
-
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", key="tgl_cup"):
         render_cup(db, user, u, cap, is_pro, essai, dd_m); return
 
@@ -73,11 +70,7 @@ def render_analyse(*args):
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
         missing = ([ocr_t[0]] if not m1 else []) + ([ocr_t[1]] if not m2 else [])
         if missing:
-            if st.session_state.get("a_cup_l1") and st.session_state.get("a_cup_l2"):
-                st.session_state["_ocr_teams_cup"] = ocr_t
-                st.session_state["_ocr_force_cup"] = True
-                st.rerun()
-            st.error(f"⚠️ **Équipe introuvable dans {ligue} :** {', '.join(missing)}. Utilise le **Mode Coupe** ou importe un CSV à jour." if fr else f"⚠️ **Team not found in {ligue}:** {', '.join(missing)}. Use **Cup Mode** or upload a CSV.")
+            st.error(f"⚠️ **Équipe introuvable dans {ligue} :** {', '.join(missing)}. Change la compétition, active le **Mode Coupe** ou importe un CSV à jour." if fr else f"⚠️ **Team not found in {ligue}:** {', '.join(missing)}. Change competition, enable **Cup Mode**, or upload a CSV.")
         else:
             st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
             st.success(f"📸 **Capture reconnue :** {m1} vs {m2}" + (f" • 🕒 **{ocr_t[2]}**" if len(ocr_t) >= 3 and ocr_t[2] else ""))
