@@ -1,5 +1,5 @@
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from algo_v5 import run_evolution
 from quant import evolve_quant
 from apex import evolve_apex
@@ -13,6 +13,11 @@ if __name__ == "__main__":
     t0, db = time.time(), load_db()
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
         db["_v4_meta"] = {}
+
+    if not db["_v4_meta"].get("_v9_clean_init"):
+        db["_v4_meta"] = {"_v9_clean_init": True}
+        push_sb(db["_v4_meta"])
+        print("🧹 Réinitialisation unique : base vierge pour V4 à V9 !", flush=True)
 
     migrant_pool = db["_v4_meta"].get("_v9_migrants") if isinstance(db["_v4_meta"].get("_v9_migrants"), list) else []
     grille = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
@@ -98,7 +103,7 @@ if __name__ == "__main__":
         db["_v4_meta"]["_last_tournoi"] = fm["_last_tournoi"]
 
     dur_min = round((time.time() - t0) / 60.0, 1)
-    now_utc = datetime.utcnow()
+    now_utc = datetime.now(timezone.utc)
     m5, m6, m7, m8, m9 = [round(sum(x) / max(1, len(x)), 1) for x in (v5_l, v6_l, v7_l, v8_l, v9_l)]
     rapport = f"📋 {now_utc.strftime('%d/%m/%Y • %H:%M UTC')} — {ligues_ok}/{len(LIGUES)} • 🦖 {m5:+.1f}% • ⚛️ {m6:+.1f}% • 👑 {m7:+.1f}% • 🌌 {m8:+.1f}% • 🧬 {m9:+.1f}% • Top : {top_txt}"
     db["_v4_meta"]["_last_report"] = rapport
