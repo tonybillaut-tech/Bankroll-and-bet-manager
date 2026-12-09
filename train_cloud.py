@@ -9,6 +9,17 @@ from genesis import evolve_genesis
 from database import load_db
 from cloud_io import LIGUES, fetch_data, push_sb
 
+def _kelly_sim(cap, ct, cr):
+    edge = ((cr / ct) - 1.0) * 100.0
+    if edge < 5.0 or cap <= 1.0 or cr <= 1.01:
+        return 0.0
+    p_win = min(0.99, max(0.01, 1.0 / ct))
+    kelly_frac = max(0.0, ((p_win * cr) - 1.0) / max(0.05, cr - 1.0))
+    kelly_base = min(cap * 0.05, cap * kelly_frac)
+    mkt_ratio = min(1.0, float(ct) / max(1.01, float(cr)))
+    eff = 0.5 if edge < 8.0 else 1.0
+    return kelly_base * mkt_ratio * eff
+
 def simuler_v4(df, C_val, alpha):
     cap, mise_tot, paris = 100.0, 0.0, 0
     has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df.columns)
@@ -17,8 +28,8 @@ def simuler_v4(df, C_val, alpha):
         t3v, t3n, t3d, _, _ = calc_v4_meta(df.iloc[:max(60, (i // 30) * 30)], row["HomeTeam"], row["AwayTeam"], C_val=C_val, alpha=alpha)
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
         for side, ct, cr in [("H", 1 + t3d / t3v, c1_o * (cn_o - 1) / cn_o), ("A", 1 + t3v / t3d, c2_o * (cn_o - 1) / cn_o)]:
-            if cr > ct * 1.10 and 1.90 <= cr <= 3.50 and cap > 1.0:
-                m = min(cap, ((cap * 0.05) * (cr / 2.0)) / max(0.1, cr - 1.0)) * min(1.0, float(ct) / max(1.01, float(cr)))
+            m = _kelly_sim(cap, ct, cr)
+            if m > 0.0:
                 paris += 1; mise_tot += m
                 cap += m * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -m)
                 break
@@ -33,8 +44,8 @@ def eval_darwin(df, genome, elo_dict):
         t3v, t3n, t3d, _, _ = predict_with_genome(genome, feat)
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
         for side, ct, cr in [("H", 1 + t3d / t3v, c1_o * (cn_o - 1) / cn_o), ("A", 1 + t3v / t3d, c2_o * (cn_o - 1) / cn_o)]:
-            if cr > ct * 1.10 and 1.90 <= cr <= 3.50 and cap > 1.0:
-                m = min(cap, ((cap * 0.05) * (cr / 2.0)) / max(0.1, cr - 1.0)) * min(1.0, float(ct) / max(1.01, float(cr)))
+            m = _kelly_sim(cap, ct, cr)
+            if m > 0.0:
                 paris += 1; mise_tot += m
                 cap += m * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -m)
                 break
@@ -105,4 +116,3 @@ if __name__ == "__main__":
     logs.insert(0, {"date": nu.strftime("%d/%m/%Y"), "heure": nu.strftime("%H:%M UTC"), "duree": f"{round((time.time() - t0) / 60.0, 1)} min", "ligues": f"{ligues_ok}/{len(LIGUES)}", "records": int(records), "v5": round(sum(v5_l)/max(1, len(v5_l)), 1), "v6": round(sum(v6_l)/max(1, len(v6_l)), 1), "v7": round(sum(v7_l)/max(1, len(v7_l)), 1), "v8": round(sum(v8_l)/max(1, len(v8_l)), 1), "v9": round(sum(v9_l)/max(1, len(v9_l)), 1), "top": top_txt, "notes": det[:8]})
     db["_v4_meta"]["_train_logs"] = logs[:20]
     push_sb(db["_v4_meta"])
-                   
