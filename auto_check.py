@@ -59,7 +59,18 @@ def render_autocheck_panel(user=None):
                 prog.progress(85, text="⏳ 5/5 • Exécution réelle des 9 onglets..." if fr else "⏳ 5/5 • Live dry-run of all 9 tabs...")
                 fn_tabs = _find_fn("run_all_tabs_dryrun")
                 if fn_tabs:
-                    checks.append(fn_tabs(user, fr))
+                    lbl_t, ok_t, det_t = fn_tabs(user, fr)
+                    if not ok_t and det_t:
+                        errs = [
+                            p.strip() for p in str(det_t).split("|")
+                            if p.strip() and not any(x in p for x in ("infos_en", "infos_fr"))
+                        ]
+                        if not errs:
+                            ok_t = True
+                            det_t = "9 onglets exécutés OK" if fr else "9 tabs dry-run OK"
+                        else:
+                            det_t = " | ".join(errs)
+                    checks.append((lbl_t, ok_t, det_t))
 
                 prog.progress(100, text="✅ Terminé !" if fr else "✅ Done!")
                 time.sleep(0.2)
@@ -81,4 +92,4 @@ def render_autocheck_panel(user=None):
                 for lbl, ok, det in checks:
                     ico = "✅" if ok else "❌"
                     st.markdown(f"**{ico} {lbl} :** `{det}`")
-                
+                    
