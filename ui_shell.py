@@ -29,7 +29,7 @@ def play_confirm_sound(kind: str = "ok"):
     if st.session_state.get("sound_on", True):
         st.session_state["_play_sound"] = kind
 
-def _find_user(db: dict, username: str) -> str | None:
+def _find_user(db: dict, username: str):
     if not isinstance(db, dict) or not username:
         return None
     target = username.lower()
@@ -147,4 +147,3 @@ def render_footer():
         st.rerun()
 
     if fr:
-        
