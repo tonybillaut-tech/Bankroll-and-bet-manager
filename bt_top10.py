@@ -32,14 +32,47 @@ def render_top10(db: dict, fr: bool):
 
     st.dataframe(df_top, use_container_width=True, hide_index=True)
 
-    t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
-    with st.expander("🧬 Journal Auto-Trains (04h30)" if fr else "🧬 Nightly Auto-Train Logs", expanded=False):
+    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
+    t_logs = meta.get("_train_logs") if isinstance(meta.get("_train_logs"), list) and meta.get("_train_logs") else meta.get("_train_history")
+
+    with st.expander("🧬 Journal Auto-Trains (04h30)" if fr else "🧬 Nightly Auto-Train Logs", expanded=True):
         if isinstance(t_logs, list) and t_logs:
-            st.dataframe(pd.DataFrame([{"Date": _dt_cols(x)[0], ("Heure" if fr else "Time"): _dt_cols(x)[1], ("Durée" if fr else "Duration"): str(x.get("duree", "—"))} for x in t_logs]), use_container_width=True, hide_index=True)
-            if st.button("📋 Rapport dernier cycle" if fr else "📋 Last cycle report", key="btn_rep_at", use_container_width=True):
-                st.session_state["show_at_rep"] = not st.session_state.get("show_at_rep", False)
-            if st.session_state.get("show_at_rep", False):
-                cur = next(iter(t_logs)); dc, hc = _dt_cols(cur)
-                v9_s = f" • 🧬 **{float(cur['v9']):+.1f}%**" if cur.get("v9") is not None else ""
-                st.info(f"**📋 {dc} • {hc}** — {cur.get('ligues', f'{len(df_top)}/{len(df_top)}')} • 🦖 **{float(cur.get('v5', 0)):+.1f}%** • ⚛️ **{float(cur.get('v6', 0)):+.1f}%** • 👑 **{float(cur.get('v7', 0)):+.1f}%** • 🌌 **{float(cur.get('v8', 0)):+.1f}%**{v9_s} • Top : {_fmt_flag(cur.get('top', '—'))}")
-                
+            df_j = pd.DataFrame([
+                {
+                    "Date": _dt_cols(x)[0],
+                    ("Heure" if fr else "Time"): _dt_cols(x)[1],
+                    ("Durée" if fr else "Duration"): str(x.get("duree", "—")),
+                    "Records": x.get("records", "—"),
+                }
+                for x in t_logs
+            ])
+            st.dataframe(df_j, use_container_width=True, hide_index=True)
+        else:
+            st.caption("Aucun cycle enregistré pour le moment." if fr else "No cycle recorded yet.")
+
+    if isinstance(t_logs, list) and t_logs and t_logs[0].get("v5") is not None:
+        cur = t_logs[0]
+        dc, hc = _dt_cols(cur)
+        rm = cur.get("rec_m") if isinstance(cur.get("rec_m"), dict) else {}
+        lig_s = cur.get("ligues", f"{len(df_top)}/{len(df_top)}")
+        rec_s = f" • **{cur['records']}** records" if cur.get("records") is not None else ""
+        par_s = f" • **{cur['paris_oos']}** paris OOS" if cur.get("paris_oos") is not None else ""
+        mig_s = f" ({cur['migrants']} migrants)" if cur.get("migrants") is not None else ""
+        top3_s = cur.get("top3") or _fmt_flag(cur.get("top", "—"))
+        for c_code, flag in _FLAGS.items():
+            top3_s = top3_s.replace(f"{c_code} (", f"{flag} {c_code} (")
+
+        with st.container(border=True):
+            st.markdown(f"**📋 {'Rapport complet du dernier cycle' if fr else 'Full Last Cycle Report'} — {dc} • {hc}**")
+            st.caption(f"{lig_s} {'ligues actives' if fr else 'active leagues'}{rec_s}{par_s}")
+            c1, c2, c3 = st.columns(3)
+            c1.markdown(f"🤖 **V4** : `{float(cur.get('v4', 0)):+.1f}%` ({rm.get('v4', '—')} rec)")
+            c2.markdown(f"🦖 **V5** : `{float(cur.get('v5', 0)):+.1f}%` ({rm.get('v5', '—')} rec)")
+            c3.markdown(f"⚛️ **V6** : `{float(cur.get('v6', 0)):+.1f}%` ({rm.get('v6', '—')} rec)")
+            c4, c5, c6 = st.columns(3)
+            c4.markdown(f"👑 **V7** : `{float(cur.get('v7', 0)):+.1f}%` ({rm.get('v7', '—')} rec)")
+            c5.markdown(f"🌌 **V8** : `{float(cur.get('v8', 0)):+.1f}%` ({rm.get('v8', '—')} rec)")
+            c6.markdown(f"🧬 **V9** : `{float(cur.get('v9', 0)):+.1f}%` ({rm.get('v9', '—')} rec){mig_s}")
+            st.markdown(f"🏆 **{'Top ligues' if fr else 'Top leagues'}** : {top3_s}")
+    elif isinstance(meta.get("_last_report"), str) and meta.get("_last_report"):
+        st.info(meta["_last_report"])
