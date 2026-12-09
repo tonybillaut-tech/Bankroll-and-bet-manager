@@ -16,7 +16,7 @@ def check_files_and_modules(fr: bool) -> list:
         ("onglets/analyse.py", ("render_ana_result(", "scan_bookmaker_image(", "ana_form_")),
         ("onglets/stats.py", ("render_hall_of_fame(", "render_stats_perso(")),
         ("onglets/panier.py", ("render_panier_best(", "kickoff_sort_key(", "c3_saved", "st.rerun()")),
-        ("onglets/infos.py", ("Dixon-Coles", "Kelly")),
+        ("onglets/infos.py", ("show_fr", "show_en", "render_guide")),
         ("bk_view.py", ("en_cours", "st.rerun()")),
         ("hof_view.py", ("def render_hall_of_fame", "qualifying")),
         ("stats_perso.py", ("def render_stats_perso", "_render_block")),
@@ -24,7 +24,7 @@ def check_files_and_modules(fr: bool) -> list:
     ]
     broken, loaded = [], 0
     for _, mn, _ in pkgutil.iter_modules(["onglets"]):
-        if mn == "bt_core": continue
+        if mn in ("bt_core", "infos_fr", "infos_en"): continue
         try:
             mod = importlib.import_module(f"onglets.{mn}")
             importlib.reload(mod)
@@ -93,3 +93,4 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     ok_ocr = (m1 == "Paris SG" and m2 == "Marseille" and "/" in _format_kickoff("Demain 21h00") and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem)
     out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
     return out
+    
