@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 from PIL import Image
 import streamlit as st
 from moteur import CHAMPIONNATS
+from database import load_db, save_db
 
 try:
     from onglets.team_aliases import best_team_match as _best_match
@@ -102,13 +103,86 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
     return _best_match(home_raw, eqs, 0.58), _best_match(away_raw, eqs, 0.58)
 
+def _auto_update_clv_from_ocr(res_ocr: dict) -> str:
+    """Met à jour Cote_close et clv_percent sur les paris actifs correspondant au match scanné."""
+    h_raw = str(res_ocr.get("home_raw") or "").strip()
+    a_raw = str(res_ocr.get("away_raw") or "").strip()
+    c1, cn, c2 = float(res_ocr.get("c1") or 0), float(res_ocr.get("cn") or 0), float(res_ocr.get("c2") or 0)
+    if not (h_raw and a_raw and c1 > 1.0 and cn > 1.0 and c2 > 1.0):
+        return ""
+
+    db = load_db()
+    if not isinstance(db, dict):
+        return ""
+    uid = ""
+    vu = {k.lower(): k for k in db if k != "_v4_meta"}
+    for val in st.session_state.values():
+        if isinstance(val, str):
+            s = val.strip().lower()
+            if s in vu: uid = vu[s]; break
+            if f"user_{s}" in vu: uid = vu[f"user_{s}"]; break
+    if not uid or not isinstance(db.get(uid), dict):
+        return ""
+
+    plist = db[uid].get("paris")
+    if not isinstance(plist, list):
+        return ""
+
+    updates = []
+    for p in plist:
+        if not isinstance(p, dict):
+            continue
+        st_p = str(p.get("Statut", ""))
+        if any(k in st_p for k in ("✅", "❌", "Gagné", "Perdu", "Remboursé", "Annulé")):
+            continue
+        m_clean = re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).strip()
+        if " vs " not in m_clean:
+            continue
+        eq_h, eq_a = [x.strip() for x in m_clean.split(" vs ", 1)]
+        if not (_best_match(h_raw, [eq_h], 0.58) and _best_match(a_raw, [eq_a], 0.58)):
+            continue
+
+        pr = str(p.get("Pronostic", ""))
+        c_close = 0.0
+        if "DNB" in pr:
+            if "(1)" in pr or pr.startswith("1 "):
+                c_close = round(c1 * (cn - 1.0) / cn, 2)
+            elif "(2)" in pr or pr.startswith("2 "):
+                c_close = round(c2 * (cn - 1.0) / cn, 2)
+        elif "(1)" in pr:
+            c_close = c1
+        elif "(N)" in pr:
+            c_close = cn
+        elif "(2)" in pr:
+            c_close = c2
+
+        if c_close > 1.0:
+            c_init = float(p.get("Cote_init") or p.get("Cote") or c_close)
+            clv = round(((c_init / c_close) - 1.0) * 100.0, 2)
+            p["Cote_init"] = round(c_init, 2)
+            p["Cote_close"] = round(c_close, 2)
+            p["clv_percent"] = clv
+            if "Panier" in st_p or "🛒" in st_p:
+                p["Cote"] = round(c_close, 2)
+                p["Cotes3"] = [c1, cn, c2]
+            updates.append(f"{eq_h} vs {eq_a} ({pr}) : {c_init:.2f} → {c_close:.2f} (CLV {clv:+.1f}%)")
+
+    if updates:
+        save_db(db)
+        return " | ".join(updates)
+    return ""
+
 def _apply_ocr_result(res_ocr: dict):
     if res_ocr.get("err"):
         st.session_state["_ocr_msg"] = ("err", res_ocr["err"])
         return
+    clv_info = _auto_update_clv_from_ocr(res_ocr)
     lig_det = res_ocr.get("ligue", "")
     is_coupe = bool(res_ocr.get("is_cup")) or any(w in lig_det.lower() for w in ("champions", "europa", "conference", "coupe", "cup"))
-    st.session_state["_ocr_msg"] = ("ok", f"{lig_det} : {res_ocr.get('home_raw')} vs {res_ocr.get('away_raw')} ({res_ocr.get('c1')}/{res_ocr.get('cn')}/{res_ocr.get('c2')})")
+    ok_txt = f"{lig_det} : {res_ocr.get('home_raw')} vs {res_ocr.get('away_raw')} ({res_ocr.get('c1')}/{res_ocr.get('cn')}/{res_ocr.get('c2')})"
+    if clv_info:
+        ok_txt += f"\n\n📈 **CLV actualisée automatiquement :** {clv_info}"
+    st.session_state["_ocr_msg"] = ("ok", ok_txt)
     st.session_state.pop("last_ana", None)
     st.session_state.pop("last_cup", None)
     if lig_det: st.session_state["a_lig"] = lig_det
@@ -122,34 +196,3 @@ def _apply_ocr_result(res_ocr: dict):
     st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
     c1, cn, c2 = float(res_ocr["c1"]), float(res_ocr["cn"]), float(res_ocr["c2"])
     st.session_state["_keep_cotes"] = (c1, cn, c2)
-    st.session_state["cup_c1"], st.session_state["cup_cn"], st.session_state["cup_c2"] = c1, cn, c2
-    st.rerun()
-
-def render_ocr_box(fr: bool):
-    cap_img = st.file_uploader("📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
-    if cap_img is not None:
-        raw = cap_img.getvalue()
-        sig = hashlib.md5(raw).hexdigest()
-        if st.session_state.get("_last_ocr_sig") != sig:
-            st.session_state["_last_ocr_sig"] = sig
-            bar = st.progress(40, text="🤖 Analyse IA Vision..." if fr else "🤖 AI Vision reading...")
-            res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
-            bar.empty()
-            _apply_ocr_result(res_ocr)
-    c_txt, c_btn = st.columns((3, 1))
-    raw_txt = c_txt.text_input("📋 Ou colle le texte du match" if fr else "📋 Or paste match text", key="ocr_txt_in", label_visibility="collapsed", placeholder="📋 Colle match + cotes (ex: Real - Barça 2.10 3.40 3.20)" if fr else "📋 Paste match + odds")
-    if c_btn.button("⚡ Remplir" if fr else "⚡ Fill", key="ocr_txt_go", use_container_width=True) and raw_txt.strip():
-        bar = st.progress(40, text="🤖 Lecture IA..." if fr else "🤖 AI parsing...")
-        res_ocr = _call_gemini([{"text": f"Texte bookmaker : {raw_txt.strip()}"}])
-        bar.empty()
-        _apply_ocr_result(res_ocr)
-    msg = st.session_state.get("_ocr_msg")
-    if isinstance(msg, tuple):
-        if msg[0] == "err":
-            st.error(msg[1])
-            if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", type="primary", use_container_width=True):
-                st.session_state.pop("_last_ocr_sig", None)
-                st.session_state.pop("_ocr_msg", None)
-                st.rerun()
-        else:
-            st.info(f"📋 {msg[1]}")
