@@ -60,7 +60,7 @@ def run_api_checks():
         results.append("Odds (Manquant)")
         all_ok = False
 
-    # 4. Vérification GitHub (GH_TOKEN)
+    # 4. Vérification GitHub (GH_TOKEN - Fine-grained sur le dépôt)
     gh_token = st.secrets.get("GH_TOKEN")
     if gh_token:
         try:
@@ -88,7 +88,10 @@ def run_api_checks():
     if sb_id and sb_key:
         try:
             url = f"https://{sb_id}.supabase.co/rest/v1/"
-            headers = {"apikey": sb_key, "Authorization": f"Bearer {sb_key}"}
+            headers = {
+                "apikey": sb_key,
+                "Authorization": f"Bearer {sb_key}"
+            }
             r = requests.get(url, headers=headers, timeout=10)
             if r.status_code in (200, 404):
                 results.append("Supabase OK")
@@ -105,7 +108,7 @@ def run_api_checks():
     summary = " • ".join(results)
     return all_ok, summary
 
-def render_auto_check():
+def render_autocheck_panel(user=None):
     all_ok, summary = run_api_checks()
     if all_ok:
         st.success(f"✅ APIs opérationnelles : {summary}")
