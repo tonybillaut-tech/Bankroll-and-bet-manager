@@ -9,7 +9,8 @@ def run_api_checks():
     gemini_key = st.secrets.get("GEMINI_API_KEY")
     if gemini_key:
         try:
-            url = "https://googleapis.com" + "/v1beta/models?key=" + str(gemini_key).strip()
+            host = "generativelanguage." + "googleapis.com"
+            url = f"https://{host}/v1beta/models?key={str(gemini_key).strip()}"
             r = requests.get(url, timeout=10)
             if r.status_code == 200:
                 results.append("Gemini OK")
@@ -27,7 +28,8 @@ def run_api_checks():
     fd_token = st.secrets.get("FD_TOKEN")
     if fd_token:
         try:
-            url = "https://football-data.org" + "/v4/competitions"
+            host = "api." + "football-data.org"
+            url = f"https://{host}/v4/competitions"
             headers = {"X-Auth-Token": str(fd_token).strip()}
             r = requests.get(url, headers=headers, timeout=10)
             if r.status_code == 200:
@@ -46,7 +48,8 @@ def run_api_checks():
     odds_key = st.secrets.get("ODDS_API_KEY")
     if odds_key:
         try:
-            url = "https://the-odds-api.com" + "/v4/sports/?apiKey=" + str(odds_key).strip()
+            host = "api." + "the-odds-api.com"
+            url = f"https://{host}/v4/sports/?apiKey={str(odds_key).strip()}"
             r = requests.get(url, timeout=10)
             if r.status_code == 200:
                 results.append("Odds OK")
@@ -64,7 +67,8 @@ def run_api_checks():
     gh_token = st.secrets.get("GH_TOKEN")
     if gh_token:
         try:
-            url = "https://github.com" + "/repos/tonybillaut-tech/Bankroll-and-bet-manager"
+            host = "api." + "github.com"
+            url = f"https://{host}/repos/tonybillaut-tech/Bankroll-and-bet-manager"
             headers = {
                 "Authorization": f"Bearer {str(gh_token).strip()}",
                 "Accept": "application/vnd.github+json"
