@@ -68,6 +68,15 @@ def eval_darwin(df, genome, elo_dict, start_idx=60):
 if __name__ == "__main__":
     t0, db = time.time(), load_db()
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict): db["_v4_meta"] = {}
+    if not db["_v4_meta"].get("_oos_reset_done"):
+        print("🔄 Remise à zéro unique des anciens records pour équité Out-of-Sample...", flush=True)
+        for k_lig, val_lig in db["_v4_meta"].items():
+            if isinstance(val_lig, dict) and not k_lig.startswith("_"):
+                for rk in ("roi_bt", "paris_bt", "darwin_roi", "darwin_paris", "quant_roi", "quant_paris", "apex_roi", "apex_paris", "oracle_roi", "oracle_paris", "genesis_roi", "genesis_paris"):
+                    val_lig.pop(rk, None)
+        db["_v4_meta"].pop("_v9_migrants", None)
+        db["_v4_meta"]["_oos_reset_done"] = True
+
     migrant_pool = db["_v4_meta"].get("_v9_migrants") if isinstance(db["_v4_meta"].get("_v9_migrants"), list) else []
     grille = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
     records = ligues_ok = 0
@@ -100,18 +109,18 @@ if __name__ == "__main__":
             if not _is_better(broi, bp, old.get("roi_bt"), old.get("paris_bt"), old.get("trained")):
                 bc, ba, bp, broi = old.get("C", bc), old.get("alpha", ba), old.get("paris_bt", bp), float(old.get("roi_bt", broi))
             if not _is_better(rv5, pv5, old.get("darwin_roi"), old.get("darwin_paris"), bool(old.get("darwin_genes"))):
-                fg, fv5, fp5, tag = old["darwin_genes"], float(old["darwin_roi"]), old.get("darwin_paris", pv5), "Keep"
+                fg, fv5, fp5, tag = old["darwin_genes"], float(old.get("darwin_roi", rv5)), old.get("darwin_paris", pv5), "Keep"
             else:
                 fg, fv5, fp5, tag = [round(float(g), 4) for g in bg], round(float(rv5), 1), int(pv5), "New"; records += 1
             if not _is_better(rqc, pqc, old.get("quant_roi"), old.get("quant_paris"), bool(old.get("quant_params"))):
-                fq, fqr, fqp = old["quant_params"], float(old["quant_roi"]), old.get("quant_paris", pqc)
+                fq, fqr, fqp = old["quant_params"], float(old.get("quant_roi", rqc)), old.get("quant_paris", pqc)
             else:
                 fq, fqr, fqp = bqc, round(float(rqc), 1), int(pqc); records += 1
 
             bax, _, _ = evolve_apex(df_train, darwin_genes=fg, quant_params=fq, seed_apex=old.get("apex_params"), n_iter=45)
             _, rax, pax = evolve_apex(df.iloc[max(0, split_idx - 60):].reset_index(drop=True), darwin_genes=fg, quant_params=fq, seed_apex=bax, n_iter=1)
             if not _is_better(rax, pax, old.get("apex_roi"), old.get("apex_paris"), bool(old.get("apex_params"))):
-                fax, faxr, faxp = old["apex_params"], float(old["apex_roi"]), old.get("apex_paris", pax)
+                fax, faxr, faxp = old["apex_params"], float(old.get("apex_roi", rax)), old.get("apex_paris", pax)
             else:
                 fax, faxr, faxp = bax, round(float(rax), 1), int(pax); records += 1
 
@@ -119,14 +128,14 @@ if __name__ == "__main__":
             bor, _, _ = evolve_oracle(df_train, v4c=mt, seed_oracle=old.get("oracle_params"), n_iter=40)
             _, ror, por = evolve_oracle(df.iloc[max(0, split_idx - 60):].reset_index(drop=True), v4c=mt, seed_oracle=bor, n_iter=1)
             if not _is_better(ror, por, old.get("oracle_roi"), old.get("oracle_paris"), bool(old.get("oracle_params"))):
-                for_, forr, forp = old["oracle_params"], float(old["oracle_roi"]), old.get("oracle_paris", por)
+                for_, forr, forp = old["oracle_params"], float(old.get("oracle_roi", ror)), old.get("oracle_paris", por)
             else:
                 for_, forr, forp = bor, round(float(ror), 1), int(por); records += 1
 
             bgn, _, _ = evolve_genesis(df_train, seed_genes=old.get("genesis_genes"), migrant_pool=migrant_pool, n_pop=45, n_gen=24)
             _, rgn, pgn = evolve_genesis(df.iloc[max(0, split_idx - 60):].reset_index(drop=True), seed_genes=bgn, migrant_pool=migrant_pool, n_pop=8, n_gen=1)
             if not _is_better(rgn, pgn, old.get("genesis_roi"), old.get("genesis_paris"), bool(old.get("genesis_genes"))):
-                fgn, fgnr, fgnp = old["genesis_genes"], float(old["genesis_roi"]), old.get("genesis_paris", pgn)
+                fgn, fgnr, fgnp = old["genesis_genes"], float(old.get("genesis_roi", rgn)), old.get("genesis_paris", pgn)
             else:
                 fgn, fgnr, fgnp = [round(float(x), 4) for x in bgn], round(float(rgn), 1), int(pgn); records += 1
             if fgnp >= MIN_BETS_OOS: v9_champs.append((_reliable_score(fgnr, fgnp), fgn))
@@ -145,8 +154,3 @@ if __name__ == "__main__":
     if v9_champs: db["_v4_meta"]["_v9_migrants"] = [g for _, g in v9_champs[:6]]
     fm = (load_db() or {}).get("_v4_meta", {})
     if isinstance(fm, dict) and "_last_tournoi" in fm: db["_v4_meta"]["_last_tournoi"] = fm["_last_tournoi"]
-    logs = fm.get("_train_logs") if isinstance(fm.get("_train_logs"), list) else []
-    nu = datetime.utcnow()
-    logs.insert(0, {"date": nu.strftime("%d/%m/%Y"), "heure": nu.strftime("%H:%M UTC"), "duree": f"{round((time.time() - t0) / 60.0, 1)} min", "ligues": f"{ligues_ok}/{len(LIGUES)}", "records": int(records), "v5": round(sum(v5_l)/max(1, len(v5_l)), 1), "v6": round(sum(v6_l)/max(1, len(v6_l)), 1), "v7": round(sum(v7_l)/max(1, len(v7_l)), 1), "v8": round(sum(v8_l)/max(1, len(v8_l)), 1), "v9": round(sum(v9_l)/max(1, len(v9_l)), 1), "top": top_txt, "notes": det[:8]})
-    db["_v4_meta"]["_train_logs"] = logs[:20]
-    push_sb(db["_v4_meta"])
