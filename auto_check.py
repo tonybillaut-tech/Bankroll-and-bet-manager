@@ -118,4 +118,6 @@ def render_autocheck_panel(user=None):
         st.success(f"✅ APIs opérationnelles : {summary}")
     else:
         st.warning(f"⚠️ Statut APIs : {summary}")
-                       
+    if st.button("🔄 Actualiser la vérification des APIs", key="btn_autocheck_refresh", use_container_width=True):
+        st.rerun()
+        
