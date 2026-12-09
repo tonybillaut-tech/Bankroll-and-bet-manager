@@ -82,8 +82,12 @@ def evolve_genesis(df_sub, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=2
                 seeded.append(m_arr + rng.normal(0.0, 0.12, size=11))
 
     if seeded:
-        k_s = min(len(seeded), n_pop - 6)
-        pop = np.vstack([np.array(seeded[:k_s]), pop[k_s:]])
+        if n_pop == 1:
+            pop = np.array([seeded[0]], dtype=float)
+        else:
+            k_s = min(len(seeded), max(1, n_pop - 6))
+            if k_s > 0:
+                pop = np.vstack([np.array(seeded[:k_s]), pop[k_s:]])
 
     feats, targets, odds = [], [], []
     has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df_sub.columns)
@@ -181,4 +185,3 @@ def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=No
     pv, pn, pd_p, l1, l2 = _predict_v9_raw(g_use, feat)
     e_gate = max(1.05, min(1.22, 1.08 + float(g_use[10])))
     return {"p1": pv / 100.0, "pn": pn / 100.0, "p2": pd_p / 100.0, "lam_h": l1, "lam_a": l2, "edge_gate": e_gate}
-    
