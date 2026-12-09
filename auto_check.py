@@ -1,4 +1,4 @@
-import io, time, importlib, pkgutil
+import io, time, importlib, pkgutil, requests
 from PIL import Image, ImageDraw
 import streamlit as st
 import onglets
@@ -6,6 +6,63 @@ from database import load_db
 from check_tests import check_files_and_modules, check_engines_and_sim
 from check_tabs import run_all_tabs_dryrun
 from i18n import get_lang
+
+def _check_api_keys(fr: bool) -> tuple:
+    label = "🔑 Clés API & Secrets" if fr else "🔑 API Keys & Secrets"
+    cles = {
+        "Gemini": str(st.secrets.get("GEMINI_API_KEY", "")).strip(),
+        "FD": str(st.secrets.get("FD_TOKEN", "")).strip(),
+        "Odds": str(st.secrets.get("ODDS_API_KEY", "")).strip(),
+        "Supabase": str(st.secrets.get("SUPABASE_KEY", "")).strip(),
+        "GitHub": str(st.secrets.get("GH_TOKEN", "")).strip(),
+    }
+    manquantes = [k for k, v in cles.items() if not v]
+    if manquantes:
+        return (label, False, f"Manquante(s) : {', '.join(manquantes)}")
+
+    res, ok = [], True
+
+    gk = cles["Gemini"]
+    ep = (
+        "https://googleapis.com"
+        if gk.startswith("AQ.")
+        else "https://googleapis.com"
+    )
+    try:
+        r = requests.post(f"{ep}?key={gk}", json={"contents": [{"role": "user", "parts": [{"text": "OK"}]}]}, timeout=10)
+        res.append("Gemini OK" if r.status_code == 200 else f"Gemini ({r.status_code})")
+        if r.status_code != 200: ok = False
+    except Exception:
+        ok = False; res.append("Gemini (Timeout)")
+
+    try:
+        r = requests.get("https://football-data.org", headers={"X-Auth-Token": cles["FD"]}, timeout=8)
+        res.append("FD OK" if r.status_code == 200 else f"FD ({r.status_code})")
+        if r.status_code != 200: ok = False
+    except Exception:
+        ok = False; res.append("FD (Timeout)")
+
+    try:
+        r = requests.get(f"https://the-odds-api.com{cles['Odds']}", timeout=8)
+        res.append("Odds OK" if r.status_code == 200 else f"Odds ({r.status_code})")
+        if r.status_code != 200: ok = False
+    except Exception:
+        ok = False; res.append("Odds (Timeout)")
+
+    try:
+        r = requests.get("https://github.com", headers={"Authorization": f"Bearer {cles['GitHub']}"}, timeout=8)
+        res.append("GH OK" if r.status_code == 200 else f"GH ({r.status_code})")
+        if r.status_code != 200: ok = False
+    except Exception:
+        ok = False; res.append("GH (Timeout)")
+
+    supa_id = str(st.secrets.get("SUPABASE_ID", "")).strip()
+    if supa_id and cles["Supabase"].startswith("eyJ"):
+        res.append("Supabase OK")
+    else:
+        ok = False; res.append("Supabase (Format)")
+
+    return (label, ok, " • ".join(res))
 
 def _check_kelly_math(fr: bool) -> tuple:
     try:
@@ -79,7 +136,11 @@ def run_full_autocheck(user: str = "", bar=None, live_box=None):
         if bar: bar.progress(p, text=txt)
         if live_box: live_box.info(txt)
 
-    _step(0.10, "🗄️ 10% • Contrôle de la base de données..." if fr else "🗄️ 10% • Checking database...")
+    _step(0.05, "🔑 5% • Vérification des clés API & Secrets..." if fr else "🔑 5% • Checking API keys & Secrets...")
+    try: results.append(_check_api_keys(fr))
+    except Exception as e: results.append(("🔑 Clés API & Secrets" if fr else "🔑 API Keys & Secrets", False, str(e)))
+
+    _step(0.12, "🗄️ 12% • Contrôle de la base de données..." if fr else "🗄️ 12% • Checking database...")
     try:
         db = load_db()
         ok_db = isinstance(db, dict) and len(db) > 0
@@ -133,16 +194,3 @@ def render_autocheck_panel(user: str = ""):
     div[data-testid="stProgress"] > div > div { background-color: rgba(255,255,255,0.12) !important; height: 12px !important; border-radius: 6px !important; }
     div[data-testid="stProgress"] > div > div > div { background: linear-gradient(90deg, #f59e0b, #10b981) !important; border-radius: 6px !important; }
     </style>""", unsafe_allow_html=True)
-    with st.expander("🩺 Diagnostic & Auto-Check Système (Admin)" if fr else "🩺 System Health & Auto-Check (Admin)", expanded=st.session_state.get("_ac_open", False)):
-        st.caption("Contrôle auto-découverte : base, fichiers, onglets, self-tests, 8 IA, Kelly, OCR et Auto-Train." if fr else "Auto-discovery check: DB, files, tabs, self-tests, 8 AIs, Kelly, OCR & Auto-Train.")
-        clicked = st.button("▶️ Lancer l'Auto-Check complet" if fr else "▶️ Run Full Auto-Check", type="primary", use_container_width=True, key="btn_run_autocheck")
-        bar_slot = st.empty()
-        live_slot = st.empty()
-        if clicked:
-            st.session_state["_ac_open"] = True
-            bar = bar_slot.progress(0.02, text="⏳ 2% • Initialisation..." if fr else "⏳ 2% • Initializing...")
-            res, dt = run_full_autocheck(user, bar, live_slot)
-            all_ok = all(r[1] for r in res)
-            (st.success if all_ok else st.error)(f"{'✅ 100 % opérationnel' if all_ok else '⚠️ Anomalie détectée'} ({sum(r[1] for r in res)}/{len(res)} en {dt}s)")
-            for name, ok, detail in res:
-                st.markdown(f"{'✅' if ok else '❌'} **{name}** : `{detail}`")
