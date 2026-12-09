@@ -29,6 +29,9 @@ def count_recent_losses(paris: list) -> int:
 def render_bankroll(user_data, db, capital_actuel):
     fr = (get_lang() == "fr")
     st.subheader("💰 Gestion de Bankroll" if fr else "💰 Bankroll Management")
+    if st.session_state.get("flash_msg"):
+        st.success(st.session_state.pop("flash_msg"))
+
     fresh_db = load_db() or db or {}
     uid = _get_uid(fresh_db)
     u_fresh = fresh_db.get(uid, user_data) if (uid and isinstance(fresh_db.get(uid), dict)) else (user_data if isinstance(user_data, dict) else {})
@@ -97,16 +100,20 @@ def render_bankroll(user_data, db, capital_actuel):
             if not uid:
                 st.error("⚠️ Utilisateur non identifié : impossible de sauvegarder." if fr else "⚠️ User not identified: cannot save.")
             else:
-                new_cap_dep = max(0.0, round(cap_depart + (float(nouveau_solde) - float(capital_actuel)), 2))
+                solde_val = round(float(nouveau_solde), 2)
+                new_cap_dep = max(0.0, round(cap_depart + (solde_val - float(capital_actuel)), 2))
                 u_fresh["capital_depart"] = new_cap_dep
+                u_fresh["capital"] = solde_val
+                u_fresh["bankroll"] = solde_val
                 u_fresh["risque_max"] = float(r_custom)
                 st.session_state["risque_max"] = float(r_custom)
+                st.session_state.pop("in_bk_act", None)
                 fresh_db[uid] = u_fresh
                 save_db(fresh_db)
                 st.session_state["flash_msg"] = (
-                    f"💾 Paramètres enregistrés ({float(nouveau_solde):.2f} € • Risque {float(r_custom):.1f} %)"
+                    f"💾 Paramètres enregistrés ({solde_val:.2f} € • Risque {float(r_custom):.1f} %)"
                     if fr else
-                    f"💾 Settings saved ({float(nouveau_solde):.2f} € • Risk {float(r_custom):.1f}%)"
+                    f"💾 Settings saved ({solde_val:.2f} € • Risk {float(r_custom):.1f}%)"
                 )
                 st.rerun()
 
@@ -127,4 +134,3 @@ def selftest(db: dict, user: str, fr: bool):
     new_dep = max(0.0, round(cap_dep - 0.01, 2))
     ok = bool(uid) and (new_dep >= 0.0) and (1.0 <= r_cur <= 10.0)
     return ("💰 SelfTest Bankroll" if fr else "💰 Bankroll SelfTest", ok, f"UID: {uid or 'KO'} • Risque {r_cur:.1f}% OK")
-            
