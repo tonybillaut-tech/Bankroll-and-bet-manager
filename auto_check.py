@@ -92,12 +92,12 @@ def run_api_checks():
     if sb_id and sb_key:
         try:
             clean_key = str(sb_key).strip()
-            url = f"https://{str(sb_id).strip()}.supabase.co/rest/v1/"
+            url = f"https://{str(sb_id).strip()}.supabase.co/auth/v1/settings"
             headers = {"apikey": clean_key}
             if clean_key.startswith("eyJ"):
                 headers["Authorization"] = f"Bearer {clean_key}"
             r = requests.get(url, headers=headers, timeout=10)
-            if r.status_code in (200, 404):
+            if r.status_code == 200:
                 results.append("Supabase OK")
             else:
                 results.append(f"Supabase ({r.status_code})")
@@ -118,4 +118,4 @@ def render_autocheck_panel(user=None):
         st.success(f"✅ APIs opérationnelles : {summary}")
     else:
         st.warning(f"⚠️ Statut APIs : {summary}")
-        
+                       
