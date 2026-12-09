@@ -7,6 +7,17 @@ from check_tests import check_files_and_modules, check_engines_and_sim
 from check_tabs import run_all_tabs_dryrun
 from i18n import get_lang
 
+def _check_kelly_math(fr: bool) -> tuple:
+    try:
+        from ana_view import calc_weighted_kelly
+        # Cote 1.30 (< 1.40, sans plancher), Proba 82%, Cote juste 1.22, Edge +6.56%, Cap 100€, Risque 5%
+        mise, mkt_ratio, eff = calc_weighted_kelly(100.0, 5.0, 1.0, 82.0, 1.22, 1.30, 6.56, False)
+        ok = (mise > 0.0) and (abs(mkt_ratio - (1.22 / 1.30)) < 0.01) and (eff == 0.5)
+        detail = f"Cote 1.30 (sans plancher) → Mise {mise:.2f} € • Align. {mkt_ratio*100:.0f}%"
+        return ("💎 Kelly Pondéré & Sans Plancher" if fr else "💎 Weighted Kelly & No Floor", ok, detail)
+    except Exception as e:
+        return ("💎 Kelly Pondéré & Sans Plancher" if fr else "💎 Weighted Kelly & No Floor", False, str(e))
+
 def _check_ocr_pipeline(fr: bool) -> tuple:
     try:
         from ocr_cotes import scan_bookmaker_image
@@ -83,9 +94,10 @@ def run_full_autocheck(user: str = "", bar=None):
     except Exception as e: results.append(("🧪 Exécution des 9 onglets", False, str(e)))
     finally: st.session_state.pop("_in_dryrun", None)
 
-    if bar: bar.progress(0.58, text="🧠 58% • Simulation pari & 8 moteurs IA..." if fr else "🧠 58% • Bet dry-run & 8 AI engines...")
+    if bar: bar.progress(0.58, text="🧠 58% • Simulation pari, Kelly & 8 IA..." if fr else "🧠 58% • Bet dry-run, Kelly & 8 AIs...")
     try: results.extend(check_engines_and_sim(db, user, fr))
     except Exception as e: results.append(("🧠 Moteurs & Simulation", False, str(e)))
+    results.append(_check_kelly_math(fr))
 
     try: results.extend(_run_tabs_selftests(db, user, fr, bar))
     except Exception as e: results.append(("🛡️ Self-Tests Onglets", False, str(e)))
@@ -109,7 +121,7 @@ def render_autocheck_panel(user: str = ""):
     if st.session_state.get("_in_dryrun"): return
     fr = (get_lang() == "fr")
     with st.expander("🩺 Diagnostic & Auto-Check Système (Admin)" if fr else "🩺 System Health & Auto-Check (Admin)", expanded=False):
-        st.caption("Contrôle auto-découverte : base, fichiers, 9 onglets, self-tests par onglet, 8 IA, OCR et Auto-Train." if fr else "Auto-discovery check: DB, files, 9 tabs, per-tab self-tests, 8 AIs, OCR & Auto-Train.")
+        st.caption("Contrôle auto-découverte : base, fichiers, 9 onglets, self-tests par onglet, 8 IA, Kelly, OCR et Auto-Train." if fr else "Auto-discovery check: DB, files, 9 tabs, per-tab self-tests, 8 AIs, Kelly, OCR & Auto-Train.")
         clicked = st.button("▶️ Lancer l'Auto-Check complet" if fr else "▶️ Run Full Auto-Check", type="primary", use_container_width=True, key="btn_run_autocheck")
         bar_slot = st.empty()
         if clicked:
