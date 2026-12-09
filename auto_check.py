@@ -29,12 +29,14 @@ def render_autocheck_panel(user=None):
         if st.button(btn_lbl, key="btn_full_autocheck", type="primary", use_container_width=True):
             t0 = time.time()
             checks = []
-            db = database.load_db() or {}
+            prog = st.progress(5, text="⏳ 1/5 • Vérification des clés API..." if fr else "⏳ 1/5 • Checking API keys...")
 
             fn_api = _find_fn("check_api_keys")
             if fn_api:
                 checks.append(fn_api(fr))
 
+            prog.progress(25, text="⏳ 2/5 • Chargement de la base de données..." if fr else "⏳ 2/5 • Loading database...")
+            db = database.load_db() or {}
             n_users = len([k for k in db.keys() if not str(k).startswith("_")])
             has_meta = isinstance(db.get("_v4_meta"), dict)
             checks.append((
@@ -43,18 +45,22 @@ def render_autocheck_panel(user=None):
                 f"{n_users} entrées • Meta IA: {'OK' if has_meta else 'Vide'}"
             ))
 
+            prog.progress(45, text="⏳ 3/5 • Contrôle des fichiers et modules..." if fr else "⏳ 3/5 • Checking files & modules...")
             fn_files = _find_fn("check_files_and_modules")
             if fn_files:
                 checks.extend(fn_files(fr))
 
+            prog.progress(65, text="⏳ 4/5 • Test des 8 moteurs IA, Kelly & OCR..." if fr else "⏳ 4/5 • Testing 8 AI engines, Kelly & OCR...")
             fn_eng = _find_fn("check_engines_and_sim")
             if fn_eng:
                 checks.extend(fn_eng(db, user, fr))
 
+            prog.progress(85, text="⏳ 5/5 • Exécution réelle des 9 onglets..." if fr else "⏳ 5/5 • Live dry-run of all 9 tabs...")
             fn_tabs = _find_fn("run_all_tabs_dryrun")
             if fn_tabs:
                 checks.append(fn_tabs(user, fr))
 
+            prog.empty()
             dt = time.time() - t0
             st.session_state["_autocheck_res"] = (checks, dt)
 
