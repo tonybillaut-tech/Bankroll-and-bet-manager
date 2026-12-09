@@ -81,7 +81,8 @@ def render_analyse(*args):
     cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, m4)]
     if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7), (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8), (float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0, lv9)])
     _, best_m = max(cb)
-    if st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs: st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
+    if not st.session_state.get("_in_dryrun") and (st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs):
+        st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
     algo = st.selectbox(f"🧠 {'Moteur IA' if fr else 'AI Engine'} (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
 
     c_eq1, c_eq2 = st.columns(2)
