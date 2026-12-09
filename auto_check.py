@@ -9,7 +9,7 @@ def run_api_checks():
     gemini_key = st.secrets.get("GEMINI_API_KEY")
     if gemini_key:
         try:
-            url = f"https://googleapis.com{gemini_key}"
+            url = "https://googleapis.com" + "/v1beta/models?key=" + str(gemini_key).strip()
             r = requests.get(url, timeout=10)
             if r.status_code == 200:
                 results.append("Gemini OK")
@@ -27,8 +27,8 @@ def run_api_checks():
     fd_token = st.secrets.get("FD_TOKEN")
     if fd_token:
         try:
-            url = "https://football-data.org"
-            headers = {"X-Auth-Token": fd_token}
+            url = "https://football-data.org" + "/v4/competitions"
+            headers = {"X-Auth-Token": str(fd_token).strip()}
             r = requests.get(url, headers=headers, timeout=10)
             if r.status_code == 200:
                 results.append("FD OK")
@@ -46,7 +46,7 @@ def run_api_checks():
     odds_key = st.secrets.get("ODDS_API_KEY")
     if odds_key:
         try:
-            url = f"https://the-odds-api.com{odds_key}"
+            url = "https://the-odds-api.com" + "/v4/sports/?apiKey=" + str(odds_key).strip()
             r = requests.get(url, timeout=10)
             if r.status_code == 200:
                 results.append("Odds OK")
@@ -60,13 +60,13 @@ def run_api_checks():
         results.append("Odds (Manquant)")
         all_ok = False
 
-    # 4. Vérification GitHub (GH_TOKEN - Fine-grained sur le dépôt)
+    # 4. Vérification GitHub (GH_TOKEN)
     gh_token = st.secrets.get("GH_TOKEN")
     if gh_token:
         try:
-            url = "https://github.com"
+            url = "https://github.com" + "/repos/tonybillaut-tech/Bankroll-and-bet-manager"
             headers = {
-                "Authorization": f"Bearer {gh_token}",
+                "Authorization": f"Bearer {str(gh_token).strip()}",
                 "Accept": "application/vnd.github+json"
             }
             r = requests.get(url, headers=headers, timeout=10)
@@ -87,10 +87,10 @@ def run_api_checks():
     sb_key = st.secrets.get("SUPABASE_KEY") or st.secrets.get("SUPABASE_ANON_KEY")
     if sb_id and sb_key:
         try:
-            url = f"https://{sb_id}.supabase.co/rest/v1/"
+            url = f"https://{str(sb_id).strip()}.supabase.co/rest/v1/"
             headers = {
-                "apikey": sb_key,
-                "Authorization": f"Bearer {sb_key}"
+                "apikey": str(sb_key).strip(),
+                "Authorization": f"Bearer {str(sb_key).strip()}"
             }
             r = requests.get(url, headers=headers, timeout=10)
             if r.status_code in (200, 404):
