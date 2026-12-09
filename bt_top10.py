@@ -46,7 +46,7 @@ def render_top10(db: dict, fr: bool):
 
     t_logs = meta.get("_train_logs") if isinstance(meta.get("_train_logs"), list) and meta.get("_train_logs") else meta.get("_train_history")
 
-    with st.expander("🧬 Journal Auto-Trains (04h30)" if fr else "🧬 Nightly Auto-Train Logs", expanded=True):
+    with st.expander("🧬 Journal Auto-Trains (04h30)" if fr else "🧬 Nightly Auto-Train Logs", expanded=False):
         if isinstance(t_logs, list) and t_logs:
             df_j = pd.DataFrame([
                 {
@@ -68,22 +68,34 @@ def render_top10(db: dict, fr: bool):
         lig_s = cur.get("ligues", f"{len(df_top)}/{len(df_top)}")
         rec_s = f" • **{cur['records']}** records" if cur.get("records") is not None else ""
         par_s = f" • **{cur['paris_oos']}** paris OOS" if cur.get("paris_oos") is not None else ""
-        mig_s = f" ({cur['migrants']} migrants)" if cur.get("migrants") is not None else ""
-        top3_s = cur.get("top3") or _fmt_flag(cur.get("top", "—"))
-        for c_code, flag in _FLAGS.items():
-            top3_s = top3_s.replace(f"{c_code} (", f"{flag} {c_code} (")
+        mig_s = f" • {cur['migrants']} mig." if cur.get("migrants") is not None else ""
+
+        raw_top3 = cur.get("top3") or _fmt_flag(cur.get("top", "—"))
+        top_items = [x.strip() for x in raw_top3.split("•") if x.strip()]
+        fmt_tops = []
+        for it in top_items:
+            for c_code, flag in _FLAGS.items():
+                if it.startswith(f"{c_code} "):
+                    it = f"{flag} {it}"
+                    break
+            fmt_tops.append(it)
 
         with st.container(border=True):
-            st.markdown(f"**📋 {'Rapport complet du dernier cycle' if fr else 'Full Last Cycle Report'} — {dc} • {hc}**")
-            st.caption(f"{lig_s} {'ligues actives' if fr else 'active leagues'}{rec_s}{par_s}")
-            c1, c2, c3 = st.columns(3)
-            c1.markdown(f"🤖 **V4** : `{float(cur.get('v4', 0)):+.1f}%` ({rm.get('v4', '—')} rec)")
-            c2.markdown(f"🦖 **V5** : `{float(cur.get('v5', 0)):+.1f}%` ({rm.get('v5', '—')} rec)")
-            c3.markdown(f"⚛️ **V6** : `{float(cur.get('v6', 0)):+.1f}%` ({rm.get('v6', '—')} rec)")
-            c4, c5, c6 = st.columns(3)
-            c4.markdown(f"👑 **V7** : `{float(cur.get('v7', 0)):+.1f}%` ({rm.get('v7', '—')} rec)")
-            c5.markdown(f"🌌 **V8** : `{float(cur.get('v8', 0)):+.1f}%` ({rm.get('v8', '—')} rec)")
-            c6.markdown(f"🧬 **V9** : `{float(cur.get('v9', 0)):+.1f}%` ({rm.get('v9', '—')} rec){mig_s}")
-            st.markdown(f"🏆 **{'Top ligues' if fr else 'Top leagues'}** : {top3_s}")
+            st.markdown(f"**📋 {'Rapport du dernier cycle' if fr else 'Last Cycle Report'}** (`{dc} • {hc}`)")
+            st.caption(f"{lig_s} {'ligues' if fr else 'leagues'}{rec_s}{par_s}")
+            st.divider()
+            r1a, r1b = st.columns(2)
+            r1a.markdown(f"🤖 **V4** : `{float(cur.get('v4', 0)):+.1f}%` · {rm.get('v4', 0)} rec")
+            r1b.markdown(f"🦖 **V5** : `{float(cur.get('v5', 0)):+.1f}%` · {rm.get('v5', 0)} rec")
+            r2a, r2b = st.columns(2)
+            r2a.markdown(f"⚛️ **V6** : `{float(cur.get('v6', 0)):+.1f}%` · {rm.get('v6', 0)} rec")
+            r2b.markdown(f"👑 **V7** : `{float(cur.get('v7', 0)):+.1f}%` · {rm.get('v7', 0)} rec")
+            r3a, r3b = st.columns(2)
+            r3a.markdown(f"🌌 **V8** : `{float(cur.get('v8', 0)):+.1f}%` · {rm.get('v8', 0)} rec")
+            r3b.markdown(f"🧬 **V9** : `{float(cur.get('v9', 0)):+.1f}%` · {rm.get('v9', 0)} rec{mig_s}")
+            st.divider()
+            st.markdown(f"**🏆 {'Podium ligues' if fr else 'Top leagues'}**")
+            for med, item in zip(("🥇", "🥈", "🥉"), fmt_tops):
+                st.markdown(f"{med} {item}")
     elif isinstance(meta.get("_last_report"), str) and meta.get("_last_report"):
         st.info(meta["_last_report"])
