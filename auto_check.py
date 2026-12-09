@@ -24,16 +24,15 @@ def render_autocheck_panel(user=None):
     desc = "Contrôle auto-découverte : clés API, base, fichiers, onglets, self-tests, 8 IA, Kelly, OCR et Auto-Train." if fr else "Auto-discovery check: API keys, database, files, tabs, self-tests, 8 AIs, Kelly, OCR & Auto-Train."
     btn_lbl = "▶️ Lancer l'Auto-Check complet" if fr else "▶️ Run Full Auto-Check"
 
-    live_box = st.empty()
-
-    with st.expander(title, expanded=bool(st.session_state.get("_autocheck_res"))):
+    with st.expander(title, expanded=False):
         st.caption(desc)
         run_clicked = st.button(btn_lbl, key="btn_full_autocheck", type="primary", use_container_width=True)
+        res_slot = st.empty()
 
         if run_clicked:
             t0 = time.time()
             checks = []
-            prog = live_box.progress(5, text="⏳ 1/5 • Vérification des clés API..." if fr else "⏳ 1/5 • Checking API keys...")
+            prog = res_slot.progress(5, text="⏳ 1/5 • Vérification des clés API..." if fr else "⏳ 1/5 • Checking API keys...")
 
             fn_api = _find_fn("check_api_keys")
             if fn_api:
@@ -64,12 +63,8 @@ def render_autocheck_panel(user=None):
             if fn_tabs:
                 checks.append(fn_tabs(user, fr))
 
-            prog.progress(100, text="✅ Diagnostic terminé !" if fr else "✅ Diagnostic complete!")
-            time.sleep(0.3)
-            live_box.empty()
             dt = time.time() - t0
             st.session_state["_autocheck_res"] = (checks, dt)
-            st.rerun()
 
         saved = st.session_state.get("_autocheck_res")
         if saved:
@@ -77,12 +72,13 @@ def render_autocheck_panel(user=None):
             ok_cnt = sum(1 for _, ok, _ in checks if ok)
             tot = len(checks)
             pct = int(round(100 * ok_cnt / max(1, tot)))
-            st.progress(ok_cnt / max(1, tot), text=f"✅ {pct}% • {ok_cnt}/{tot} contrôles validés !")
-            if ok_cnt == tot:
-                st.success(f"🎉 Système 100% opérationnel ({ok_cnt}/{tot} en {dt:.2f}s)")
-            else:
-                st.error(f"⚠️ Anomalie détectée ({ok_cnt}/{tot} en {dt:.2f}s)")
-            for lbl, ok, det in checks:
-                ico = "✅" if ok else "❌"
-                st.markdown(f"**{ico} {lbl} :** `{det}`")
-                
+            with res_slot.container():
+                st.progress(ok_cnt / max(1, tot), text=f"✅ {pct}% • {ok_cnt}/{tot} contrôles validés !")
+                if ok_cnt == tot:
+                    st.success(f"🎉 Système 100% opérationnel ({ok_cnt}/{tot} en {dt:.2f}s)")
+                else:
+                    st.error(f"⚠️ Anomalie détectée ({ok_cnt}/{tot} en {dt:.2f}s)")
+                for lbl, ok, det in checks:
+                    ico = "✅" if ok else "❌"
+                    st.markdown(f"**{ico} {lbl} :** `{det}`")
+            
