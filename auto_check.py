@@ -91,11 +91,11 @@ def run_api_checks():
     sb_key = st.secrets.get("SUPABASE_KEY") or st.secrets.get("SUPABASE_ANON_KEY")
     if sb_id and sb_key:
         try:
+            clean_key = str(sb_key).strip()
             url = f"https://{str(sb_id).strip()}.supabase.co/rest/v1/"
-            headers = {
-                "apikey": str(sb_key).strip(),
-                "Authorization": f"Bearer {str(sb_key).strip()}"
-            }
+            headers = {"apikey": clean_key}
+            if clean_key.startswith("eyJ"):
+                headers["Authorization"] = f"Bearer {clean_key}"
             r = requests.get(url, headers=headers, timeout=10)
             if r.status_code in (200, 404):
                 results.append("Supabase OK")
