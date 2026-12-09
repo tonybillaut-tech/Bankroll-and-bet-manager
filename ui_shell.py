@@ -76,7 +76,7 @@ def render_user_bar(user: str, ud: dict, cap: float, is_pro: bool, lang: str):
         for qp in ("u", "t", "tab"):
             if qp in st.query_params: del st.query_params[qp]
         st.rerun()
-    def apply_theme(mk: str):
+def apply_theme(mk: str):
     if "sound_on" not in st.session_state:
         st.session_state["sound_on"] = True
     k = "panier" if "panier" in mk else ("bankroll" if ("bank" in mk or "hist" in mk) else ("stats" if "stat" in mk else ("vip" if ("vip" in mk or "abo" in mk) else ("guide" if ("info" in mk or "guide" in mk or "charte" in mk) else mk))))
