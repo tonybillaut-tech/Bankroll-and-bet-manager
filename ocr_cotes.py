@@ -42,36 +42,29 @@ def _match_league(raw_val: str, cutoff: float = 0.55):
     return _best_match(val, ligues, cutoff=cutoff)
 
 def _call_gemini(parts: list) -> dict:
-    api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+    api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip().strip('"').strip("'")
     if not api_key: return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
     ligues_str = ", ".join(CHAMPIONNATS.keys())
     prompt = f'Pari sportif 1N2. Identifie exactement le pays et la compétition affichés. Si hors ligues autorisées, mets null. JSON strict : {{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", "is_cup": false, "home": "domicile", "away": "extérieur", "home_ligue": "ligue domicile ou null", "away_ligue": "ligue extérieur ou null", "kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}}.'
-    payload = {"contents": [{"parts": [{"text": prompt}] + parts}], "generationConfig": {"temperature": 0.0, "maxOutputTokens": 2500, "responseMimeType": "application/json"}}
-    models = ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"]
-    base = "https://googleapis.com"
+    payload = {"contents": [{"role": "user", "parts": [{"text": prompt}] + parts}], "generationConfig": {"temperature": 0.0, "maxOutputTokens": 2500, "responseMimeType": "application/json"}}
+    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview"]
+    endpoints = [
+        "https://aiplatform.googleapis.com/v1/publishers/google/models",
+        "https://generativelanguage.googleapis.com/v1beta/models",
+    ]
     last_err, r = "", None
-    for mod in models:
-        try:
-            resp = requests.post(f"{base}/v1beta/models/{mod}:generateContent", headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=30)
-            if resp.status_code == 200: r = resp; break
-            last_err = f"{mod} ({resp.status_code})"
-        except Exception as e:
-            last_err = f"{mod} (délai dépassé)" if "timed out" in str(e).lower() else str(e)
-        time.sleep(0.2)
-    if r is None:
-        try:
-            m_resp = requests.get(f"{base}/v1beta/models", headers={"x-goog-api-key": api_key}, timeout=15)
-            if m_resp.status_code == 200:
-                skip = ("image", "tts", "live", "audio", "embedding", "aqa", "imagen", "veo", "nano", "lyria", "robotics", "pro")
-                avail = [m["name"].replace("models/", "") for m in m_resp.json().get("models", []) if "generateContent" in m.get("supportedGenerationMethods", []) and "gemini" in m["name"].lower() and not any(s in m["name"].lower() for s in skip)]
-                for mod in avail[:5]:
-                    resp = requests.post(f"{base}/v1beta/models/{mod}:generateContent", headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=30)
-                    if resp.status_code == 200: r = resp; break
-                    last_err = f"{mod} ({resp.status_code})"
-            else:
-                last_err = f"ListModels ({m_resp.status_code})"
-        except Exception as e:
-            last_err = f"ListModels ({e})"
+    for ep in endpoints:
+        for mod in models:
+            try:
+                resp = requests.post(f"{ep}/{mod}:generateContent?key={api_key}", headers={"Content-Type": "application/json"}, json=payload, timeout=25)
+                if resp.status_code == 200: r = resp; break
+                err_msg = ""
+                try: err_msg = resp.json().get("error", {}).get("message", "")[:70]
+                except Exception: pass
+                last_err = f"{mod} ({resp.status_code} {err_msg})".strip()
+            except Exception as e:
+                last_err = f"{mod} (délai dépassé)" if "timed out" in str(e).lower() else str(e)
+        if r is not None: break
     if r is None: return {"err": f"Erreur réseau Gemini ({last_err})."}
     try:
         cand = r.json()["candidates"][0]
