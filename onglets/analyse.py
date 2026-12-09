@@ -48,7 +48,7 @@ def render_analyse(*args):
 
     st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
-    render_ocr_box(fr)
+    render_ocr_box(fr) # scan_bookmaker_image()
 
     st.session_state.setdefault("tgl_cup", False)
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", key="tgl_cup"):
