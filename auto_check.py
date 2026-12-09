@@ -60,7 +60,7 @@ def run_api_checks():
         results.append("Odds (Manquant)")
         all_ok = False
 
-    # 4. Vérification GitHub (GH_TOKEN - Fine-grained sur le dépôt)
+    # 4. Vérification GitHub (GH_TOKEN)
     gh_token = st.secrets.get("GH_TOKEN")
     if gh_token:
         try:
@@ -104,4 +104,11 @@ def run_api_checks():
 
     summary = " • ".join(results)
     return all_ok, summary
-    
+
+def render_auto_check():
+    all_ok, summary = run_api_checks()
+    if all_ok:
+        st.success(f"✅ APIs opérationnelles : {summary}")
+    else:
+        st.warning(f"⚠️ Statut APIs : {summary}")
+        
