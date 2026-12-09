@@ -69,7 +69,9 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     out.append(("🔄 Test Pari, Mise & Bankroll" if fr else "🔄 Dry-Run Bet, Stake & Bankroll", ok_sim, f"'{uid_res}' • Mise 0.63€ OK • {c_bef:.2f}→{c_aft:.2f}€" if ok_sim else f"UID={uid_res} | Mise={last_m} | Delta={c_bef-c_aft:.2f} | Tri={s_ok}"))
 
     first_lig = next(iter(CHAMPIONNATS.values()))
-    v4c = get_v4_params(db, first_lig)
+    v4c = dict(get_v4_params(db, first_lig))
+    if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict):
+        v4c["_v9_migrants"] = db["_v4_meta"].get("_v9_migrants", [])
     df_t, err = fetch_matches(first_lig)
     ok_df = df_t is not None and not df_t.empty and len(df_t) >= 20
     out.append(("📡 Flux Matchs & Bankroll" if fr else "📡 Match Feed & Bankroll", ok_df, f"{len(df_t)} matchs • Cap: {c_bef:.2f} €" if ok_df else str(err)))
@@ -78,17 +80,16 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
         eqs = sorted(set(df_t["HomeTeam"]).union(df_t["AwayTeam"]))
         dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
         tested = []
-        for eng in ("⚡ V2 Classique", "🧬 V3 Dixon-Coles", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant", "👑 V7 Apex", "🌌 V8 Oracle"):
+        for eng in ("⚡ V2 Classique", "🧬 V3 Dixon-Coles", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant", "👑 V7 Apex", "🌌 V8 Oracle", "🧬 V9 Genesis"):
             t1, tn, t2, l1, l2, _ = eval_match(eng, df_t, eqs[0], eqs[1], 2.10, 3.30, 3.40, dg, qc, ac, v4c)
             if not (95.0 <= (t1 + tn + t2) <= 105.0): raise ValueError(f"{eng}: proba invalide")
             tested.append(eng.split()[1])
         sl1, sl2 = _sync_lambdas(50.0, 25.0, l1, l2)
         _, r_tag = get_refine_factor({"eq1": eqs[0], "eq2": eqs[1], "t1": 50.0, "tn": 25.0, "t2": 25.0, "l1": sl1, "l2": sl2, "c1": 2.10, "cn": 3.30, "c2": 3.40}, False, target_lbl=f"Victoire {eqs[0]} (1)")
-        out.append(("🧠 7 IA & Affinage Top 3" if fr else "🧠 7 AIs & Top 3 Refine", isinstance(r_tag, str), f"OK ({', '.join(tested)}) • Buts {sl1}-{sl2}"))
+        out.append(("🧠 8 IA & Affinage Top 3" if fr else "🧠 8 AIs & Top 3 Refine", isinstance(r_tag, str), f"OK ({', '.join(tested)}) • Buts {sl1}-{sl2}"))
 
     m1, m2 = match_teams_in_league("Paris SG", "Marseille", ["Paris SG", "Marseille", "Lyon"])
     has_gem = bool(str(st.secrets.get("GEMINI_API_KEY", "")).strip())
     ok_ocr = (m1 == "Paris SG" and m2 == "Marseille" and "/" in _format_kickoff("Demain 21h00") and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem)
     out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
     return out
-    
