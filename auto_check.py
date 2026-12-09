@@ -10,7 +10,6 @@ from i18n import get_lang
 def _check_kelly_math(fr: bool) -> tuple:
     try:
         from ana_view import calc_weighted_kelly
-        # Cote 1.30 (< 1.40, sans plancher), Proba 82%, Cote juste 1.22, Edge +6.56%, Cap 100€, Risque 5%
         mise, mkt_ratio, eff = calc_weighted_kelly(100.0, 5.0, 1.0, 82.0, 1.22, 1.30, 6.56, False)
         ok = (mise > 0.0) and (abs(mkt_ratio - (1.22 / 1.30)) < 0.01) and (eff == 0.5)
         detail = f"Cote 1.30 (sans plancher) → Mise {mise:.2f} € • Align. {mkt_ratio*100:.0f}%"
@@ -53,14 +52,15 @@ def _check_ocr_pipeline(fr: bool) -> tuple:
     except Exception as e:
         return ("📸 OCR & Remplissage Auto", False, f"Erreur exécution Vision : {e}")
 
-def _run_tabs_selftests(db: dict, user: str, fr: bool, bar=None) -> list:
+def _run_tabs_selftests(db: dict, user: str, fr: bool, bar=None, live_box=None) -> list:
     results = []
     mods = [m for _, m, _ in sorted(pkgutil.iter_modules(onglets.__path__)) if m not in ("panier_actions", "panier_clean", "bt_core")]
     total = max(1, len(mods))
     for i, mod_name in enumerate(mods):
-        if bar:
-            pct = int(68 + (i / total) * 20)
-            bar.progress(pct / 100, text=f"🛡️ {pct}% • Self-Test : {mod_name}..." if fr else f"🛡️ {pct}% • Self-Test: {mod_name}...")
+        pct = int(68 + (i / total) * 20)
+        msg = f"🛡️ {pct}% • Self-Test : {mod_name}..." if fr else f"🛡️ {pct}% • Self-Test: {mod_name}..."
+        if bar: bar.progress(pct / 100, text=msg)
+        if live_box: live_box.info(msg)
         try:
             mod = importlib.import_module(f"onglets.{mod_name}")
             fn = getattr(mod, "selftest", None)
@@ -71,10 +71,15 @@ def _run_tabs_selftests(db: dict, user: str, fr: bool, bar=None) -> list:
             results.append((f"🧩 SelfTest {mod_name}", False, str(e)))
     return results
 
-def run_full_autocheck(user: str = "", bar=None):
+def run_full_autocheck(user: str = "", bar=None, live_box=None):
     fr = (get_lang() == "fr")
     results, t0 = [], time.time()
-    if bar: bar.progress(0.10, text="🗄️ 10% • Base de données..." if fr else "🗄️ 10% • Database...")
+
+    def _step(p: float, txt: str):
+        if bar: bar.progress(p, text=txt)
+        if live_box: live_box.info(txt)
+
+    _step(0.10, "🗄️ 10% • Contrôle de la base de données..." if fr else "🗄️ 10% • Checking database...")
     try:
         db = load_db()
         ok_db = isinstance(db, dict) and len(db) > 0
@@ -84,49 +89,57 @@ def run_full_autocheck(user: str = "", bar=None):
         db = {}
         results.append(("🗄️ Base de données" if fr else "🗄️ Database", False, str(e)))
 
-    if bar: bar.progress(0.25, text="🧩 25% • Intégrité des fichiers & modules..." if fr else "🧩 25% • Files & modules integrity...")
+    _step(0.25, "🧩 25% • Intégrité des fichiers & modules..." if fr else "🧩 25% • Files & modules integrity...")
     try: results.extend(check_files_and_modules(fr))
     except Exception as e: results.append(("🧩 Onglets & Fichiers", False, str(e)))
 
-    if bar: bar.progress(0.42, text="🧪 42% • Exécution à blanc des 9 onglets..." if fr else "🧪 42% • Dry-run of all 9 tabs...")
+    _step(0.42, "🧪 42% • Exécution à blanc des 10 onglets..." if fr else "🧪 42% • Dry-run of all 10 tabs...")
     st.session_state["_in_dryrun"] = True
     try: results.append(run_all_tabs_dryrun(user, fr))
-    except Exception as e: results.append(("🧪 Exécution des 9 onglets", False, str(e)))
+    except Exception as e: results.append(("🧪 Exécution des 10 onglets", False, str(e)))
     finally: st.session_state.pop("_in_dryrun", None)
 
-    if bar: bar.progress(0.58, text="🧠 58% • Simulation pari, Kelly & 8 IA..." if fr else "🧠 58% • Bet dry-run, Kelly & 8 AIs...")
+    _step(0.58, "🧠 58% • Simulation pari, Kelly & 8 moteurs IA..." if fr else "🧠 58% • Bet dry-run, Kelly & 8 AI engines...")
     try: results.extend(check_engines_and_sim(db, user, fr))
     except Exception as e: results.append(("🧠 Moteurs & Simulation", False, str(e)))
     results.append(_check_kelly_math(fr))
 
-    try: results.extend(_run_tabs_selftests(db, user, fr, bar))
+    try: results.extend(_run_tabs_selftests(db, user, fr, bar, live_box))
     except Exception as e: results.append(("🛡️ Self-Tests Onglets", False, str(e)))
 
-    if bar: bar.progress(0.89, text="📸 89% • Test OCR Vision & Remplissage..." if fr else "📸 89% • OCR Vision & Auto-fill test...")
+    _step(0.89, "📸 89% • Test OCR Vision & Remplissage..." if fr else "📸 89% • OCR Vision & Auto-fill test...")
     try: results.append(_check_ocr_pipeline(fr))
     except Exception as e: results.append(("📸 OCR & Remplissage Auto", False, str(e)))
 
-    if bar: bar.progress(0.95, text="🏆 95% • Hall of Fame & Auto-Train..." if fr else "🏆 95% • Hall of Fame & Auto-Train...")
+    _step(0.95, "🏆 95% • Hall of Fame & Auto-Train..." if fr else "🏆 95% • Hall of Fame & Auto-Train...")
     active_w = sum(1 for k, v in (db or {}).items() if k != "_v4_meta" and isinstance(v, dict) and v.get("paris"))
     results.append(("🏆 Hall of Fame Hebdo" if fr else "🏆 Weekly Hall of Fame", True, f"{active_w} joueur(s) actifs"))
 
     t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
     has_logs = isinstance(t_logs, list) and len(t_logs) > 0
     results.append(("🧬 Auto-Train Nocturne" if fr else "🧬 Nightly Auto-Train", has_logs, f"{t_logs[0].get('date', '—')} ({len(t_logs)} cycles)" if has_logs else "Aucun log"))
-    if bar:
-        bar.progress(1.0, text=f"✅ 100% • {sum(r[1] for r in results)}/{len(results)} contrôles validés !" if fr else f"✅ 100% • {sum(r[1] for r in results)}/{len(results)} checks passed!")
+
+    done_txt = f"✅ 100% • {sum(r[1] for r in results)}/{len(results)} contrôles validés !" if fr else f"✅ 100% • {sum(r[1] for r in results)}/{len(results)} checks passed!"
+    if bar: bar.progress(1.0, text=done_txt)
+    if live_box: live_box.empty()
     return results, round(time.time() - t0, 2)
 
 def render_autocheck_panel(user: str = ""):
     if st.session_state.get("_in_dryrun"): return
     fr = (get_lang() == "fr")
-    with st.expander("🩺 Diagnostic & Auto-Check Système (Admin)" if fr else "🩺 System Health & Auto-Check (Admin)", expanded=False):
-        st.caption("Contrôle auto-découverte : base, fichiers, 9 onglets, self-tests par onglet, 8 IA, Kelly, OCR et Auto-Train." if fr else "Auto-discovery check: DB, files, 9 tabs, per-tab self-tests, 8 AIs, Kelly, OCR & Auto-Train.")
+    st.markdown("""<style>
+    div[data-testid="stProgress"] > div > div { background-color: rgba(255,255,255,0.12) !important; height: 12px !important; border-radius: 6px !important; }
+    div[data-testid="stProgress"] > div > div > div { background: linear-gradient(90deg, #f59e0b, #10b981) !important; border-radius: 6px !important; }
+    </style>""", unsafe_allow_html=True)
+    with st.expander("🩺 Diagnostic & Auto-Check Système (Admin)" if fr else "🩺 System Health & Auto-Check (Admin)", expanded=st.session_state.get("_ac_open", False)):
+        st.caption("Contrôle auto-découverte : base, fichiers, onglets, self-tests, 8 IA, Kelly, OCR et Auto-Train." if fr else "Auto-discovery check: DB, files, tabs, self-tests, 8 AIs, Kelly, OCR & Auto-Train.")
         clicked = st.button("▶️ Lancer l'Auto-Check complet" if fr else "▶️ Run Full Auto-Check", type="primary", use_container_width=True, key="btn_run_autocheck")
         bar_slot = st.empty()
+        live_slot = st.empty()
         if clicked:
+            st.session_state["_ac_open"] = True
             bar = bar_slot.progress(0.02, text="⏳ 2% • Initialisation..." if fr else "⏳ 2% • Initializing...")
-            res, dt = run_full_autocheck(user, bar)
+            res, dt = run_full_autocheck(user, bar, live_slot)
             all_ok = all(r[1] for r in res)
             (st.success if all_ok else st.error)(f"{'✅ 100 % opérationnel' if all_ok else '⚠️ Anomalie détectée'} ({sum(r[1] for r in res)}/{len(res)} en {dt}s)")
             for name, ok, detail in res:
