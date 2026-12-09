@@ -23,13 +23,12 @@ def check_api_keys(fr: bool) -> tuple:
     gk = cles["Gemini"]
     g_ok, g_code = False, "Err"
     hosts = [
-        f"aiplatform.googleapis{c}/v1/publishers/google/models/gemini-2.5-flash:generateContent",
-        f"generativelanguage.googleapis{c}/v1beta/models/gemini-2.5-flash:generateContent",
-        f"generativelanguage.googleapis{c}/v1beta/models/gemini-3-flash-preview:generateContent",
+        f"generativelanguage.googleapis{c}/v1beta/models",
+        f"aiplatform.googleapis{c}/v1/publishers/google/models",
     ]
     for h in hosts:
         try:
-            r = requests.post(f"{p}{h}?key={gk}", json={"contents": [{"role": "user", "parts": [{"text": "OK"}]}]}, timeout=12)
+            r = requests.get(f"{p}{h}?key={gk}", timeout=12)
             g_code = str(r.status_code)
             if r.status_code == 200:
                 g_ok = True; break
@@ -54,19 +53,35 @@ def check_api_keys(fr: bool) -> tuple:
     except Exception:
         ok = False; res.append("Odds (Timeout)")
 
-    # 4. GitHub Token
+    # 4. GitHub Token (Fine-grained sur le dépôt)
     try:
-        r = requests.get(f"{p}api.github{c}/user", headers={"Authorization": f"Bearer {cles['GitHub']}"}, timeout=12)
+        r = requests.get(
+            f"{p}api.github{c}/repos/tonybillaut-tech/Bankroll-and-bet-manager",
+            headers={"Authorization": f"Bearer {cles['GitHub']}", "Accept": "application/vnd.github+json"},
+            timeout=12
+        )
         res.append("GH OK" if r.status_code == 200 else f"GH ({r.status_code})")
         if r.status_code != 200: ok = False
     except Exception:
         ok = False; res.append("GH (Timeout)")
 
-    # 5. Supabase
+    # 5. Supabase (compatibilité eyJ et sb_publishable_)
     supa_id = str(st.secrets.get("SUPABASE_ID", "")).strip()
-    if supa_id and cles["Supabase"].startswith("eyJ"):
-        res.append("Supabase OK")
+    sb_key = cles["Supabase"]
+    if supa_id and sb_key:
+        try:
+            headers = {"apikey": sb_key}
+            if sb_key.startswith("eyJ"):
+                headers["Authorization"] = f"Bearer {sb_key}"
+            r = requests.get(f"{p}{supa_id}.supabase.co/auth/v1/settings", headers=headers, timeout=12)
+            if r.status_code == 200:
+                res.append("Supabase OK")
+            else:
+                ok = False; res.append(f"Supabase ({r.status_code})")
+        except Exception:
+            ok = False; res.append("Supabase (Timeout)")
     else:
-        ok = False; res.append("Supabase (Format)")
+        ok = False; res.append("Supabase (Manquant)")
 
     return (label, ok, " • ".join(res))
+    
