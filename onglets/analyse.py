@@ -39,14 +39,16 @@ def render_analyse(*args):
         if draft.get("code") in c2l: st.session_state["a_lig"] = c2l[draft["code"]]
         if draft.get("eq1"): st.session_state["a_eq1"] = draft["eq1"]
         if draft.get("eq2"): st.session_state["a_eq2"] = draft["eq2"]
-        st.session_state["_keep_kickoff"] = draft.get("kickoff", "")
+        ko_d = str(draft.get("kickoff") or "").strip()
+        st.session_state["_keep_kickoff"] = ko_d
+        st.session_state["ana_ko_in"] = ko_d
         c3 = draft.get("c3") or [None, None, None]
         st.session_state["_keep_cotes"] = (c3[0], c3[1], c3[2])
         st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}**")
 
     st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
-    render_ocr_box(fr) # scan_bookmaker_image()
+    render_ocr_box(fr)
 
     st.session_state.setdefault("tgl_cup", False)
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", key="tgl_cup"):
@@ -67,13 +69,17 @@ def render_analyse(*args):
 
     ocr_t = st.session_state.pop("_ocr_teams", None)
     if isinstance(ocr_t, tuple) and len(ocr_t) >= 2:
+        ko_ocr = str(ocr_t[2] if len(ocr_t) >= 3 else st.session_state.get("_keep_kickoff", "") or "").strip()
+        if ko_ocr:
+            st.session_state["_keep_kickoff"] = ko_ocr
+            st.session_state["ana_ko_in"] = ko_ocr
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
         missing = ([ocr_t[0]] if not m1 else []) + ([ocr_t[1]] if not m2 else [])
         if missing:
             st.error(f"⚠️ **Équipe introuvable dans {ligue} :** {', '.join(missing)}. Change la compétition, active le **Mode Coupe** ou importe un CSV à jour." if fr else f"⚠️ **Team not found in {ligue}:** {', '.join(missing)}. Change competition, enable **Cup Mode**, or upload a CSV.")
         else:
             st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
-            st.success(f"📸 **Capture reconnue :** {m1} vs {m2}" + (f" • 🕒 **{ocr_t[2]}**" if len(ocr_t) >= 3 and ocr_t[2] else ""))
+            st.success(f"📸 **Capture reconnue :** {m1} vs {m2}" + (f" • 🕒 **{ko_ocr}**" if ko_ocr else ""))
 
     lv9, lv8, lv7, lv6 = ("🧬 V9 Genesis" if is_pro else "🔒 🧬 V9 Genesis (VIP)"), ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
     m4, m2 = ("🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"), ("⚡ V2 Classique" if fr else "⚡ V2 Classic")
@@ -91,17 +97,21 @@ def render_analyse(*args):
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
 
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
-    ko_cur = str(st.session_state.get("_keep_kickoff", "") or "")
-    if ko_cur: st.caption(f"🕒 **Coup d'envoi détecté :** {ko_cur}")
+    if "ana_ko_in" not in st.session_state:
+        st.session_state["ana_ko_in"] = str(st.session_state.get("_keep_kickoff", "") or "")
 
     with st.form(f"ana_form_{code_fd}_{eq1}_{eq2}", clear_on_submit=False):
         k1, kn, k2 = st.columns(3)
         c1_b, cn_b, c2_b = k1.number_input("Cote 1", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05), kn.number_input("Cote N", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05), k2.number_input("Cote 2", 1.01, 50.0, value=kc2, placeholder="3.40", step=0.05)
-        dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False)
+        c_ko, c_dnb = st.columns((1.4, 1.6))
+        ko_in = c_ko.text_input("🕒 Coup d'envoi" if fr else "🕒 Kickoff", key="ana_ko_in", placeholder="09/12 21:00")
+        dnb = c_dnb.toggle("🔄 Remboursé si Nul (DNB)", False)
         submitted = st.form_submit_button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True)
 
     if submitted:
         if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider."); return
+        ko_final = str(ko_in or st.session_state.get("_keep_kickoff") or "").strip()
+        st.session_state["_keep_kickoff"] = ko_final
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
         if any(x in algo for x in ("V6", "V7", "V8", "V9")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
@@ -110,7 +120,7 @@ def render_analyse(*args):
         time.sleep(0.10)
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         bar.empty()
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_final, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
