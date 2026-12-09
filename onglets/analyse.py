@@ -35,8 +35,12 @@ def render_analyse(*args):
     draft = st.session_state.pop("edit_draft", None)
     if isinstance(draft, dict):
         st.session_state.pop("last_ana", None)
+        d_code = str(draft.get("code") or "").strip().upper()
+        is_cup_draft = bool(draft.get("is_cup") or d_code == "CUP" or "CUP" in d_code)
+        st.session_state["tgl_cup"] = is_cup_draft
         c2l = {next(iter(v)): k for k, v in CHAMPIONNATS.items()}
-        if draft.get("code") in c2l: st.session_state["a_lig"] = c2l[draft["code"]]
+        if not is_cup_draft and draft.get("code") in c2l:
+            st.session_state["a_lig"] = c2l[draft["code"]]
         if draft.get("eq1"): st.session_state["a_eq1"] = draft["eq1"]
         if draft.get("eq2"): st.session_state["a_eq2"] = draft["eq2"]
         ko_d = str(draft.get("kickoff") or "").strip()
@@ -44,6 +48,7 @@ def render_analyse(*args):
         st.session_state["ana_ko_in"] = ko_d
         c3 = draft.get("c3") or [None, None, None]
         st.session_state["_keep_cotes"] = (c3[0], c3[1], c3[2])
+        st.session_state["_reopen_draft"] = draft
         st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}**")
 
     st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
@@ -126,3 +131,4 @@ def render_analyse(*args):
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30, f"{len(CHAMPIONNATS)} ligues")
+        
