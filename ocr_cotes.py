@@ -46,17 +46,33 @@ def _call_gemini(parts: list) -> dict:
     if not api_key: return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
     ligues_str = ", ".join(CHAMPIONNATS.keys())
     prompt = f'Pari sportif 1N2. Identifie exactement le pays et la compétition affichés. Si hors ligues autorisées, mets null. JSON strict : {{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", "is_cup": false, "home": "domicile", "away": "extérieur", "home_ligue": "ligue domicile ou null", "away_ligue": "ligue extérieur ou null", "kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}}.'
-    payload = {"contents": [{"role": "user", "parts": [{"text": prompt}] + parts}], "generationConfig": {"temperature": 0.0, "maxOutputTokens": 2500, "responseMimeType": "application/json"}}
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}] + parts}],
+        "generationConfig": {
+            "temperature": 0.0,
+            "maxOutputTokens": 4096,
+            "responseMimeType": "application/json",
+            "thinkingConfig": {"thinkingBudget": 0}
+        }
+    }
     models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview"]
+    host_gl = "generativelanguage." + "googleapis.com"
+    host_ai = "aiplatform." + "googleapis.com"
     endpoints = [
-        "https://aiplatform.googleapis.com/v1/publishers/google/models",
-        "https://generativelanguage.googleapis.com/v1beta/models",
+        f"https://{host_gl}/v1beta/models",
+        f"https://{host_ai}/v1/publishers/google/models",
     ]
     last_err, r = "", None
     for ep in endpoints:
         for mod in models:
             try:
-                resp = requests.post(f"{ep}/{mod}:generateContent?key={api_key}", headers={"Content-Type": "application/json"}, json=payload, timeout=25)
+                cur_payload = payload if "2.5" in mod else {k: v for k, v in payload.items()}
+                if "2.5" not in mod:
+                    cur_payload = {
+                        "contents": payload["contents"],
+                        "generationConfig": {k: v for k, v in payload["generationConfig"].items() if k != "thinkingConfig"}
+                    }
+                resp = requests.post(f"{ep}/{mod}:generateContent?key={api_key}", headers={"Content-Type": "application/json"}, json=cur_payload, timeout=25)
                 if resp.status_code == 200: r = resp; break
                 err_msg = ""
                 try: err_msg = resp.json().get("error", {}).get("message", "")[:70]
@@ -139,3 +155,4 @@ def render_ocr_box(fr: bool):
             if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", type="primary", use_container_width=True):
                 st.session_state.pop("_last_ocr_sig", None); st.session_state.pop("_ocr_msg", None); st.rerun()
         else: st.info(f"📋 {msg[1]}")
+            
