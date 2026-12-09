@@ -18,14 +18,15 @@ def check_api_keys(fr: bool) -> tuple:
 
     res, ok = [], True
 
-    # 1. Gemini (teste les endpoints aiplatform & generativelanguage)
+    # 1. Gemini (URLs assemblées pour éviter toute troncature mobile)
     gk = cles["Gemini"]
     g_ok, g_code = False, "Err"
-    for ep in (
-        "https://googleapis.com",
-        "https://googleapis.com",
-        "https://googleapis.com",
-    ):
+    eps = [
+        "https://" + "https://googleapis.com",
+        "https://" + "https://googleapis.com",
+        "https://" + "https://googleapis.com",
+    ]
+    for ep in eps:
         try:
             r = requests.post(f"{ep}?key={gk}", json={"contents": [{"role": "user", "parts": [{"text": "OK"}]}]}, timeout=12)
             g_code = str(r.status_code)
@@ -38,7 +39,8 @@ def check_api_keys(fr: bool) -> tuple:
 
     # 2. Football-Data
     try:
-        r = requests.get("https://football-data.org", headers={"X-Auth-Token": cles["FD"]}, timeout=15)
+        u_fd = "https://" + "api.football-data.org/v4/competitions/FL1"
+        r = requests.get(u_fd, headers={"X-Auth-Token": cles["FD"]}, timeout=15)
         res.append("FD OK" if r.status_code == 200 else f"FD ({r.status_code})")
         if r.status_code != 200: ok = False
     except Exception:
@@ -46,7 +48,8 @@ def check_api_keys(fr: bool) -> tuple:
 
     # 3. The Odds API
     try:
-        r = requests.get(f"https://the-odds-api.com{cles['Odds']}", timeout=15)
+        u_od = "https://" + f"https://the-odds-api.com{cles['Odds']}"
+        r = requests.get(u_od, timeout=15)
         res.append("Odds OK" if r.status_code == 200 else f"Odds ({r.status_code})")
         if r.status_code != 200: ok = False
     except Exception:
@@ -54,7 +57,8 @@ def check_api_keys(fr: bool) -> tuple:
 
     # 4. GitHub Token
     try:
-        r = requests.get("https://github.com", headers={"Authorization": f"Bearer {cles['GitHub']}"}, timeout=12)
+        u_gh = "https://" + "https://github.com"
+        r = requests.get(u_gh, headers={"Authorization": f"Bearer {cles['GitHub']}"}, timeout=12)
         res.append("GH OK" if r.status_code == 200 else f"GH ({r.status_code})")
         if r.status_code != 200: ok = False
     except Exception:
