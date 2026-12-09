@@ -9,6 +9,15 @@ def _sync_lambdas(t1, t2, l1, l2):
     r = max(0.25, min(4.0, (float(t1) / max(1.0, float(t2))) ** 0.55))
     return round(tot_l * r / (1.0 + r), 2), round(tot_l / (1.0 + r), 2)
 
+def calc_weighted_kelly(cap, r_pct, dd_m, prob_pct, c_th, c_re, edge, is_c):
+    p_win = min(0.99, max(0.01, float(prob_pct) / 100.0))
+    kelly_frac = max(0.0, ((p_win * float(c_re)) - 1.0) / max(0.05, float(c_re) - 1.0))
+    kelly_base = min(float(cap) * (float(r_pct) / 100.0), float(cap) * kelly_frac) * float(dd_m)
+    mkt_ratio = min(1.0, float(c_th) / max(1.01, float(c_re)))
+    eff = 0.0 if is_c else (0.5 if edge < 8.0 else 1.0)
+    mise = 0.0 if (is_c or cap <= 0) else round(kelly_base * mkt_ratio * eff, 2)
+    return mise, mkt_ratio, eff
+
 def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res):
     fr = (get_lang() == "fr")
     eq1, eq2, ko = res["eq1"], res["eq2"], str(res.get("kickoff") or "").strip()
@@ -28,15 +37,11 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     found = False
     for idx, (lbl_db, lbl_en, c_th, c_re, pr_c) in enumerate(cands):
         disp, edge = (lbl_db if fr else lbl_en), ((c_re / c_th) - 1.0) * 100.0
-        if edge >= 5.0 and c_re >= 1.40:
+        if edge >= 5.0:
             found = True
             _, ref_tag = get_refine_factor(res, dnb, target_lbl=lbl_db) if is_pro else (1.0, "")
             is_c = ("Contradiction" in ref_tag)
-            kelly_base = min(cap, ((cap * r_pct / 100.0) * (c_re / 2.0)) / max(0.1, c_re - 1.0)) * dd_m
-            mkt_ratio = min(1.0, float(c_th) / max(1.01, float(c_re)))
-            m_raw = kelly_base * mkt_ratio
-            eff = 0.0 if is_c else (0.5 if edge < 8.0 else 1.0)
-            mise = 0.0 if (is_c or cap <= 0) else round(m_raw * eff, 2)
+            mise, mkt_ratio, eff = calc_weighted_kelly(cap, r_pct, dd_m, pr_c, c_th, c_re, edge, is_c)
             (st.error if is_c else (st.warning if eff < 1.0 else st.success))(f"{'🚨' if is_c else ('⚠️' if eff < 1.0 else '💎')} **VALUE BET : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Mise : **{mise:.2f} €**")
             ab1, ab2 = st.columns(2)
             ep = {"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": ko, "Code": res.get("code", ""), "Moteur": res.get("moteur", "—"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)], "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise, "Statut": "🛒 Panier"}
@@ -52,4 +57,3 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, res.get("code", code_fd), ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)))
     if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
     score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
-                                             
