@@ -23,7 +23,19 @@ def render_top10(db: dict, fr: bool):
         _, lead = max([(v4, "🤖 V4")] + [(float(x), lb) for x, lb in ((v5, "🦖 V5"), (v6, "⚛️ V6"), (v7, "👑 V7"), (v8, "🌌 V8"), (v9, "🧬 V9")) if x is not None])
         rows.append({col_lig: n, "Leader": lead, "🤖 V4": v4, "🦖 V5": v5, "⚛️ V6": v6, "👑 V7": v7, "🌌 V8": v8, "🧬 V9": v9})
     df_top = pd.DataFrame(rows).sort_values("🧬 V9", ascending=False, na_position="last")
-    podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k in ("🤖 V4", "🦖 V5", "⚛️ V6", "👑 V7", "🌌 V8", "🧬 V9")], reverse=True)[:3]
+
+    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
+    trained_items = [v for k, v in meta.items() if not str(k).startswith("_") and isinstance(v, dict) and v.get("trained")]
+    key_map = [("🤖 V4", "roi_bt"), ("🦖 V5", "darwin_roi"), ("⚛️ V6", "quant_roi"), ("👑 V7", "apex_roi"), ("🌌 V8", "oracle_roi"), ("🧬 V9", "genesis_roi")]
+
+    if trained_items:
+        podium_scores = []
+        for lbl, k_meta in key_map:
+            vals = [float(it[k_meta]) for it in trained_items if it.get(k_meta) is not None]
+            podium_scores.append((round(sum(vals) / len(vals), 1) if vals else 0.0, lbl))
+        podium = sorted(podium_scores, reverse=True)[:3]
+    else:
+        podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k, _ in key_map], reverse=True)[:3]
 
     with st.container(border=True):
         st.markdown(f"**{'🏅 Podium Moyen Global' if fr else '🏅 Global Average Podium'}**")
@@ -32,7 +44,6 @@ def render_top10(db: dict, fr: bool):
 
     st.dataframe(df_top, use_container_width=True, hide_index=True)
 
-    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
     t_logs = meta.get("_train_logs") if isinstance(meta.get("_train_logs"), list) and meta.get("_train_logs") else meta.get("_train_history")
 
     with st.expander("🧬 Journal Auto-Trains (04h30)" if fr else "🧬 Nightly Auto-Train Logs", expanded=True):
