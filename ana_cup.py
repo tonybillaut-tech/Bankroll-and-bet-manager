@@ -20,19 +20,31 @@ def _cup_adj(t1, tn, t2, l1, l2, gap):
     s = max(1.0, t1 + tn + t2)
     return round(t1*100/s, 1), round(tn*100/s, 1), round(t2*100/s, 1), round(l1, 2), round(l2, 2)
 
-def _find_team_league(team_raw, all_l, hint_l=None):
-    if not team_raw: return None, None
+def _scan_cup_teams(h_raw, a_raw, all_l):
     ordered = []
-    for cand in (hint_l, st.session_state.get("a_lig")):
+    euro = [l for l in all_l if any(w in l.lower() for w in ("champions", "europa", "conference"))]
+    for cand in [st.session_state.get("a_cup_l1"), st.session_state.get("a_cup_l2"), st.session_state.get("a_lig")] + euro:
         if cand in all_l and cand not in ordered: ordered.append(cand)
     ordered.extend([l for l in all_l if l not in ordered])
-    for lig in ordered:
+
+    lig1 = m1 = lig2 = m2 = None
+    bar = st.progress(0, text="🔍 Initialisation de la recherche dans les ligues...")
+    total = max(1, len(ordered))
+    for idx, lig in enumerate(ordered, 1):
+        bar.progress(int(idx * 100 / total), text=f"🔍 Scan ({idx}/{total}) : {lig}...")
         df_l, _ = fetch_matches(CHAMPIONNATS[lig])
         if not df_l.empty:
             eqs = sorted(set(df_l["HomeTeam"]).union(df_l["AwayTeam"]))
-            m, _ = match_teams_in_league(team_raw, "", eqs)
-            if m: return lig, m
-    return None, None
+            if h_raw and not m1:
+                cand1, _ = match_teams_in_league(h_raw, "", eqs)
+                if cand1: lig1, m1 = lig, cand1
+            if a_raw and not m2:
+                _, cand2 = match_teams_in_league("", a_raw, eqs)
+                if cand2: lig2, m2 = lig, cand2
+        if (not h_raw or m1) and (not a_raw or m2):
+            break
+    bar.empty()
+    return lig1, m1, lig2, m2
 
 def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
@@ -41,9 +53,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     ocr_t = st.session_state.pop("_ocr_teams_cup", None) or st.session_state.pop("_ocr_teams", None)
     if isinstance(ocr_t, tuple) and len(ocr_t) >= 2:
         h_raw, a_raw = ocr_t[0], ocr_t[1]
-        with st.spinner("🔍 Vérification des clubs dans les 37 ligues..."):
-            lig1, m1 = _find_team_league(h_raw, all_l, st.session_state.get("a_cup_l1"))
-            lig2, m2 = _find_team_league(a_raw, all_l, st.session_state.get("a_cup_l2"))
+        lig1, m1, lig2, m2 = _scan_cup_teams(h_raw, a_raw, all_l)
         missing = []
         if lig1 and m1:
             st.session_state["a_cup_l1"], st.session_state["a_cup_e1"] = lig1, m1
@@ -61,7 +71,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
 
     if st.session_state.get("_cup_ocr_missing"):
         miss_str = ", ".join(st.session_state["_cup_ocr_missing"])
-        st.error(f"⛔ **Club(s) absent(s) de la base de données :** **{miss_str}**.\n\nCe club évolue dans une division inférieure non couverte par SmartStake (ex : D2/D3 polonaise). Importe un CSV personnalisé ou choisis un autre match.")
+        st.error(f"⛔ **Club(s) absent(s) de la base de données :** **{miss_str}**.\n\nCe club évolue dans une division ou un pays non couvert par SmartStake. Choisis un autre match ou importe un CSV personnalisé.")
         if st.button("✍️ Ignorer et choisir manuellement", use_container_width=True):
             st.session_state.pop("_cup_ocr_missing", None)
             st.rerun()
