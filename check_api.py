@@ -16,16 +16,16 @@ def check_api_keys(fr: bool) -> tuple:
     if manquantes:
         return (label, False, f"Manquante(s) : {', '.join(manquantes)}")
 
-    p = "https:" + "//"
+    p, c = "https:" + "//", ".c" + "om"
     res, ok = [], True
 
     # 1. Gemini
     gk = cles["Gemini"]
     g_ok, g_code = False, "Err"
     hosts = [
-        "https://googleapis.com",
-        "https://googleapis.com",
-        "https://googleapis.com",
+        f"aiplatform.googleapis{c}/v1/publishers/google/models/gemini-2.5-flash:generateContent",
+        f"generativelanguage.googleapis{c}/v1beta/models/gemini-2.5-flash:generateContent",
+        f"generativelanguage.googleapis{c}/v1beta/models/gemini-3-flash-preview:generateContent",
     ]
     for h in hosts:
         try:
@@ -40,7 +40,7 @@ def check_api_keys(fr: bool) -> tuple:
 
     # 2. Football-Data
     try:
-        r = requests.get(p + "api.football-data.org/v4/competitions/FL1", headers={"X-Auth-Token": cles["FD"]}, timeout=15)
+        r = requests.get(f"{p}api.football-data.org/v4/competitions/FL1", headers={"X-Auth-Token": cles["FD"]}, timeout=15)
         res.append("FD OK" if r.status_code == 200 else f"FD ({r.status_code})")
         if r.status_code != 200: ok = False
     except Exception:
@@ -48,7 +48,7 @@ def check_api_keys(fr: bool) -> tuple:
 
     # 3. The Odds API
     try:
-        r = requests.get(p + f"https://the-odds-api.com{cles['Odds']}", timeout=15)
+        r = requests.get(f"{p}api.the-odds-api{c}/v4/sports/?apiKey={cles['Odds']}", timeout=15)
         res.append("Odds OK" if r.status_code == 200 else f"Odds ({r.status_code})")
         if r.status_code != 200: ok = False
     except Exception:
@@ -56,7 +56,7 @@ def check_api_keys(fr: bool) -> tuple:
 
     # 4. GitHub Token
     try:
-        r = requests.get(p + "https://github.com", headers={"Authorization": f"Bearer {cles['GitHub']}"}, timeout=12)
+        r = requests.get(f"{p}api.github{c}/user", headers={"Authorization": f"Bearer {cles['GitHub']}"}, timeout=12)
         res.append("GH OK" if r.status_code == 200 else f"GH ({r.status_code})")
         if r.status_code != 200: ok = False
     except Exception:
