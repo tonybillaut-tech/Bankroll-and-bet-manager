@@ -90,7 +90,7 @@ def run_api_checks():
             url = f"https://{sb_id}.supabase.co/rest/v1/"
             headers = {"apikey": sb_key, "Authorization": f"Bearer {sb_key}"}
             r = requests.get(url, headers=headers, timeout=10)
-            if r.status_code in:
+            if r.status_code in (200, 404):
                 results.append("Supabase OK")
             else:
                 results.append(f"Supabase ({r.status_code})")
@@ -104,3 +104,4 @@ def run_api_checks():
 
     summary = " • ".join(results)
     return all_ok, summary
+    
