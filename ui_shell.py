@@ -28,6 +28,7 @@ def apply_theme(mk: str):
     bg, acc, brd = _TH.get(k, _TH["analyse"])
     css = "\n".join([
         "<style>",
+        "[data-stale='true']{display:none!important;}",
         f":root,.stApp{{--primary-color:{acc}!important;}}",
         f".stApp{{background:{bg}!important;background-attachment:fixed!important;color:#f1f5f9!important;}}",
         ".stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp p,.stApp label,.stApp li,.stApp span,.stApp strong{color:#f1f5f9!important;}",
