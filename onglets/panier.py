@@ -4,6 +4,7 @@ from datetime import datetime
 from database import load_db, save_db
 from moteur import get_cap
 from i18n import get_lang, t
+from ana_view import calc_weighted_kelly
 from onglets.panier_actions import is_p, get_uid, dd_factor, clear_all_panier
 
 try:
@@ -25,10 +26,9 @@ def _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m):
         p_prod *= max(0.01, min(0.99, pr / 100.0))
     c_th = 1.0 / max(0.0001, p_prod)
     edge = ((c_tot / c_th) - 1.0) * 100.0
-    kelly_base = min(cap, ((cap * r_cur / 100.0) * (c_tot / 2.0)) / max(0.1, c_tot - 1.0)) * dd_m
-    mkt_ratio = min(1.0, float(c_th) / max(1.01, float(c_tot)))
-    eff = 0.0 if edge < 5.0 else (0.5 if edge < 8.0 else 1.0)
-    mise = round(kelly_base * mkt_ratio * eff, 2)
+    if edge < 5.0:
+        return 0.0, round(edge, 1), round(min(1.0, c_th / max(1.01, c_tot)) * 100.0, 0)
+    mise, mkt_ratio, _ = calc_weighted_kelly(cap, r_cur, dd_m, p_prod * 100.0, c_th, c_tot, edge, False)
     return min(float(cap), mise), round(edge, 1), round(mkt_ratio * 100.0, 0)
 
 
@@ -224,5 +224,5 @@ def render_panier(*args):
                         "Mise (€)": round(float(m_cb), 2),
                         "Statut": "⏳ En cours",
                     }
-                                                    )
-                    
+                )
+                u["paris"] = paris
