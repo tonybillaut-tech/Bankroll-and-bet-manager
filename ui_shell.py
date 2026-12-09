@@ -146,4 +146,5 @@ def render_footer():
         st.session_state["sound_on"] = not s_on
         st.rerun()
 
-    if fr:
+    cap_txt = (
+    
