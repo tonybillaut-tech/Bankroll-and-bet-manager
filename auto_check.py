@@ -83,7 +83,7 @@ def run_full_autocheck(user: str = "", bar=None):
     except Exception as e: results.append(("🧪 Exécution des 9 onglets", False, str(e)))
     finally: st.session_state.pop("_in_dryrun", None)
 
-    if bar: bar.progress(0.58, text="🧠 58% • Simulation pari & 7 moteurs IA..." if fr else "🧠 58% • Bet dry-run & 7 AI engines...")
+    if bar: bar.progress(0.58, text="🧠 58% • Simulation pari & 8 moteurs IA..." if fr else "🧠 58% • Bet dry-run & 8 AI engines...")
     try: results.extend(check_engines_and_sim(db, user, fr))
     except Exception as e: results.append(("🧠 Moteurs & Simulation", False, str(e)))
 
@@ -109,7 +109,7 @@ def render_autocheck_panel(user: str = ""):
     if st.session_state.get("_in_dryrun"): return
     fr = (get_lang() == "fr")
     with st.expander("🩺 Diagnostic & Auto-Check Système (Admin)" if fr else "🩺 System Health & Auto-Check (Admin)", expanded=False):
-        st.caption("Contrôle auto-découverte : base, fichiers, 9 onglets, self-tests par onglet, 7 IA, OCR et Auto-Train." if fr else "Auto-discovery check: DB, files, 9 tabs, per-tab self-tests, 7 AIs, OCR & Auto-Train.")
+        st.caption("Contrôle auto-découverte : base, fichiers, 9 onglets, self-tests par onglet, 8 IA, OCR et Auto-Train." if fr else "Auto-discovery check: DB, files, 9 tabs, per-tab self-tests, 8 AIs, OCR & Auto-Train.")
         clicked = st.button("▶️ Lancer l'Auto-Check complet" if fr else "▶️ Run Full Auto-Check", type="primary", use_container_width=True, key="btn_run_autocheck")
         bar_slot = st.empty()
         if clicked:
@@ -119,4 +119,3 @@ def render_autocheck_panel(user: str = ""):
             (st.success if all_ok else st.error)(f"{'✅ 100 % opérationnel' if all_ok else '⚠️ Anomalie détectée'} ({sum(r[1] for r in res)}/{len(res)} en {dt}s)")
             for name, ok, detail in res:
                 st.markdown(f"{'✅' if ok else '❌'} **{name}** : `{detail}`")
-    
