@@ -53,6 +53,8 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     ocr_t = st.session_state.pop("_ocr_teams_cup", None) or st.session_state.pop("_ocr_teams", None)
     if isinstance(ocr_t, tuple) and len(ocr_t) >= 2:
         h_raw, a_raw = ocr_t[0], ocr_t[1]
+        if len(ocr_t) >= 3 and ocr_t[2]:
+            st.session_state["_keep_kickoff"] = ocr_t[2]
         lig1, m1, lig2, m2 = _scan_cup_teams(h_raw, a_raw, all_l)
         missing = []
         if lig1 and m1:
@@ -119,7 +121,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         t1, tn, t2, l1, l2 = _cup_adj(t1, tn, t2, l1, l2, gap)
-        st.session_state["last_cup"] = {"eq1": eq1, "eq2": eq2, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
+        st.session_state["last_cup"] = {"eq1": eq1, "eq2": eq2, "kickoff": ko_cur, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
     res = st.session_state.get("last_cup")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res)
