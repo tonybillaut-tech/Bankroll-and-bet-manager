@@ -225,4 +225,3 @@ def render_panier(*args):
                         "Statut": "⏳ En cours",
                     }
                 )
-                u["paris"] = paris
