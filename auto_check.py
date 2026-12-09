@@ -115,14 +115,33 @@ def run_full_autocheck(user: str = "", bar=None, live_box=None):
     active_w = sum(1 for k, v in (db or {}).items() if k != "_v4_meta" and isinstance(v, dict) and v.get("paris"))
     results.append(("🏆 Hall of Fame Hebdo" if fr else "🏆 Weekly Hall of Fame", True, f"{active_w} joueur(s) actifs"))
 
-    t_logs = db.get("_v4_meta", {}).get("_train_logs") if isinstance(db, dict) else None
-    has_logs = isinstance(t_logs, list) and len(t_logs) > 0
-    results.append(("🧬 Auto-Train Nocturne" if fr else "🧬 Nightly Auto-Train", has_logs, f"{t_logs[0].get('date', '—')} ({len(t_logs)} cycles)" if has_logs else "Aucun log"))
+    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
+    t_hist = meta.get("_train_history") if isinstance(meta, dict) else None
+    last_rep = meta.get("_last_report") if isinstance(meta, dict) else None
+    has_hist = isinstance(t_hist, list) and len(t_hist) > 0
+    detail_train = f"{t_hist[0].get('date', '—')} ({len(t_hist)} runs)" if has_hist else (last_rep or "Aucun run enregistré")
+    results.append(("🧬 Auto-Train Nocturne" if fr else "🧬 Nightly Auto-Train", has_hist or bool(last_rep), detail_train))
 
     done_txt = f"✅ 100% • {sum(r[1] for r in results)}/{len(results)} contrôles validés !" if fr else f"✅ 100% • {sum(r[1] for r in results)}/{len(results)} checks passed!"
     if bar: bar.progress(1.0, text=done_txt)
     if live_box: live_box.empty()
     return results, round(time.time() - t0, 2)
+
+def _render_train_history(fr: bool):
+    try:
+        db = load_db() or {}
+        meta = db.get("_v4_meta") if isinstance(db.get("_v4_meta"), dict) else {}
+        last_rep = meta.get("_last_report")
+        hist = meta.get("_train_history")
+        if last_rep or (isinstance(hist, list) and hist):
+            st.divider()
+            st.markdown("#### 🧬 Historique des Entraînements IA" if fr else "#### 🧬 AI Training History")
+            if last_rep:
+                st.info(last_rep)
+            if isinstance(hist, list) and hist:
+                st.dataframe(hist, use_container_width=True, hide_index=True)
+    except Exception:
+        pass
 
 def render_autocheck_panel(user: str = ""):
     if st.session_state.get("_in_dryrun"): return
@@ -144,3 +163,4 @@ def render_autocheck_panel(user: str = ""):
             (st.success if all_ok else st.error)(f"{'✅ 100 % opérationnel' if all_ok else '⚠️ Anomalie détectée'} ({sum(r[1] for r in res)}/{len(res)} en {dt}s)")
             for name, ok, detail in res:
                 st.markdown(f"{'✅' if ok else '❌'} **{name}** : `{detail}`")
+        _render_train_history(fr)
