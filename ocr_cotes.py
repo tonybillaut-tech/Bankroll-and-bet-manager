@@ -46,8 +46,8 @@ def _call_gemini(parts: list) -> dict:
     if not api_key: return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
     ligues_str = ", ".join(CHAMPIONNATS.keys())
     prompt = f'Pari sportif 1N2. Identifie exactement le pays et la compétition affichés. Si hors ligues autorisées, mets null. JSON strict : {{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", "is_cup": false, "home": "domicile", "away": "extérieur", "home_ligue": "ligue domicile ou null", "away_ligue": "ligue extérieur ou null", "kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}}.'
-    payload = {"contents": [{"parts": [{"text": prompt}] + parts}], "generationConfig": {"temperature": 0.0, "maxOutputTokens": 300, "responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 0}}}
-    models = ["gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
+    payload = {"contents": [{"parts": [{"text": prompt}] + parts}], "generationConfig": {"temperature": 0.0, "maxOutputTokens": 300, "responseMimeType": "application/json"}}
+    models = ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3-flash", "gemini-4-neon"]
     base = "https://googleapis.com"
     last_err, r = "", None
     for mod in models:
@@ -57,7 +57,18 @@ def _call_gemini(parts: list) -> dict:
             last_err = f"{mod} ({resp.status_code})"
         except Exception as e:
             last_err = f"{mod} (délai dépassé)" if "timed out" in str(e).lower() else str(e)
-        time.sleep(0.3)
+        time.sleep(0.2)
+    if r is None:
+        try:
+            m_resp = requests.get(f"{base}/v1beta/models", headers={"x-goog-api-key": api_key}, timeout=15)
+            if m_resp.status_code == 200:
+                avail = [m["name"].replace("models/", "") for m in m_resp.json().get("models", []) if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"].lower()]
+                for mod in avail[:3]:
+                    resp = requests.post(f"{base}/v1beta/models/{mod}:generateContent", headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=30)
+                    if resp.status_code == 200: r = resp; break
+                    last_err = f"{mod} ({resp.status_code})"
+        except Exception:
+            pass
     if r is None: return {"err": f"Erreur réseau Gemini ({last_err})."}
     try:
         txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
