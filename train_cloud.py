@@ -14,8 +14,8 @@ if __name__ == "__main__":
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
         db["_v4_meta"] = {}
 
-    if not db["_v4_meta"].get("_v9_clean_init"):
-        db["_v4_meta"] = {"_v9_clean_init": True}
+    if not db["_v4_meta"].get("_v9_clean_init_v2"):
+        db["_v4_meta"] = {"_v9_clean_init_v2": True}
         push_sb(db["_v4_meta"])
         print("🧹 Réinitialisation unique : base vierge pour V4 à V9 !", flush=True)
 
@@ -43,26 +43,26 @@ if __name__ == "__main__":
                     best_sc, best_r = sc, (ct, at)
             bc, ba = best_r
             bp, broi = simuler_v4(df, bc, ba, start_idx=split_idx)
-            if not is_better(broi, bp, old.get("roi_bt"), old.get("paris_bt"), old.get("trained")):
+            if old.get("trained") and not is_better(broi, bp, old.get("roi_bt"), old.get("paris_bt"), True):
                 bc, ba, bp, broi = old.get("C", bc), old.get("alpha", ba), old.get("paris_bt", bp), float(old.get("roi_bt", broi))
 
             bg, elo = run_evolution(df_train, n_pop=45, n_gen=25, seed_genome=old.get("darwin_genes"))
             pv5, rv5 = eval_darwin(df, bg, elo, start_idx=split_idx)
-            if not is_better(rv5, pv5, old.get("darwin_roi"), old.get("darwin_paris"), bool(old.get("darwin_genes"))):
+            if old.get("darwin_genes") and not is_better(rv5, pv5, old.get("darwin_roi"), old.get("darwin_paris"), True):
                 fg, fv5, fp5 = old["darwin_genes"], float(old.get("darwin_roi", rv5)), old.get("darwin_paris", pv5)
             else:
                 fg, fv5, fp5 = [round(float(g), 4) for g in bg], round(float(rv5), 1), int(pv5); records += 1
 
             bqc, _, _ = evolve_quant(df_train, seed_params=old.get("quant_params"), n_iter=55)
             _, rqc, pqc = evolve_quant(df_oos, seed_params=bqc, n_iter=1)
-            if not is_better(rqc, pqc, old.get("quant_roi"), old.get("quant_paris"), bool(old.get("quant_params"))):
+            if old.get("quant_params") and not is_better(rqc, pqc, old.get("quant_roi"), old.get("quant_paris"), True):
                 fq, fqr, fqp = old["quant_params"], float(old.get("quant_roi", rqc)), old.get("quant_paris", pqc)
             else:
                 fq, fqr, fqp = bqc, round(float(rqc), 1), int(pqc); records += 1
 
             bax, _, _ = evolve_apex(df_train, darwin_genes=fg, quant_params=fq, seed_apex=old.get("apex_params"), n_iter=45)
             _, rax, pax = evolve_apex(df_oos, darwin_genes=fg, quant_params=fq, seed_apex=bax, n_iter=1)
-            if not is_better(rax, pax, old.get("apex_roi"), old.get("apex_paris"), bool(old.get("apex_params"))):
+            if old.get("apex_params") and not is_better(rax, pax, old.get("apex_roi"), old.get("apex_paris"), True):
                 fax, faxr, faxp = old["apex_params"], float(old.get("apex_roi", rax)), old.get("apex_paris", pax)
             else:
                 fax, faxr, faxp = bax, round(float(rax), 1), int(pax); records += 1
@@ -70,14 +70,14 @@ if __name__ == "__main__":
             mt = {"C": float(bc), "alpha": round(float(ba), 2), "darwin_genes": fg, "quant_params": fq, "apex_params": fax}
             bor, _, _ = evolve_oracle(df_train, v4c=mt, seed_oracle=old.get("oracle_params"), n_iter=40)
             _, ror, por = evolve_oracle(df_oos, v4c=mt, seed_oracle=bor, n_iter=1)
-            if not is_better(ror, por, old.get("oracle_roi"), old.get("oracle_paris"), bool(old.get("oracle_params"))):
+            if old.get("oracle_params") and not is_better(ror, por, old.get("oracle_roi"), old.get("oracle_paris"), True):
                 for_, forr, forp = old["oracle_params"], float(old.get("oracle_roi", ror)), old.get("oracle_paris", por)
             else:
                 for_, forr, forp = bor, round(float(ror), 1), int(por); records += 1
 
             bgn, _, _ = evolve_genesis(df_train, seed_genes=old.get("genesis_genes"), migrant_pool=migrant_pool, n_pop=45, n_gen=24)
             _, rgn, pgn = evolve_genesis(df_oos, seed_genes=bgn, migrant_pool=migrant_pool, n_pop=1, n_gen=1)
-            if not is_better(rgn, pgn, old.get("genesis_roi"), old.get("genesis_paris"), bool(old.get("genesis_genes"))):
+            if old.get("genesis_genes") and not is_better(rgn, pgn, old.get("genesis_roi"), old.get("genesis_paris"), True):
                 fgn, fgnr, fgnp = old["genesis_genes"], float(old.get("genesis_roi", rgn)), old.get("genesis_paris", pgn)
             else:
                 fgn, fgnr, fgnp = [round(float(x), 4) for x in bgn], round(float(rgn), 1), int(pgn); records += 1
