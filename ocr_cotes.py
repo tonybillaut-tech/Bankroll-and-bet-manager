@@ -15,35 +15,42 @@ requests.packages.urllib3.util.connection.allowed_gai_family = lambda: socket.AF
 
 def _shrink_image(img_bytes: bytes):
     im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-    if max(im.size) > 520: im.thumbnail((520, 520))
+    if max(im.size) > 520:
+        im.thumbnail((520, 520))
     buf = io.BytesIO()
     im.save(buf, format="JPEG", quality=55, optimize=True)
     return buf.getvalue(), "image/jpeg"
 
 def _format_kickoff(raw_ko: str) -> str:
     s = str(raw_ko or "").strip()
-    if not s or s.lower() in ("null", "none", "n/a"): return ""
+    if not s or s.lower() in ("null", "none", "n/a"):
+        return ""
     now_p, low = datetime.now(ZoneInfo("Europe/Paris")), s.lower().replace("h", ":")
     mt = re.search(r"(\d{1,2}:\d{2})", low)
     t_str = mt.group(1) if mt else ""
     md = re.search(r"(\d{1,2})[/\-.](\d{1,2})", low)
-    if md: return f"{int(md.group(1)):02d}/{int(md.group(2)):02d} {t_str}".strip()
-    if any(w in low for w in ("demain", "tomorrow", "manana")): return f"{(now_p + timedelta(days=1)).strftime('%d/%m')} {t_str}".strip()
+    if md:
+        return f"{int(md.group(1)):02d}/{int(md.group(2)):02d} {t_str}".strip()
+    if any(w in low for w in ("demain", "tomorrow", "manana")):
+        return f"{(now_p + timedelta(days=1)).strftime('%d/%m')} {t_str}".strip()
     return f"{now_p.strftime('%d/%m')} {t_str}" if t_str else s
 
 def _match_league(raw_val: str, cutoff: float = 0.55):
     val = str(raw_val or "").strip()
-    if not val or val.lower() in ("null", "none"): return None
+    if not val or val.lower() in ("null", "none"):
+        return None
     ligues = list(CHAMPIONNATS.keys())
     vl = re.sub(r"[^\w\s]", "", val).strip().lower()
     for l in ligues:
         ll = re.sub(r"[^\w\s]", "", l).strip().lower()
-        if vl and (vl == ll or (len(vl) >= 5 and (vl in ll or ll in vl))): return l
+        if vl and (vl == ll or (len(vl) >= 5 and (vl in ll or ll in vl))):
+            return l
     return _best_match(val, ligues, cutoff=cutoff)
 
 def _call_gemini(parts: list) -> dict:
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip()
-    if not api_key: return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
+    if not api_key:
+        return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
     ligues_str = ", ".join(CHAMPIONNATS.keys())
     prompt = (
         f'Pari sportif 1N2. Identifie exactement le pays et la compétition affichés (ne devine JAMAIS un pays voisin). '
@@ -61,12 +68,15 @@ def _call_gemini(parts: list) -> dict:
     for mod in models:
         try:
             resp = requests.post(f"{base}/v1beta/models/{mod}:generateContent", headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=30)
-            if resp.status_code == 200: r = resp; break
+            if resp.status_code == 200:
+                r = resp
+                break
             last_err = f"{mod} ({resp.status_code})"
         except Exception as e:
             last_err = f"{mod} (délai dépassé)" if "timed out" in str(e).lower() else str(e)
         time.sleep(0.3)
-    if r is None: return {"err": f"Erreur réseau Gemini ({last_err})."}
+    if r is None:
+        return {"err": f"Erreur réseau Gemini ({last_err})."}
     try:
         txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
         m_json = re.search(r"\{.*\}", txt, re.S)
@@ -82,7 +92,8 @@ def _call_gemini(parts: list) -> dict:
             return {"err": f"⚠️ {det} indisponible dans les {len(CHAMPIONNATS)} ligues de SmartStake."}
 
         c1, cn, c2 = float(data.get("c1") or 0), float(data.get("cn") or 0), float(data.get("c2") or 0)
-        if not (1.01 <= c1 <= 50 and 1.01 <= cn <= 50 and 1.01 <= c2 <= 50): return {"err": "Cotes 1N2 non détectées clairement."}
+        if not (1.01 <= c1 <= 50 and 1.01 <= cn <= 50 and 1.01 <= c2 <= 50):
+            return {"err": "Cotes 1N2 non détectées clairement."}
         return {
             "ligue": lig_match or home_lig,
             "is_cup": is_cup,
@@ -104,13 +115,11 @@ def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
     return _best_match(home_raw, eqs, 0.58), _best_match(away_raw, eqs, 0.58)
 
 def _auto_update_clv_from_ocr(res_ocr: dict) -> str:
-    """Met à jour Cote_close et clv_percent sur les paris actifs correspondant au match scanné."""
     h_raw = str(res_ocr.get("home_raw") or "").strip()
     a_raw = str(res_ocr.get("away_raw") or "").strip()
     c1, cn, c2 = float(res_ocr.get("c1") or 0), float(res_ocr.get("cn") or 0), float(res_ocr.get("c2") or 0)
     if not (h_raw and a_raw and c1 > 1.0 and cn > 1.0 and c2 > 1.0):
         return ""
-
     db = load_db()
     if not isinstance(db, dict):
         return ""
@@ -119,15 +128,17 @@ def _auto_update_clv_from_ocr(res_ocr: dict) -> str:
     for val in st.session_state.values():
         if isinstance(val, str):
             s = val.strip().lower()
-            if s in vu: uid = vu[s]; break
-            if f"user_{s}" in vu: uid = vu[f"user_{s}"]; break
+            if s in vu:
+                uid = vu[s]
+                break
+            if f"user_{s}" in vu:
+                uid = vu[f"user_{s}"]
+                break
     if not uid or not isinstance(db.get(uid), dict):
         return ""
-
     plist = db[uid].get("paris")
     if not isinstance(plist, list):
         return ""
-
     updates = []
     for p in plist:
         if not isinstance(p, dict):
@@ -141,7 +152,6 @@ def _auto_update_clv_from_ocr(res_ocr: dict) -> str:
         eq_h, eq_a = [x.strip() for x in m_clean.split(" vs ", 1)]
         if not (_best_match(h_raw, [eq_h], 0.58) and _best_match(a_raw, [eq_a], 0.58)):
             continue
-
         pr = str(p.get("Pronostic", ""))
         c_close = 0.0
         if "DNB" in pr:
@@ -155,7 +165,6 @@ def _auto_update_clv_from_ocr(res_ocr: dict) -> str:
             c_close = cn
         elif "(2)" in pr:
             c_close = c2
-
         if c_close > 1.0:
             c_init = float(p.get("Cote_init") or p.get("Cote") or c_close)
             clv = round(((c_init / c_close) - 1.0) * 100.0, 2)
@@ -166,7 +175,6 @@ def _auto_update_clv_from_ocr(res_ocr: dict) -> str:
                 p["Cote"] = round(c_close, 2)
                 p["Cotes3"] = [c1, cn, c2]
             updates.append(f"{eq_h} vs {eq_a} ({pr}) : {c_init:.2f} → {c_close:.2f} (CLV {clv:+.1f}%)")
-
     if updates:
         save_db(db)
         return " | ".join(updates)
@@ -185,14 +193,16 @@ def _apply_ocr_result(res_ocr: dict):
     st.session_state["_ocr_msg"] = ("ok", ok_txt)
     st.session_state.pop("last_ana", None)
     st.session_state.pop("last_cup", None)
-    if lig_det: st.session_state["a_lig"] = lig_det
+    if lig_det:
+        st.session_state["a_lig"] = lig_det
     if is_coupe:
-        if res_ocr.get("home_ligue"): st.session_state["a_cup_l1"] = res_ocr["home_ligue"]
-        if res_ocr.get("away_ligue"): st.session_state["a_cup_l2"] = res_ocr["away_ligue"]
+        if res_ocr.get("home_ligue"):
+            st.session_state["a_cup_l1"] = res_ocr["home_ligue"]
+        if res_ocr.get("away_ligue"):
+            st.session_state["a_cup_l2"] = res_ocr["away_ligue"]
         st.session_state["tgl_cup"] = True
     else:
         st.session_state["tgl_cup"] = False
     st.session_state["_ocr_teams"] = (res_ocr.get("home_raw", ""), res_ocr.get("away_raw", ""), res_ocr.get("kickoff", ""))
     st.session_state["_keep_kickoff"] = res_ocr.get("kickoff", "")
     c1, cn, c2 = float(res_ocr["c1"]), float(res_ocr["cn"]), float(res_ocr["c2"])
-    st.session_state["_keep_cotes"] = (c1, cn, c2)
