@@ -47,7 +47,7 @@ def _call_gemini(parts: list) -> dict:
     ligues_str = ", ".join(CHAMPIONNATS.keys())
     prompt = f'Pari sportif 1N2. Identifie exactement le pays et la compétition affichés. Si hors ligues autorisées, mets null. JSON strict : {{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", "is_cup": false, "home": "domicile", "away": "extérieur", "home_ligue": "ligue domicile ou null", "away_ligue": "ligue extérieur ou null", "kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}}.'
     payload = {"contents": [{"parts": [{"text": prompt}] + parts}], "generationConfig": {"temperature": 0.0, "maxOutputTokens": 300, "responseMimeType": "application/json"}}
-    models = ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3-flash", "gemini-4-neon"]
+    models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite-preview", "gemini-3-flash-preview"]
     base = "https://googleapis.com"
     last_err, r = "", None
     for mod in models:
@@ -62,7 +62,8 @@ def _call_gemini(parts: list) -> dict:
         try:
             m_resp = requests.get(f"{base}/v1beta/models", headers={"x-goog-api-key": api_key}, timeout=15)
             if m_resp.status_code == 200:
-                avail = [m["name"].replace("models/", "") for m in m_resp.json().get("models", []) if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"].lower()]
+                skip = ("image", "tts", "live", "audio", "embedding", "aqa", "imagen", "veo", "nano")
+                avail = [m["name"].replace("models/", "") for m in m_resp.json().get("models", []) if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"].lower() and not any(s in m["name"].lower() for s in skip)]
                 for mod in avail[:3]:
                     resp = requests.post(f"{base}/v1beta/models/{mod}:generateContent", headers={"x-goog-api-key": api_key, "Content-Type": "application/json"}, json=payload, timeout=30)
                     if resp.status_code == 200: r = resp; break
