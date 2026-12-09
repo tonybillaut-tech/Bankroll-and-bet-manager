@@ -24,12 +24,13 @@ def render_autocheck_panel(user=None):
     desc = "Contrôle auto-découverte : clés API, base, fichiers, onglets, self-tests, 8 IA, Kelly, OCR et Auto-Train." if fr else "Auto-discovery check: API keys, database, files, tabs, self-tests, 8 AIs, Kelly, OCR & Auto-Train."
     btn_lbl = "▶️ Lancer l'Auto-Check complet" if fr else "▶️ Run Full Auto-Check"
 
-    with st.expander(title, expanded=False):
+    with st.container(border=True):
+        st.markdown(f"**{title}**")
         st.caption(desc)
         run_clicked = st.button(btn_lbl, key="btn_full_autocheck", type="primary", use_container_width=True)
-        res_slot = st.empty()
 
     live_box = st.empty()
+    res_box = st.container()
 
     if run_clicked:
         t0 = time.time()
@@ -77,7 +78,7 @@ def render_autocheck_panel(user=None):
         ok_cnt = sum(1 for _, ok, _ in checks if ok)
         tot = len(checks)
         pct = int(round(100 * ok_cnt / max(1, tot)))
-        with res_slot.container():
+        with res_box:
             st.progress(ok_cnt / max(1, tot), text=f"✅ {pct}% • {ok_cnt}/{tot} contrôles validés !")
             if ok_cnt == tot:
                 st.success(f"🎉 Système 100% opérationnel ({ok_cnt}/{tot} en {dt:.2f}s)")
@@ -86,4 +87,4 @@ def render_autocheck_panel(user=None):
             for lbl, ok, det in checks:
                 ico = "✅" if ok else "❌"
                 st.markdown(f"**{ico} {lbl} :** `{det}`")
-                
+    
