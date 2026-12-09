@@ -29,56 +29,61 @@ def render_autocheck_panel(user=None):
         run_clicked = st.button(btn_lbl, key="btn_full_autocheck", type="primary", use_container_width=True)
         res_slot = st.empty()
 
-        if run_clicked:
-            t0 = time.time()
-            checks = []
-            prog = res_slot.progress(5, text="⏳ 1/5 • Vérification des clés API..." if fr else "⏳ 1/5 • Checking API keys...")
+    live_box = st.empty()
 
-            fn_api = _find_fn("check_api_keys")
-            if fn_api:
-                checks.append(fn_api(fr))
+    if run_clicked:
+        t0 = time.time()
+        checks = []
+        prog = live_box.progress(5, text="⏳ 1/5 • Vérification des clés API..." if fr else "⏳ 1/5 • Checking API keys...")
 
-            prog.progress(25, text="⏳ 2/5 • Chargement de la base de données..." if fr else "⏳ 2/5 • Loading database...")
-            db = database.load_db() or {}
-            n_users = len([k for k in db.keys() if not str(k).startswith("_")])
-            has_meta = isinstance(db.get("_v4_meta"), dict)
-            checks.append((
-                "🗄️ Base de données" if fr else "🗄️ Database",
-                n_users > 0,
-                f"{n_users} entrées • Meta IA: {'OK' if has_meta else 'Vide'}"
-            ))
+        fn_api = _find_fn("check_api_keys")
+        if fn_api:
+            checks.append(fn_api(fr))
 
-            prog.progress(45, text="⏳ 3/5 • Contrôle des fichiers et modules..." if fr else "⏳ 3/5 • Checking files & modules...")
-            fn_files = _find_fn("check_files_and_modules")
-            if fn_files:
-                checks.extend(fn_files(fr))
+        prog.progress(25, text="⏳ 2/5 • Chargement de la base de données..." if fr else "⏳ 2/5 • Loading database...")
+        db = database.load_db() or {}
+        n_users = len([k for k in db.keys() if not str(k).startswith("_")])
+        has_meta = isinstance(db.get("_v4_meta"), dict)
+        checks.append((
+            "🗄️ Base de données" if fr else "🗄️ Database",
+            n_users > 0,
+            f"{n_users} entrées • Meta IA: {'OK' if has_meta else 'Vide'}"
+        ))
 
-            prog.progress(65, text="⏳ 4/5 • Test des 8 moteurs IA, Kelly & OCR..." if fr else "⏳ 4/5 • Testing 8 AI engines, Kelly & OCR...")
-            fn_eng = _find_fn("check_engines_and_sim")
-            if fn_eng:
-                checks.extend(fn_eng(db, user, fr))
+        prog.progress(45, text="⏳ 3/5 • Contrôle des fichiers et modules..." if fr else "⏳ 3/5 • Checking files & modules...")
+        fn_files = _find_fn("check_files_and_modules")
+        if fn_files:
+            checks.extend(fn_files(fr))
 
-            prog.progress(85, text="⏳ 5/5 • Exécution réelle des 9 onglets..." if fr else "⏳ 5/5 • Live dry-run of all 9 tabs...")
-            fn_tabs = _find_fn("run_all_tabs_dryrun")
-            if fn_tabs:
-                checks.append(fn_tabs(user, fr))
+        prog.progress(65, text="⏳ 4/5 • Test des 8 moteurs IA, Kelly & OCR..." if fr else "⏳ 4/5 • Testing 8 AI engines, Kelly & OCR...")
+        fn_eng = _find_fn("check_engines_and_sim")
+        if fn_eng:
+            checks.extend(fn_eng(db, user, fr))
 
-            dt = time.time() - t0
-            st.session_state["_autocheck_res"] = (checks, dt)
+        prog.progress(85, text="⏳ 5/5 • Exécution réelle des 9 onglets..." if fr else "⏳ 5/5 • Live dry-run of all 9 tabs...")
+        fn_tabs = _find_fn("run_all_tabs_dryrun")
+        if fn_tabs:
+            checks.append(fn_tabs(user, fr))
 
-        saved = st.session_state.get("_autocheck_res")
-        if saved:
-            checks, dt = saved
-            ok_cnt = sum(1 for _, ok, _ in checks if ok)
-            tot = len(checks)
-            pct = int(round(100 * ok_cnt / max(1, tot)))
-            with res_slot.container():
-                st.progress(ok_cnt / max(1, tot), text=f"✅ {pct}% • {ok_cnt}/{tot} contrôles validés !")
-                if ok_cnt == tot:
-                    st.success(f"🎉 Système 100% opérationnel ({ok_cnt}/{tot} en {dt:.2f}s)")
-                else:
-                    st.error(f"⚠️ Anomalie détectée ({ok_cnt}/{tot} en {dt:.2f}s)")
-                for lbl, ok, det in checks:
-                    ico = "✅" if ok else "❌"
-                    st.markdown(f"**{ico} {lbl} :** `{det}`")
-            
+        prog.progress(100, text="✅ Diagnostic terminé !" if fr else "✅ Diagnostic complete!")
+        time.sleep(0.2)
+        live_box.empty()
+        dt = time.time() - t0
+        st.session_state["_autocheck_res"] = (checks, dt)
+
+    saved = st.session_state.get("_autocheck_res")
+    if saved:
+        checks, dt = saved
+        ok_cnt = sum(1 for _, ok, _ in checks if ok)
+        tot = len(checks)
+        pct = int(round(100 * ok_cnt / max(1, tot)))
+        with res_slot.container():
+            st.progress(ok_cnt / max(1, tot), text=f"✅ {pct}% • {ok_cnt}/{tot} contrôles validés !")
+            if ok_cnt == tot:
+                st.success(f"🎉 Système 100% opérationnel ({ok_cnt}/{tot} en {dt:.2f}s)")
+            else:
+                st.error(f"⚠️ Anomalie détectée ({ok_cnt}/{tot} en {dt:.2f}s)")
+            for lbl, ok, det in checks:
+                ico = "✅" if ok else "❌"
+                st.markdown(f"**{ico} {lbl} :** `{det}`")
+                
