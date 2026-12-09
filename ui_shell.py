@@ -1,6 +1,7 @@
 import hashlib, hmac
 import streamlit as st
-from i18n import get_lang
+from database import hash_pin, save_db
+from i18n import get_lang, t
 from ui_sound import inject_sound_script
 
 _TH = {
@@ -21,7 +22,61 @@ def make_token(u: str, ph: str) -> str:
 def play_confirm_sound(kind="ok"):
     pass
 
-def apply_theme(mk: str):
+def render_auth(db: dict, lang: str) -> str:
+    if "user" not in st.session_state:
+        st.session_state["user"] = ""
+    if not st.session_state["user"]:
+        su, st_k = st.query_params.get("u", ""), st.query_params.get("t", "")
+        if su and st_k and isinstance(db, dict):
+            m = next((k for k in db if k != "_v4_meta" and k.lower() == su.lower()), None)
+            if m and hmac.compare_digest(st_k, make_token(m, str(db[m].get("pin_hash", "")))):
+                st.session_state["user"] = m
+    if not st.session_state["user"]:
+        t1, t2 = st.tabs(["🔐 Connexion" if lang == "fr" else "🔐 Sign In", "📝 Créer un compte" if lang == "fr" else "📝 Create Account"])
+        with t1:
+            ui = st.text_input("Identifiant" if lang == "fr" else "Username", key="login_u").strip()
+            pi = st.text_input("Code PIN" if lang == "fr" else "PIN Code", type="password", key="login_p").strip()
+            stay = st.checkbox("🔒 Rester connecté" if lang == "fr" else "🔒 Keep me signed in", value=True)
+            if st.button("Se connecter" if lang == "fr" else "Sign In", type="primary", use_container_width=True):
+                mu = next((k for k in db if k != "_v4_meta" and k.lower() == ui.lower()), None)
+                if mu and (not db[mu].get("pin_hash") or db[mu].get("pin_hash") == hash_pin(pi)):
+                    st.session_state["user"] = mu
+                    if stay:
+                        st.query_params["u"], st.query_params["t"] = mu, make_token(mu, str(db[mu].get("pin_hash", "")))
+                    st.rerun()
+                else:
+                    st.error("Identifiant ou PIN incorrect." if lang == "fr" else "Invalid username or PIN.")
+        with t2:
+            nu = st.text_input("Identifiant" if lang == "fr" else "Username", key="reg_u").strip()
+            np_i = st.text_input("Code PIN (4-8 car.)" if lang == "fr" else "PIN Code (4-8 chars)", type="password", key="reg_p").strip()
+            cd = st.number_input("Capital (€)" if lang == "fr" else "Starting Bankroll (€)", 5.0, 50000.0, 20.0, step=5.0)
+            if st.button("Créer mon compte" if lang == "fr" else "Create Account", type="primary", use_container_width=True):
+                if len(nu) < 3 or nu == "_v4_meta" or any(k.lower() == nu.lower() for k in db) or len(np_i) < 4:
+                    st.warning("Vérifie l'identifiant (≥3 car.) et le PIN (≥4 car.)." if lang == "fr" else "Check username (≥3 chars) and PIN (≥4 chars).")
+                else:
+                    ph = hash_pin(np_i)
+                    db[nu] = {"capital_depart": float(cd), "paris": [], "is_pro": False, "essai": 0, "pin_hash": ph}
+                    save_db(db)
+                    st.session_state["user"], st.query_params["u"], st.query_params["t"] = nu, nu, make_token(nu, ph)
+                    st.rerun()
+        render_footer()
+        st.stop()
+    st.session_state["user_id"] = st.session_state["user"]
+    return st.session_state["user"]
+
+def render_user_bar(user: str, ud: dict, cap: float, is_pro: bool, lang: str):
+    ef = int(ud.get("essai") or 0)
+    trial_lbl = f"🆓 `Essai ({ef}/10)`" if lang == "fr" else f"🆓 `Trial ({ef}/10)`"
+    vip_badge = "🌌 `VIP ORACLE`" if ud.get("is_oracle") else ("👑 `VIP PRO`" if is_pro else trial_lbl)
+    c1, c2, c3 = st.columns(3)
+    c1.markdown(f"👤 **{user}** {vip_badge}")
+    c2.markdown(f"{t('capital_label')} **{cap:.2f} €**")
+    if c3.button(t("logout_btn"), use_container_width=True):
+        st.session_state["user"] = st.session_state["user_id"] = ""
+        for qp in ("u", "t", "tab"):
+            if qp in st.query_params: del st.query_params[qp]
+        st.rerun()
+    def apply_theme(mk: str):
     if "sound_on" not in st.session_state:
         st.session_state["sound_on"] = True
     k = "panier" if "panier" in mk else ("bankroll" if ("bank" in mk or "hist" in mk) else ("stats" if "stat" in mk else ("vip" if ("vip" in mk or "abo" in mk) else ("guide" if ("info" in mk or "guide" in mk or "charte" in mk) else mk))))
@@ -53,8 +108,9 @@ def apply_theme(mk: str):
         "div[data-testid='stHorizontalBlock']{flex-wrap:nowrap!important;gap:0.35rem!important;}",
         "div[data-testid='stHorizontalBlock'] > div[data-testid='stColumn']{min-width:0!important;flex:1 1 0!important;}",
         "div[data-testid='stHorizontalBlock'] button{padding:0.45rem 0.25rem!important;font-size:0.84rem!important;border-radius:10px!important;}",
-        "div[data-testid='stDataFrame'],div[data-testid='stFullScreenFrame']{overflow:visible!important;margin-top:26px!important;}",
-        "div[data-testid='stFullScreenFrame'] [data-testid='stElementToolbar'],div[data-testid='stDataFrame'] [data-testid='stElementToolbar']{top:-36px!important;inset-block-start:-36px!important;right:0!important;z-index:999!important;}",
+        "div[data-testid='stDataFrame'],div[data-testid='stDataFrame'] > div,div[data-testid='stElementContainer']:has([data-testid='stDataFrame']),div[data-testid='stFullScreenFrame']{overflow:visible!important;}",
+        "div[data-testid='stDataFrame'],div[data-testid='stFullScreenFrame']{margin-top:26px!important;}",
+        "div[data-testid='stFullScreenFrame'] [data-testid='stElementToolbar'],div[data-testid='stDataFrame'] [data-testid='stElementToolbar'],[data-testid='stElementToolbar']{top:-2.4rem!important;inset-block-start:-2.4rem!important;right:0!important;inset-inline-end:0!important;left:auto!important;transform:none!important;z-index:9999!important;}",
         "</style>",
     ])
     st.markdown(css, unsafe_allow_html=True)
