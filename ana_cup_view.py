@@ -36,7 +36,10 @@ def render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res):
             if fr
             else "🧭 **Different leagues: manual mode recommended** — the engine isn't calibrated across these leagues."
         )
-        manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, "CUP", ko, probs=None)
+        inv = (1.0 / c1_b, 1.0 / cn_b, 1.0 / c2_b)
+        inv_s = sum(inv)
+        mkt_probs = tuple(round(100.0 * x / inv_s, 1) for x in inv)
+        manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, "CUP", ko, probs=mkt_probs)
         return
 
     tot = max(1.0, t1 + tn + t2)
@@ -154,4 +157,4 @@ def render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res):
     if is_pro:
         render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
     score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
-    
+        
