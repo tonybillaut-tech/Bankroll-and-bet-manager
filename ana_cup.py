@@ -146,19 +146,22 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
     ko_cur = str(st.session_state.get("_keep_kickoff", "") or "")
     if ko_cur: st.caption(f"🕒 **Coup d'envoi détecté :** {ko_cur}")
+
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
-    k1, kn, k2 = st.columns(3)
-    c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=float(kc1) if kc1 else None, placeholder="2.10", step=0.05, key="cup_c1")
-    cn_b = kn.number_input("Cote N", 1.01, 50.0, value=float(kcn) if kcn else None, placeholder="3.30", step=0.05, key="cup_cn")
-    c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=float(kc2) if kc2 else None, placeholder="3.40", step=0.05, key="cup_c2")
     st.session_state.setdefault("cup_dnb", False)
-    dnb = st.toggle("🔄 Remboursé si Nul (DNB)", key="cup_dnb")
-    if st.button("🚀 Analyser le match de Coupe", type="primary", use_container_width=True):
+    with st.form(f"cup_form_{c1_f}_{c2_f}_{eq1}_{eq2}", clear_on_submit=False):
+        k1, kn, k2 = st.columns(3)
+        c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=float(kc1) if kc1 else None, placeholder="2.10", step=0.05, key="cup_c1")
+        cn_b = kn.number_input("Cote N", 1.01, 50.0, value=float(kcn) if kcn else None, placeholder="3.30", step=0.05, key="cup_cn")
+        c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=float(kc2) if kc2 else None, placeholder="3.40", step=0.05, key="cup_c2")
+        dnb = st.toggle("🔄 Remboursé si Nul (DNB)", key="cup_dnb")
+        go_cup = st.form_submit_button("🚀 Analyser le match de Coupe", type="primary", use_container_width=True)
+
+    if go_cup:
         if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes."); return
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         t1, tn, t2, l1, l2 = _cup_adj(t1, tn, t2, l1, l2, gap)
-        cup_cfg = {"l1": l1_n, "l2": l2_n, "eq1": eq1, "eq2": eq2, "algo": algo, "dnb": dnb, "c3": [float(c1_b), float(cn_b), float(c2_b)], "kickoff": ko_cur}
-                                  
+                                                 
