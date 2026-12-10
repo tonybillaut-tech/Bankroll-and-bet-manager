@@ -158,10 +158,18 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         go_cup = st.form_submit_button("🚀 Analyser le match de Coupe", type="primary", use_container_width=True)
 
     if go_cup:
-        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes."); return
+        if not (c1_b and cn_b and c2_b):
+            st.warning("⚠️ Saisis les 3 cotes.")
+            return
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
-        if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
-        if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
-        t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
-        t1, tn, t2, l1, l2 = _cup_adj(t1, tn, t2, l1, l2, gap)
-                                                 
+        if not is_pro and essai >= 10:
+            st.error("🔒 10 analyses gratuites épuisées.")
+            return
+        if not is_pro and user:
+            u["essai"] = essai + 1
+            db[user] = u
+            save_db(db)
+        t1, tn, t2, l1, l2, q_info = eval_match(
+            algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c
+    )
+    
