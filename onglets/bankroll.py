@@ -26,6 +26,44 @@ def count_recent_losses(paris: list) -> int:
         elif "✅" in st_p or "Gagné" in st_p: break
     return streak
 
+def render_clv_summary(paris: list, fr: bool = True, min_bets: int = 20):
+    clvs = []
+    for p in paris:
+        if not isinstance(p, dict):
+            continue
+        c_prise = float(p.get("Cote") or 0.0)
+        c_clot = float(p.get("Cote_cloture") or p.get("CLV_close") or 0.0)
+        if c_prise > 1.0 and c_clot > 1.0:
+            clvs.append(((c_prise / c_clot) - 1.0) * 100.0)
+
+    n = len(clvs)
+    if n == 0:
+        return
+
+    beaten = sum(1 for x in clvs if x > 0)
+    if n < min_bets:
+        st.caption(
+            f"📉 Cote de clôture battue : **{beaten}/{n}** (bilan complet dès {min_bets} paris)"
+            if fr
+            else f"📉 Closing odds beaten: **{beaten}/{n}** (full view at {min_bets} bets)"
+        )
+        return
+
+    avg_clv = sum(clvs) / n
+    with st.expander(
+        f"📉 {'Bilan marché' if fr else 'Market check'} • {beaten}/{n}",
+        expanded=False,
+    ):
+        st.metric(
+            "Écart moyen à la clôture" if fr else "Avg closing edge",
+            f"{avg_clv:+.1f} %",
+        )
+        st.caption(
+            "Mesure si la cote a baissé après ta prise. Utile sur la durée, pas sur un match."
+            if fr
+            else "Tracks whether odds dropped after your entry. Useful over volume, not one match."
+        )
+
 def render_bankroll(user_data, db, capital_actuel):
     fr = (get_lang() == "fr")
     st.subheader("💰 Gestion de Bankroll" if fr else "💰 Bankroll Management")
@@ -118,6 +156,7 @@ def render_bankroll(user_data, db, capital_actuel):
                 st.rerun()
 
     if paris:
+        render_clv_summary(paris, fr)
         render_bk_table(fresh_db, uid, u_fresh, paris)
     else:
         st.info(
@@ -134,3 +173,4 @@ def selftest(db: dict, user: str, fr: bool):
     new_dep = max(0.0, round(cap_dep - 0.01, 2))
     ok = bool(uid) and (new_dep >= 0.0) and (1.0 <= r_cur <= 10.0)
     return ("💰 SelfTest Bankroll" if fr else "💰 Bankroll SelfTest", ok, f"UID: {uid or 'KO'} • Risque {r_cur:.1f}% OK")
+    
