@@ -4,14 +4,13 @@ from datetime import datetime
 from database import load_db, save_db
 from moteur import get_cap
 from i18n import get_lang, t
-from ana_view import calc_weighted_kelly
+from sizing import calc_weighted_kelly
 from onglets.panier_actions import is_p, get_uid, dd_factor, del_panier_item, clear_all_panier
 
 try:
     from onglets.panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render_panier_best
 except ImportError:
     from panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render_panier_best
-
 
 def render_panier(*args):
     fr = get_lang() == "fr"
@@ -69,7 +68,14 @@ def render_panier(*args):
             if bc1.button("✏️ Rouvrir" if fr else "✏️ Reopen", key=f"pn_ed_{skey}", use_container_width=True):
                 pts = re.sub(r"\s*\([^)]*\)\s*$", "", m_b).strip().split(" vs ", 1)
                 c3_saved = pb.get("Cotes3") or [c_cur if "(1)" in pr_b else None, c_cur if "(N)" in pr_b else None, c_cur if "(2)" in pr_b else None]
-                st.session_state["edit_draft"] = {"code": pb.get("Code", ""), "eq1": pts[0] if pts else "", "eq2": pts[1] if len(pts) > 1 else "", "c3": c3_saved, "kickoff": ko_b}
+                st.session_state["edit_draft"] = {
+                    "code": pb.get("Code", ""),
+                    "eq1": pts[0] if pts else "",
+                    "eq2": pts[1] if len(pts) > 1 else "",
+                    "c3": c3_saved,
+                    "kickoff": ko_b,
+                    "cup_cfg": pb.get("CupCfg") or ({"dnb": True} if "DNB" in pr_b else None),
+                }
                 st.session_state["active_tab"], st.query_params["tab"] = t("nav_analyse"), "analyse"
                 st.rerun()
             if has_val and bc2.button(f"▶️ {ms_b:.2f} €", key=f"pn_go_{skey}", type="primary", use_container_width=True):
@@ -89,7 +95,7 @@ def render_panier(*args):
     if len(sel_cb) >= 2:
         st.divider()
         c_calc = round(math.prod(x[2] for x in sel_cb), 2)
-        no_val = [x[1].get("Match", "Match") for x in sel_cb if not x[3]]
+        no_val = [x[1].get("Match", "Match") for x in sel_cb if (not x[3] or bool(x[1].get("HorsCadre")))]
         no_proba = [x[1].get("Match", "Match") for x in sel_cb if _valid_proba(x[1]) is None]
         has_dup_match = len({_match_key(x[1]) for x in sel_cb}) < len(sel_cb)
         st.markdown(f"### 🎫 Combiné ({len(sel_cb)}) • Cote théorique : **{c_calc:.2f}**" if fr else f"### 🎫 Accumulator ({len(sel_cb)}) • Theoretical odds: **{c_calc:.2f}**")
@@ -113,7 +119,6 @@ def render_panier(*args):
             elif st.button(lbl_go, key="pn_cb_go", type="primary", use_container_width=True):
                 _commit_combo(sel_cb, c_calc, c_tot, m_cb, paris, db, uid, u, fr)
 
-
 def _match_key(pb):
     mid = str(pb.get("MatchId") or "").strip()
     if mid:
@@ -121,14 +126,12 @@ def _match_key(pb):
     m = re.sub(r"\s*\([^)]*\)\s*$", "", str(pb.get("Match") or "")).strip().lower()
     return f"{m}|{str(pb.get('Kickoff') or '').strip()}"
 
-
 def _valid_proba(pb):
     try:
         pr = float(pb.get("Proba"))
     except (TypeError, ValueError):
         return None
     return pr if 0.0 < pr < 100.0 else None
-
 
 def _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m):
     if cap <= 0 or c_tot <= 1.01:
@@ -146,7 +149,6 @@ def _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m):
     mise, mkt_ratio, _ = calc_weighted_kelly(cap, r_cur, dd_m, p_prod * 100.0, c_th, c_tot, edge, False)
     return min(float(cap), mise), round(edge, 1), round(mkt_ratio * 100.0, 0)
 
-
 def _commit_combo(sel_cb, c_calc, c_tot, m_cb, paris, db, uid, u, fr):
     legs = [{"Match": pb.get("Match", ""), "Pronostic": pb.get("Pronostic", ""), "Code": str(pb.get("Code") or "").strip(), "Moteur": str(pb.get("Moteur") or "").strip(), "Proba": _valid_proba(pb), "Cote": c_cur} for _, pb, c_cur, _ in sel_cb]
     codes = sorted({leg["Code"] for leg in legs if leg["Code"]})
@@ -154,10 +156,4 @@ def _commit_combo(sel_cb, c_calc, c_tot, m_cb, paris, db, uid, u, fr):
     mot = "👤 Humain" if sources == ["humain"] else ("🎫 Combiné" if sources == ["ia"] else "🎫 Mix IA+Humain")
     paris.append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": codes[0] if len(codes) == 1 else ("MIX" if codes else ""), "Codes": codes, "Sources": sources, "Moteur": mot, "Match": " + ".join(leg["Match"] for leg in legs), "Pronostic": " | ".join(leg["Pronostic"] for leg in legs), "Legs": legs, "Cote_init": c_calc, "Cote": c_tot, "Mise (€)": round(float(m_cb), 2), "Statut": "⏳ En cours"})
     for idx_rm in sorted((idx for idx, _, _, _ in sel_cb), reverse=True):
-        if 0 <= idx_rm < len(paris):
-            paris.pop(idx_rm)
-    u["paris"] = paris
-    if uid:
-        db[uid] = u
-        save_db(db)
-            
+    
