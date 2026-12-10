@@ -41,7 +41,7 @@ def _sync_clv_on_plist(plist: list, entry: dict) -> bool:
             p["clv_percent"] = round(((c_taken / c_new) - 1.0) * 100.0, 2)
             if "Panier" in st_p or "🛒" in st_p:
                 p["Cote"] = round(c_new, 2)
-                for k in ("Cotes3", "Proba", "Edge", "HorsCadre"):
+                for k in ("Cotes3", "Proba", "Edge", "HorsCadre", "CupCfg"):
                     if k in entry:
                         p[k] = entry[k]
                 if float(entry.get("Mise (€)") or 0) > 0:
@@ -105,7 +105,7 @@ def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool, pr_m: float =
         tag = f"💡 **Kelly pondéré ({r_pct:.1f}%{dd_txt}{al_txt}{half_txt}) : {rec:.2f} €**"
     return rec, edge, tag
 
-def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff="", probs=(0.0, 0.0, 0.0)):
+def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff="", probs=(0.0, 0.0, 0.0), cup_cfg=None):
     fr = (get_lang() == "fr")
     match_lbl = f"{eq1} vs {eq2} ({kickoff})" if kickoff else f"{eq1} vs {eq2}"
     with st.expander("👤 Pari humain simple (panier ou validation)" if fr else "👤 Manual single bet (slip or confirm)", expanded=False):
@@ -128,6 +128,7 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff=""
         m_val = st.number_input("Mise (€)" if fr else "Stake (€)", 0.0, max(1.0, float(cap)), step=0.05, key=sk_key)
         disp = lbl_db if fr else lbl_ui
         b1, b2 = st.columns(2)
+        extra = {"CupCfg": cup_cfg} if isinstance(cup_cfg, dict) else {}
         base = {
             "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
             "Kickoff": kickoff,
@@ -142,6 +143,7 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff=""
             "Proba": round(float(pr_m), 1),
             "Edge": round(edge_m, 1),
             "Mise (€)": round(float(m_val), 2),
+            **extra,
         }
         e_pan = {**base, "Statut": "🛒 Panier"}
         e_val = {**base, "Statut": "⏳ En cours"}
@@ -154,4 +156,4 @@ def score_exact_box(l1: float, l2: float, cap: float, r_pct: float, dd_m: float,
     with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}" if fr else f"🎯 Correct Score: {top_s} ({top_p:.1f}%) • Exp. Goals: {l1:.2f} - {l2:.2f}", expanded=True):
         for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *({'Mise' if fr else 'Stake'} : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
         st.caption(f"🛡️ Risque max : **{r_pct:.1f} %**" if fr else f"🛡️ Max risk: **{r_pct:.1f}%**")
-        
+                
