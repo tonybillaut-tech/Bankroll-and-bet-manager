@@ -168,5 +168,5 @@ def render_ocr_box(fr: bool):
             bar = st.progress(40, text="🤖 Analyse IA Vision..." if fr else "🤖 AI Vision reading...")
             res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
             bar.empty(); _apply_ocr_result(res_ocr)
-    c_txt, c_btn = st.columns((3, 1))
-        
+        if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", use_container_width=True):
+    
