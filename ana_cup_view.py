@@ -5,7 +5,6 @@ from ana_view import _sync_lambdas, calc_weighted_kelly
 from ana_blocks import _do_add_bet, manual_box, score_exact_box
 from i18n import get_lang
 
-
 def render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res):
     fr = (get_lang() == "fr")
     eq1, eq2, ko = res["eq1"], res["eq2"], str(res.get("kickoff") or "").strip()
@@ -32,15 +31,10 @@ def render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res):
 
     if cross_league:
         st.info(
-            "🧭 **Championnats différents : mode manuel recommandé** — le moteur n'est pas calibré entre ces ligues."
+            "🧭 **Championnats différents** — mise pondérée par `calc_weighted_kelly` selon le désaccord marché."
             if fr
-            else "🧭 **Different leagues: manual mode recommended** — the engine isn't calibrated across these leagues."
+            else "🧭 **Different leagues** — stake weighted by `calc_weighted_kelly` based on market disagreement."
         )
-        inv = (1.0 / c1_b, 1.0 / cn_b, 1.0 / c2_b)
-        inv_s = sum(inv)
-        mkt_probs = tuple(round(100.0 * x / inv_s, 1) for x in inv)
-        manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, "CUP", ko, probs=mkt_probs)
-        return
 
     tot = max(1.0, t1 + tn + t2)
     cands = (
@@ -157,4 +151,4 @@ def render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res):
     if is_pro:
         render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
     score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
-        
+    
