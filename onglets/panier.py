@@ -1,51 +1,16 @@
 import re
 import math
 import streamlit as st
-from datetime import datetime
 from database import load_db, save_db
 from moteur import get_cap
 from i18n import get_lang, t
-from ana_view import calc_weighted_kelly
 from onglets.panier_actions import is_p, get_uid, dd_factor, del_panier_item, clear_all_panier
+from onglets.panier_combo import match_key, valid_proba, calc_combo_kelly, commit_combo
 
 try:
     from onglets.panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render_panier_best
 except ImportError:
     from panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render_panier_best
-
-
-def _match_key(pb):
-    mid = str(pb.get("MatchId") or "").strip()
-    if mid:
-        return mid
-    m = re.sub(r"\s*\([^)]*\)\s*$", "", str(pb.get("Match") or "")).strip().lower()
-    ko = str(pb.get("Kickoff") or "").strip()
-    return f"{m}|{ko}"
-
-
-def _valid_proba(pb):
-    try:
-        pr = float(pb.get("Proba"))
-    except (TypeError, ValueError):
-        return None
-    return pr if 0.0 < pr < 100.0 else None
-
-
-def _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m):
-    if cap <= 0 or c_tot <= 1.01:
-        return 0.0, 0.0, 0.0
-    p_prod = 1.0
-    for _, pb, _, _ in sel_cb:
-        pr = _valid_proba(pb)
-        if pr is None:
-            return 0.0, 0.0, 0.0
-        p_prod *= max(0.01, min(0.99, pr / 100.0))
-    c_th = 1.0 / max(0.0001, p_prod)
-    edge = ((c_tot / c_th) - 1.0) * 100.0
-    if edge < 5.0:
-        return 0.0, round(edge, 1), round(min(1.0, c_th / max(1.01, c_tot)) * 100.0, 0)
-    mise, mkt_ratio, _ = calc_weighted_kelly(cap, r_cur, dd_m, p_prod * 100.0, c_th, c_tot, edge, False)
-    return min(float(cap), mise), round(edge, 1), round(mkt_ratio * 100.0, 0)
 
 
 def render_panier(*args):
@@ -150,17 +115,13 @@ def render_panier(*args):
                 st.session_state["active_tab"], st.query_params["tab"] = t("nav_analyse"), "analyse"
                 st.rerun()
 
-            if has_val and bc2.button(
-                f"▶️ {ms_b:.2f} €", key=f"pn_go_{skey}", type="primary", use_container_width=True
-            ):
+            if has_val and bc2.button(f"▶️ {ms_b:.2f} €", key=f"pn_go_{skey}", type="primary", use_container_width=True):
                 paris[idx_b]["Statut"] = "⏳ En cours"
                 u["paris"] = paris
                 if uid:
                     db[uid] = u
                     save_db(db)
-                st.session_state["flash_msg"] = (
-                    f"▶️ Pari validé : {m_b} @ {c_cur:.2f}" if fr else f"▶️ Bet placed: {m_b} @ {c_cur:.2f}"
-                )
+                st.session_state["flash_msg"] = f"▶️ Pari validé : {m_b} @ {c_cur:.2f}" if fr else f"▶️ Bet placed: {m_b} @ {c_cur:.2f}"
                 st.rerun()
             elif not has_val:
                 bc2.button("🔒 Sans Value" if fr else "🔒 No Value", key=f"pn_lk_{skey}", disabled=True, use_container_width=True)
@@ -173,71 +134,27 @@ def render_panier(*args):
         st.divider()
         c_calc = round(math.prod(x[2] for x in sel_cb), 2)
         no_val = [x[1].get("Match", "Match") for x in sel_cb if not x[3]]
-        no_proba = [x[1].get("Match", "Match") for x in sel_cb if _valid_proba(x[1]) is None]
-        has_dup_match = len({_match_key(x[1]) for x in sel_cb}) < len(sel_cb)
+        no_proba = [x[1].get("Match", "Match") for x in sel_cb if valid_proba(x[1]) is None]
+        has_dup_match = len({match_key(x[1]) for x in sel_cb}) < len(sel_cb)
 
-        st.markdown(
-            f"### 🎫 Combiné ({len(sel_cb)}) • Cote théorique : **{c_calc:.2f}**"
-            if fr
-            else f"### 🎫 Accumulator ({len(sel_cb)}) • Theoretical odds: **{c_calc:.2f}**"
-        )
+        st.markdown(f"### 🎫 Combiné ({len(sel_cb)}) • Cote théorique : **{c_calc:.2f}**" if fr else f"### 🎫 Accumulator ({len(sel_cb)}) • Theoretical odds: **{c_calc:.2f}**")
         if has_dup_match:
-            st.warning(
-                "🛡️ **Bloqué** : deux sélections portent sur le même match."
-                if fr
-                else "🛡️ **Locked**: two selections belong to the same match."
-            )
+            st.warning("🛡️ **Bloqué** : deux sélections portent sur le même match." if fr else "🛡️ **Locked**: two selections belong to the same match.")
         elif no_val:
-            st.warning(
-                f"🛡️ **Bloqué** : **{', '.join(no_val)}** sans Value Bet."
-                if fr
-                else f"🛡️ **Locked**: **{', '.join(no_val)}** has no Value Bet."
-            )
+            st.warning(f"🛡️ **Bloqué** : **{', '.join(no_val)}** sans Value Bet." if fr else f"🛡️ **Locked**: **{', '.join(no_val)}** has no Value Bet.")
         elif no_proba:
-            st.warning(
-                f"🛡️ **Bloqué** : `Proba` manquante ou invalide sur **{', '.join(no_proba)}**."
-                if fr
-                else f"🛡️ **Locked**: missing or invalid `Proba` on **{', '.join(no_proba)}**."
-            )
+            st.warning(f"🛡️ **Bloqué** : `Proba` manquante ou invalide sur **{', '.join(no_proba)}**." if fr else f"🛡️ **Locked**: missing or invalid `Proba` on **{', '.join(no_proba)}**.")
         else:
             sel_sig = "_".join(str(x[0]) for x in sel_cb) + f"_{c_calc:.2f}"
             col_c, col_m = st.columns(2)
-            c_tot = col_c.number_input(
-                "Cote bookmaker" if fr else "Bookmaker odds",
-                min_value=1.01,
-                max_value=10000.0,
-                value=float(c_calc),
-                step=0.01,
-                key=f"pn_cb_cote_{sel_sig}",
-            )
-            c_tot = round(float(c_tot), 2)
-
-            k_cb, edge_cb, align_cb = _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m)
+            c_tot = round(float(col_c.number_input("Cote bookmaker" if fr else "Bookmaker odds", 1.01, 10000.0, float(c_calc), step=0.01, key=f"pn_cb_cote_{sel_sig}")), 2)
+            k_cb, edge_cb, align_cb = calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m)
             diff_str = f" (`{c_tot - c_calc:+.2f}`)" if abs(c_tot - c_calc) >= 0.01 else ""
-            st.caption(
-                f"💎 Kelly pondéré : **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**){diff_str}"
-                if fr
-                else f"💎 Weighted Kelly: **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**){diff_str}"
-            )
-
-            cb_sig = f"{sel_sig}_{c_tot:.2f}"
-            m_cb = col_m.number_input(
-                "Mise conseillée (€)" if fr else "Suggested stake (€)",
-                0.0,
-                max(1.0, float(cap)),
-                float(k_cb),
-                step=0.10,
-                key=f"pn_cb_mise_{cb_sig}",
-            )
+            st.caption(f"💎 Kelly pondéré : **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**){diff_str}" if fr else f"💎 Weighted Kelly: **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**){diff_str}")
+            m_cb = col_m.number_input("Mise conseillée (€)" if fr else "Suggested stake (€)", 0.0, max(1.0, float(cap)), float(k_cb), step=0.10, key=f"pn_cb_mise_{sel_sig}_{c_tot:.2f}")
+            lbl_go = f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € → {round(m_cb * c_tot, 2):.2f} €)"
             if m_cb <= 0.0:
-                st.button(
-                    "🛑 Mise nulle (0.00 €)" if fr else "🛑 Zero stake (0.00 €)",
-                    key="pn_cb_blk",
-                    disabled=True,
-                    use_container_width=True,
-                )
-            elif st.button(
-                f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € → {round(m_cb * c_tot, 2):.2f} €)",
-                key="pn_cb_go",
-                type="primary",
+                st.button("🛑 Mise nulle (0.00 €)" if fr else "🛑 Zero stake (0.00 €)", key="pn_cb_blk", disabled=True, use_container_width=True)
+            elif st.button(lbl_go, key="pn_cb_go", type="primary", use_container_width=True):
+                commit_combo(sel_cb, c_calc, c_tot, m_cb, paris, db, uid, u, fr)
                 
