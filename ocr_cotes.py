@@ -20,16 +20,42 @@ def _shrink_image(img_bytes: bytes):
     im.save(buf, format="JPEG", quality=55, optimize=True)
     return buf.getvalue(), "image/jpeg"
 
-def _format_kickoff(raw_ko: str) -> str:
+def _roll_past_kickoff(dt: datetime, now_p: datetime, marge_minutes: int = 15) -> datetime:
+    retard = now_p - dt
+    if timedelta(minutes=marge_minutes) < retard <= timedelta(hours=24):
+        return dt + timedelta(days=1)
+    return dt
+
+def _format_kickoff(raw_ko: str, now: datetime | None = None) -> str:
     s = str(raw_ko or "").strip()
     if not s or s.lower() in ("null", "none", "n/a"): return ""
-    now_p, low = datetime.now(ZoneInfo("Europe/Paris")), s.lower().replace("h", ":")
-    mt = re.search(r"(\d{1,2}:\d{2})", low)
-    t_str = mt.group(1) if mt else ""
+    tz = ZoneInfo("Europe/Paris")
+    now_p = now.astimezone(tz) if now else datetime.now(tz)
+    low = s.lower().replace("h", ":")
+    mt = re.search(r"(\d{1,2}):(\d{2})", low)
+    if not mt:
+        md = re.search(r"(\d{1,2})[/\-.](\d{1,2})", low)
+        if md: return f"{int(md.group(1)):02d}/{int(md.group(2)):02d}"
+        return s
+    hh, mm = int(mt.group(1)), int(mt.group(2))
+    if not (0 <= hh <= 23 and 0 <= mm <= 59): return s
     md = re.search(r"(\d{1,2})[/\-.](\d{1,2})", low)
-    if md: return f"{int(md.group(1)):02d}/{int(md.group(2)):02d} {t_str}".strip()
-    if any(w in low for w in ("demain", "tomorrow", "manana")): return f"{(now_p + timedelta(days=1)).strftime('%d/%m')} {t_str}".strip()
-    return f"{now_p.strftime('%d/%m')} {t_str}" if t_str else s
+    if md:
+        day, month = int(md.group(1)), int(md.group(2))
+        try:
+            dt = datetime(now_p.year, month, day, hh, mm, tzinfo=tz)
+        except ValueError:
+            return f"{day:02d}/{month:02d} {hh:02d}:{mm:02d}"
+        if (now_p - dt) > timedelta(days=180): dt = dt.replace(year=now_p.year + 1)
+        elif (dt - now_p) > timedelta(days=180): dt = dt.replace(year=now_p.year - 1)
+        dt = _roll_past_kickoff(dt, now_p)
+        return dt.strftime("%d/%m %H:%M")
+    if any(w in low for w in ("demain", "tomorrow", "manana", "mañana")):
+        dt = datetime(now_p.year, now_p.month, now_p.day, hh, mm, tzinfo=tz) + timedelta(days=1)
+        return dt.strftime("%d/%m %H:%M")
+    dt = datetime(now_p.year, now_p.month, now_p.day, hh, mm, tzinfo=tz)
+    dt = _roll_past_kickoff(dt, now_p)
+    return dt.strftime("%d/%m %H:%M")
 
 def _match_league(raw_val: str, cutoff: float = 0.55):
     val = str(raw_val or "").strip()
@@ -45,7 +71,7 @@ def _call_gemini(parts: list) -> dict:
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip().strip('"').strip("'")
     if not api_key: return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
     ligues_str = ", ".join(CHAMPIONNATS.keys())
-    prompt = f'Pari sportif 1N2. Identifie exactement le pays et la compétition affichés. Si hors ligues autorisées, mets null. JSON strict : {{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", "is_cup": false, "home": "domicile", "away": "extérieur", "home_ligue": "ligue domicile ou null", "away_ligue": "ligue extérieur ou null", "kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}}.'
+    prompt = f'Pari sportif 1N2. Identifie exactement le pays et la compétition affichés. Si hors ligues autorisées, mets null. Pour kickoff, recopie tel quel ce qui est affiché sans calculer J+1 pour "Cette nuit". JSON strict : {{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", "is_cup": false, "home": "domicile", "away": "extérieur", "home_ligue": "ligue domicile ou null", "away_ligue": "ligue extérieur ou null", "kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}}.'
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}] + parts}],
         "generationConfig": {
@@ -143,16 +169,4 @@ def render_ocr_box(fr: bool):
             res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
             bar.empty(); _apply_ocr_result(res_ocr)
     c_txt, c_btn = st.columns((3, 1))
-    raw_txt = c_txt.text_input("📋 Ou colle le texte du match" if fr else "📋 Or paste match text", key="ocr_txt_in", label_visibility="collapsed", placeholder="📋 Colle match + cotes" if fr else "📋 Paste match + odds")
-    if c_btn.button("⚡ Remplir" if fr else "⚡ Fill", key="ocr_txt_go", use_container_width=True) and raw_txt.strip():
-        bar = st.progress(40, text="🤖 Lecture IA..." if fr else "🤖 AI parsing...")
-        res_ocr = _call_gemini([{"text": f"Texte bookmaker : {raw_txt.strip()}"}])
-        bar.empty(); _apply_ocr_result(res_ocr)
-    msg = st.session_state.get("_ocr_msg")
-    if isinstance(msg, tuple):
-        if msg[0] == "err":
-            st.error(msg[1])
-            if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", type="primary", use_container_width=True):
-                st.session_state.pop("_last_ocr_sig", None); st.session_state.pop("_ocr_msg", None); st.rerun()
-        else: st.info(f"📋 {msg[1]}")
-            
+        
