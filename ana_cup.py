@@ -149,7 +149,9 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = sig, lock_algo
     elif st.session_state.get("_ana_last_lig") != sig or st.session_state.get("ana_moteur") not in moteurs:
         st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = sig, best_m
-    algo = st.selectbox(f"🧠 Moteur IA (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
+    algo = st.session_state["ana_moteur"]
+    with st.expander(f"⚙️ Mode avancé • {algo}", expanded=False):
+        algo = st.selectbox(f"🧠 Moteur IA (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
     eq1, eq2 = pick_opt("🏠 Domicile", eqs1, "a_cup_e1", 0), pick_opt("✈️ Extérieur", eqs2, "a_cup_e2", 1 if eqs1 == eqs2 else 0)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
     ko_cur = str(st.session_state.get("_keep_kickoff", "") or "")
@@ -160,5 +162,4 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     cn_b = kn.number_input("Cote N", 1.01, 50.0, value=float(kcn) if kcn else None, placeholder="3.30", step=0.05, key="cup_cn")
     c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=float(kc2) if kc2 else None, placeholder="3.40", step=0.05, key="cup_c2")
     st.session_state.setdefault("cup_dnb", False)
-    dnb = st.toggle("🔄 Remboursé si Nul (DNB)", key="cup_dnb")
     
