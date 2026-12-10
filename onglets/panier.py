@@ -156,4 +156,12 @@ def _commit_combo(sel_cb, c_calc, c_tot, m_cb, paris, db, uid, u, fr):
     mot = "👤 Humain" if sources == ["humain"] else ("🎫 Combiné" if sources == ["ia"] else "🎫 Mix IA+Humain")
     paris.append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": codes[0] if len(codes) == 1 else ("MIX" if codes else ""), "Codes": codes, "Sources": sources, "Moteur": mot, "Match": " + ".join(leg["Match"] for leg in legs), "Pronostic": " | ".join(leg["Pronostic"] for leg in legs), "Legs": legs, "Cote_init": c_calc, "Cote": c_tot, "Mise (€)": round(float(m_cb), 2), "Statut": "⏳ En cours"})
     for idx_rm in sorted((idx for idx, _, _, _ in sel_cb), reverse=True):
+        if 0 <= idx_rm < len(paris):
+            paris.pop(idx_rm)
+    u["paris"] = paris
+    if uid:
+        db[uid] = u
+        save_db(db)
+    st.session_state["flash_msg"] = f"📥 Combiné validé ({len(legs)}) @ {c_tot:.2f}" if fr else f"📥 Accumulator placed ({len(legs)}) @ {c_tot:.2f}"
+    st.rerun()
     
