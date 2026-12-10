@@ -50,6 +50,24 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     all_l = list(CHAMPIONNATS.keys())
 
+    reopen = st.session_state.pop("_reopen_draft", None)
+    if isinstance(reopen, dict):
+        st.session_state.pop("last_cup", None)
+        st.session_state.pop("_cup_ocr_missing", None)
+        eq1_d, eq2_d = str(reopen.get("eq1") or "").strip(), str(reopen.get("eq2") or "").strip()
+        if eq1_d or eq2_d:
+            lig1, m1, lig2, m2 = _scan_cup_teams(eq1_d, eq2_d, all_l)
+            if lig1 and m1:
+                st.session_state["a_cup_l1"], st.session_state["a_cup_e1"] = lig1, m1
+            if lig2 and m2:
+                st.session_state["a_cup_l2"], st.session_state["a_cup_e2"] = lig2, m2
+        c3 = reopen.get("c3") or [None, None, None]
+        for k_c, val_c in zip(("cup_c1", "cup_cn", "cup_c2"), c3):
+            if val_c:
+                st.session_state[k_c] = float(val_c)
+            else:
+                st.session_state.pop(k_c, None)
+
     ocr_t = st.session_state.pop("_ocr_teams_cup", None) or st.session_state.pop("_ocr_teams", None)
     if isinstance(ocr_t, tuple) and len(ocr_t) >= 2:
         h_raw, a_raw = ocr_t[0], ocr_t[1]
@@ -125,3 +143,4 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     res = st.session_state.get("last_cup")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
         render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res)
+        
