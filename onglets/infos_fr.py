@@ -7,7 +7,7 @@ def show_fr():
     with st.expander("🚀 1. Démarrer en 30 secondes", expanded=True):
         st.markdown(
             "1. **📸 Scan OCR bookmaker :** importe une capture d'écran et clique sur **⚡ Extraire Ligue, Équipes & Cotes** (récupère ligue, équipes, cotes, date et heure du coup d'envoi, et met à jour automatiquement la **CLV** de tes paris ouverts).\n"
-            "2. **🏆 Moteur Leader (`ROI` vs `CLV`) :** SmartStake sélectionne automatiquement l'IA la plus performante sur la ligue choisie selon ton critère actif (**Meilleur ROI** ou **Meilleure CLV** dans **📊 Analyse**).\n"
+            "2. **🏆 Moteur Leader automatique :** SmartStake sélectionne tout seul l'IA la plus performante sur la ligue choisie (les autres restent accessibles dans **Mode avancé**).\n"
             "3. **📐 Mise Kelly proportionnelle (`EV > 1.05`) :** ta mise s'ajuste selon l'**EV**, l'**Alignement Marché** et le consensus IA (bloquée à `0 €` en cas de contradiction)."
         )
 
@@ -24,7 +24,7 @@ def show_fr():
     with st.expander("🛒 3. Panier Chrono, Suivi CLV & Bankroll", expanded=False):
         st.markdown(
             "* **🛒 Panier intelligent :** trie tes matchs par **ordre chronologique**, supprime ceux dont l'heure de coup d'envoi est dépassée et classe la **🏆 Meilleure Opportunité**.\n"
-            "* **📉 Suivi CLV en direct :** chaque re-scan OCR d'un match avant le coup d'envoi actualise la cote de clôture et affiche ton gain/perte de **CLV** dans **📜 Bankroll**.\n"
+            "* **📉 Suivi CLV en coulisses :** chaque re-scan OCR avant le coup d'envoi met à jour la cote de clôture ; le bilan apparaît dans **📜 Bankroll** avec le recul suffisant.\n"
             "* **🛡️ Kelly & Bouclier Anti-Drawdown :** règle ton risque (`1 %` à `10 %`) dans **📜 Bankroll** et divise les mises par 2 après 3 pertes d'affilée.\n"
             "* **🏆 Hall of Fame & Défi 10 Matchs :** compare ton ROI hebdomadaire et affronte l'IA dans **📈 Stats**."
         )
