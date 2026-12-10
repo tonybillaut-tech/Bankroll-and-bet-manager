@@ -11,9 +11,9 @@ def show_fr():
             "3. **📐 Mise Kelly proportionnelle (`EV > 1.05`) :** ta mise s'ajuste selon l'**EV**, l'**Alignement Marché** et le consensus IA (bloquée à `0 €` en cas de contradiction)."
         )
 
-    with st.expander("🧠 2. Les 8 moteurs d'IA (`V2` à `V9 Singularity`)", expanded=False):
+    with st.expander("🧠 2. Les 8 moteurs d'IA (`V2` à `V9 Genesis`)", expanded=False):
         st.markdown(
-            "* **🌟 V9 Singularity (VIP) :** IA ultime fusionnant `V2` à `V8`, formules symboliques découvertes et *Meta-Stacking* adaptatif pondéré selon la ligue.\n"
+            "* **🧬 V9 Genesis (VIP) :** IA ultime fusionnant `V2` à `V8`, formules symboliques découvertes et *Meta-Stacking* adaptatif pondéré selon la ligue.\n"
             "* **🌌 V8 Oracle (VIP) :** méta-modèle combinant `V4 + V5 + V6 + V7`, consensus inter-IA et *Smart Money*.\n"
             "* **👑 V7 Apex (VIP) :** fusion hybride entre évolution génétique (`🦖 V5`) et modélisation quantitative (`⚛️ V6`).\n"
             "* **⚛️ V6 Quant (VIP) :** intègre les **Expected Goals (`xG`)**, corners, fatigue (jours de repos) et scores faibles.\n"
@@ -53,4 +53,4 @@ def show_fr():
             "* **🔄 DNB (Draw No Bet) :** pari « Remboursé si Nul » (`1.00` en cas d'égalité).\n"
             "* **📸 OCR :** lecture automatique par IA des ligues, équipes, cotes et horaires depuis une capture."
         )
-      
+        
