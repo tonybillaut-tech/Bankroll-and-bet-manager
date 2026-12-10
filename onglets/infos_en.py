@@ -7,7 +7,7 @@ def show_en():
     with st.expander("🚀 1. Get Started in 30 Seconds", expanded=True):
         st.markdown(
             "1. **📸 Bookmaker OCR Scan:** upload a screenshot and click **⚡ Extract League, Teams & Odds** (extracts league, teams, odds, kickoff date/time, and automatically updates **CLV** on your open bets).\n"
-            "2. **🏆 Leader Engine (`ROI` vs `CLV`):** SmartStake automatically selects the top-performing AI for the chosen league based on your active metric (**Best ROI** or **Best CLV** in **📊 Analysis**).\n"
+            "2. **🏆 Automatic Leader Engine:** SmartStake picks the top-performing AI for the chosen league on its own (others stay inside **Advanced**).\n"
             "3. **📐 Proportional Kelly Stake (`EV > 1.05`):** your stake scales based on **EV**, **Market Alignment**, and AI consensus (blocked at `0 €` on contradictions)."
         )
 
@@ -24,7 +24,7 @@ def show_en():
     with st.expander("🛒 3. Chrono Bet Slip, CLV Tracking & Bankroll", expanded=False):
         st.markdown(
             "* **🛒 Smart Bet Slip:** sorts matches in **chronological order**, removes expired kickoffs, and ranks the **🏆 Top Opportunity**.\n"
-            "* **📉 Live CLV Tracking:** rescanning a match via OCR before kickoff automatically updates its closing odds and displays your **CLV** edge in **📜 Bankroll**.\n"
+            "* **📉 Background CLV Tracking:** rescanning a match via OCR before kickoff updates closing odds; the summary shows up in **📜 Bankroll** once you have enough volume.\n"
             "* **🛡️ Kelly & Anti-Drawdown Shield:** set your risk (`1%` to `10%`) in **📜 Bankroll** and halve stakes after 3 consecutive losses.\n"
             "* **🏆 Hall of Fame & Last 10 Challenge:** compare your weekly ROI and battle the AI in **📈 Stats**."
         )
