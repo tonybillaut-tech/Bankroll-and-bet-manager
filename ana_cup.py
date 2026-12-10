@@ -28,26 +28,43 @@ def _pick_cup_algo(v4c, is_pro):
     return max(cb)[1]
 
 
-def _poisson_1n2(l1: float, l2: float, max_goals: int = 10) -> tuple[float, float, float]:
-    def pmf(lam: float, k: int) -> float:
-        return math.exp(-lam) * (lam ** k) / math.factorial(k)
+def _poisson_pmf(lam: float, max_goals: int) -> list[float]:
+    probs = [math.exp(-lam)]
+    for k in range(1, max_goals + 1):
+        probs.append(probs[-1] * lam / k)
+    return probs
 
-    p1 = [pmf(l1, i) for i in range(max_goals + 1)]
-    p2 = [pmf(l2, j) for j in range(max_goals + 1)]
-    hw = sum(p1[i] * p2[j] for i in range(max_goals + 1) for j in range(i))
-    dr = sum(p1[i] * p2[i] for i in range(max_goals + 1))
-    aw = sum(p1[i] * p2[j] for i in range(max_goals + 1) for j in range(i + 1, max_goals + 1))
+
+def _poisson_1n2(l1: float, l2: float, max_goals: int = 10) -> tuple[float, float, float]:
+    p1 = _poisson_pmf(l1, max_goals)
+    p2 = _poisson_pmf(l2, max_goals)
+    hw = dr = aw = 0.0
+    for i, pi in enumerate(p1):
+        for j, pj in enumerate(p2):
+            p = pi * pj
+            if i > j:
+                hw += p
+            elif i == j:
+                dr += p
+            else:
+                aw += p
     tot = hw + dr + aw
     return (hw / tot) * 100.0, (dr / tot) * 100.0, (aw / tot) * 100.0
 
 
-def _eval_perspective(v4_params: dict, df_ctx, eq1, eq2, c1, cn, c2, is_pro):
-    algo = _pick_cup_algo(v4_params, is_pro)
-    dg = v4_params.get("darwin_genes")
-    qc = v4_params.get("quant_params")
-    ac = v4_params.get("apex_params")
+def _eval_perspective(algo: str, v4_params: dict, df_ctx, eq1, eq2, c1, cn, c2):
     t1, tn, t2, l1, l2, q_info = eval_match(
-        algo, df_ctx, eq1, eq2, c1, cn, c2, dg, qc, ac, v4_params
+        algo,
+        df_ctx,
+        eq1,
+        eq2,
+        c1,
+        cn,
+        c2,
+        v4_params.get("darwin_genes"),
+        v4_params.get("quant_params"),
+        v4_params.get("apex_params"),
+        v4_params,
     )
     return {
         "algo": algo,
@@ -62,6 +79,17 @@ def _eval_perspective(v4_params: dict, df_ctx, eq1, eq2, c1, cn, c2, is_pro):
 
 def _short_algo(algo: str) -> str:
     return " ".join(algo.split()[:2])
+
+
+def _load_v4_pair(db, fd1, fd2):
+    v4c_1 = dict(get_v4_params(db, fd1))
+    v4c_2 = dict(v4c_1) if fd1 == fd2 else dict(get_v4_params(db, fd2))
+    meta = db.get("_v4_meta") if isinstance(db, dict) else None
+    if isinstance(meta, dict):
+        mig = meta.get("_v9_migrants", [])
+        v4c_1["_v9_migrants"] = mig
+        v4c_2["_v9_migrants"] = mig
+    return v4c_1, v4c_2
 
 
 def render_cup(db, user, u, cap, is_pro, essai, dd_m):
@@ -123,33 +151,28 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     l2_n = pick_opt("✈️ Ligue Extérieur", all_l, "a_cup_l2", 0)
     fd1, fd2 = CHAMPIONNATS.get(l1_n), CHAMPIONNATS.get(l2_n)
     c1_f, c2_f = next(iter(fd1)), next(iter(fd2))
+    same_league = fd1 == fd2
     gap = TIER.get(c1_f, 1) - TIER.get(c2_f, 1)
 
-    v4c_1 = dict(get_v4_params(db, fd1))
-    v4c_2 = dict(v4c_1) if fd1 == fd2 else dict(get_v4_params(db, fd2))
-    if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict):
-        mig = db["_v4_meta"].get("_v9_migrants", [])
-        v4c_1["_v9_migrants"] = mig
-        v4c_2["_v9_migrants"] = mig
-
+    v4c_1, v4c_2 = _load_v4_pair(db, fd1, fd2)
     v4c = v4c_1 if gap <= 0 else v4c_2
 
     with st.spinner("Chargement des deux ligues..."):
         df1, e1 = fetch_matches(fd1)
-        df2, e2 = (df1, e1) if fd1 == fd2 else fetch_matches(fd2)
+        df2, e2 = (df1, e1) if same_league else fetch_matches(fd2)
     if df1.empty or df2.empty:
         st.error(f"⚠️ Flux indisponible ({e1 or e2}).")
         return
 
     cb_c = ["HomeTeam", "AwayTeam", "FTHG", "FTAG", "FTR"]
-    df = pd.concat([df1[cb_c], df2[cb_c]], ignore_index=True).drop_duplicates()
+    df = df1[cb_c] if same_league else pd.concat([df1[cb_c], df2[cb_c]], ignore_index=True).drop_duplicates()
     eqs1 = sorted(set(df1["HomeTeam"]).union(df1["AwayTeam"]))
-    eqs2 = sorted(set(df2["HomeTeam"]).union(df2["AwayTeam"]))
+    eqs2 = eqs1 if same_league else sorted(set(df2["HomeTeam"]).union(df2["AwayTeam"]))
     if gap != 0:
         st.info(f"⚖️ **Écart hiérarchique (D{TIER.get(c1_f, 1)} vs D{TIER.get(c2_f, 1)})** : ajustement actif.")
 
     algo_home = _pick_cup_algo(v4c_1, is_pro)
-    algo_away = algo_home if fd1 == fd2 else _pick_cup_algo(v4c_2, is_pro)
+    algo_away = algo_home if same_league else _pick_cup_algo(v4c_2, is_pro)
     moteur_label = (
         _short_algo(algo_home)
         if algo_home == algo_away
@@ -183,8 +206,8 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         if not (c1_b and cn_b and c2_b):
             st.warning("⚠️ Saisis les 3 cotes.")
             return
-        c1_f_val, cn_f_val, c2_f_val = float(c1_b), float(cn_b), float(c2_b)
-        st.session_state["_keep_cotes"] = (c1_f_val, cn_f_val, c2_f_val)
+        c1_val, cn_val, c2_val = float(c1_b), float(cn_b), float(c2_b)
+        st.session_state["_keep_cotes"] = (c1_val, cn_val, c2_val)
         if not is_pro and essai >= 10:
             st.error("🔒 10 analyses gratuites épuisées.")
             return
@@ -193,22 +216,19 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             db[user] = u
             save_db(db)
 
-        p_home = _eval_perspective(v4c_1, df, eq1, eq2, c1_f_val, cn_f_val, c2_f_val, is_pro)
+        p_home = _eval_perspective(algo_home, v4c_1, df, eq1, eq2, c1_val, cn_val, c2_val)
         p_away = (
             p_home
-            if fd1 == fd2
-            else _eval_perspective(v4c_2, df, eq1, eq2, c1_f_val, cn_f_val, c2_f_val, is_pro)
+            if same_league
+            else _eval_perspective(algo_away, v4c_2, df, eq1, eq2, c1_val, cn_val, c2_val)
         )
-
-        l1_raw = 0.5 * (p_home["l1"] + p_away["l1"])
-        l2_raw = 0.5 * (p_home["l2"] + p_away["l2"])
 
         s1 = LEAGUE_STRENGTH.get(c1_f, 1.0)
         s2 = LEAGUE_STRENGTH.get(c2_f, 1.0)
         ratio = max(0.75, min(1.33, (s1 / s2) ** 0.5))
 
-        l1 = max(0.15, l1_raw * ratio)
-        l2 = max(0.15, l2_raw / ratio)
+        l1 = max(0.15, 0.5 * (p_home["l1"] + p_away["l1"]) * ratio)
+        l2 = max(0.15, 0.5 * (p_home["l2"] + p_away["l2"]) / ratio)
         t1, tn, t2 = _poisson_1n2(l1, l2)
         t1, tn, t2, l1, l2 = cup_adj(t1, tn, t2, l1, l2, gap)
 
@@ -224,13 +244,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             "l2": l2_n,
             "eq1": eq1,
             "eq2": eq2,
-            "algo": f"{p_home['algo']} | {p_away['algo']}",
-            "algo_home": p_home["algo"],
-            "algo_away": p_away["algo"],
-            "spread": round(spread, 1),
-            "strength_ratio": round(ratio, 3),
-            "dnb": dnb,
-            "c3": [c1_f_val, cn_f_val, c2_f_val],
-            "kickoff": ko_cur,
-        }
-        
+            "algo": f"{algo_home} | {algo_away}",
+            "algo_home": algo_home,
+            "algo_away": algo_away,
+    
