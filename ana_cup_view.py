@@ -44,7 +44,8 @@ def render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res):
                 "Moteur": res.get("moteur", "—"), "Match": m_lbl, "Pronostic": lbl_db,
                 "Cote": round(c_re, 2), "Cote_init": round(c_re, 2),
                 "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)],
-                "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise, "Statut": "🛒 Panier"
+                "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise, "Statut": "🛒 Panier",
+                "CupCfg": res.get("cup_cfg"),
             }
             ev = {
                 "Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Kickoff": ko, "Code": "CUP",
@@ -64,9 +65,11 @@ def render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res):
             "Moteur": res.get("moteur", "🤖 IA"), "Match": m_lbl, "Pronostic": bdb,
             "Cote": round(float(bre), 2), "Cote_init": round(float(bre), 2),
             "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)],
-            "Proba": bpr, "Edge": round(((bre/bth)-1.0)*100.0, 1), "Mise (€)": 0.0, "Statut": "🛒 Panier"
+            "Proba": bpr, "Edge": round(((bre/bth)-1.0)*100.0, 1), "Mise (€)": 0.0, "Statut": "🛒 Panier",
+            "CupCfg": res.get("cup_cfg"),
         }
         st.button(f"🛒 {'Ajouter au panier IA' if fr else 'Add to AI slip'} ({bdb if fr else ben} @{bre:.2f})", key=f"bwc_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ew, f"🛒 Panier IA Coupe : {bdb}"))
     manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, "CUP", ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)))
     if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
     score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
+    
