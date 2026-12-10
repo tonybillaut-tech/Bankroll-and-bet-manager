@@ -20,10 +20,13 @@ def _get_uid(db):
 def count_recent_losses(paris: list) -> int:
     streak = 0
     for p in reversed(paris or []):
-        if not isinstance(p, dict): continue
+        if not isinstance(p, dict):
+            continue
         st_p = str(p.get("Statut", ""))
-        if "❌" in st_p or "Perdu" in st_p: streak += 1
-        elif "✅" in st_p or "Gagné" in st_p: break
+        if "❌" in st_p or "Perdu" in st_p:
+            streak += 1
+        elif "✅" in st_p or "Gagné" in st_p:
+            break
     return streak
 
 def render_clv_summary(paris: list, fr: bool = True, min_bets: int = 20):
@@ -31,8 +34,15 @@ def render_clv_summary(paris: list, fr: bool = True, min_bets: int = 20):
     for p in paris:
         if not isinstance(p, dict):
             continue
-        c_prise = float(p.get("Cote") or 0.0)
-        c_clot = float(p.get("Cote_cloture") or p.get("CLV_close") or 0.0)
+        raw_clv = p.get("clv_percent")
+        if raw_clv not in (None, ""):
+            try:
+                clvs.append(float(raw_clv))
+                continue
+            except (TypeError, ValueError):
+                pass
+        c_prise = float(p.get("Cote_init") or p.get("Cote") or 0.0)
+        c_clot = float(p.get("Cote_close") or p.get("Cote_cloture") or p.get("CLV_close") or 0.0)
         if c_prise > 1.0 and c_clot > 1.0:
             clvs.append(((c_prise / c_clot) - 1.0) * 100.0)
 
@@ -81,24 +91,25 @@ def render_bankroll(user_data, db, capital_actuel):
         st_p = str(p.get("Statut", ""))
         if "⏳" in st_p or "cours" in st_p:
             mise, cote = float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0), float(p.get("Cote", 1.0) or 1.0)
-            mises_en_cours += mise; gains_potentiels += mise * cote
+            mises_en_cours += mise
+            gains_potentiels += mise * cote
 
     st.metric(
         "💰 Montant de la Bankroll" if fr else "💰 Current Bankroll",
         f"{capital_actuel:.2f} €",
-        delta=f"{round(capital_actuel - cap_depart, 2):+.2f} € {'vs départ' if fr else 'vs start'} ({cap_depart:.2f} €)"
+        delta=f"{round(capital_actuel - cap_depart, 2):+.2f} € {'vs départ' if fr else 'vs start'} ({cap_depart:.2f} €)",
     )
     c1, c2 = st.columns(2)
     c1.metric(
         "📈 Si gain(s)" if fr else "📈 If won",
         f"{round(capital_actuel + gains_potentiels, 2):.2f} €",
-        delta=f"+{gains_potentiels:.2f} €" if mises_en_cours > 0 else ("Aucun pari en cours" if fr else "No pending bets")
+        delta=f"+{gains_potentiels:.2f} €" if mises_en_cours > 0 else ("Aucun pari en cours" if fr else "No pending bets"),
     )
     c2.metric(
         "📉 Si perte(s)" if fr else "📉 If lost",
         f"{round(capital_actuel, 2):.2f} €",
         delta=f"-{mises_en_cours:.2f} € {'engagés' if fr else 'at risk'}" if mises_en_cours > 0 else ("0.00 € en jeu" if fr else "0.00 € at risk"),
-        delta_color="inverse" if mises_en_cours > 0 else "off"
+        delta_color="inverse" if mises_en_cours > 0 else "off",
     )
 
     pertes_suite = count_recent_losses(paris)
@@ -106,11 +117,14 @@ def render_bankroll(user_data, db, capital_actuel):
     dd_on = st.toggle(
         "🛡️ Bouclier Anti-Drawdown (mise ÷ 2 après 3 pertes d'affilée)" if fr else "🛡️ Anti-Drawdown Shield (stake ÷ 2 after 3 consecutive losses)",
         value=dd_default,
-        key="tgl_anti_dd"
+        key="tgl_anti_dd",
     )
     if dd_on != dd_default:
-        st.session_state["anti_drawdown"] = dd_on; u_fresh["anti_drawdown"] = dd_on
-        if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
+        st.session_state["anti_drawdown"] = dd_on
+        u_fresh["anti_drawdown"] = dd_on
+        if uid:
+            fresh_db[uid] = u_fresh
+            save_db(fresh_db)
     st.session_state["dd_factor"] = 0.5 if (dd_on and pertes_suite >= 3) else 1.0
     if dd_on:
         if pertes_suite >= 3:
@@ -127,8 +141,11 @@ def render_bankroll(user_data, db, capital_actuel):
     rc1, rc2, rc3 = st.columns(3)
     for col_r, lbl_r, val_r in ((rc1, "🛡️ 2 %", 2.0), (rc2, "⚖️ 5 %", 5.0), (rc3, "🔥 8 %", 8.0)):
         if col_r.button(lbl_r, key=f"rk_p_{int(val_r)}", type="primary" if abs(r_cur - val_r) < 0.1 else "secondary", use_container_width=True):
-            st.session_state["risque_max"] = val_r; u_fresh["risque_max"] = val_r
-            if uid: fresh_db[uid] = u_fresh; save_db(fresh_db)
+            st.session_state["risque_max"] = val_r
+            u_fresh["risque_max"] = val_r
+            if uid:
+                fresh_db[uid] = u_fresh
+                save_db(fresh_db)
             st.rerun()
 
     with st.expander("⚙️ Modifier la Bankroll ou le Risque précis" if fr else "⚙️ Edit Bankroll or Exact Risk", expanded=False):
