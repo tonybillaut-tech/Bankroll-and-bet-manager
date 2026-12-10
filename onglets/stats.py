@@ -27,8 +27,9 @@ def selftest(db: dict, user: str, fr: bool):
     u = db.get(user, {}) if (isinstance(db, dict) and user in db) else {}
     paris = u.get("paris") if isinstance(u.get("paris"), list) else []
     done = [p for p in paris if isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu"))]
-    ia = [p for p in done if not stats_perso._is_human(p)]
-    hu = [p for p in done if stats_perso._is_human(p)]
-    ok = (len(done) == len(ia) + len(hu))
-    return ("📈 SelfTest Stats" if fr else "📈 Stats SelfTest", ok, f"{len(ia)} IA + {len(hu)} Humain = {len(done)}")
+    ia = [p for p in done if stats_perso._source_kind(p) == "ia"]
+    hu = [p for p in done if stats_perso._source_kind(p) == "humain"]
+    mix = [p for p in done if stats_perso._source_kind(p) == "mix"]
+    ok = (len(done) == len(ia) + len(hu) + len(mix))
+    return ("📈 SelfTest Stats" if fr else "📈 Stats SelfTest", ok, f"{len(ia)} IA + {len(hu)} Humain + {len(mix)} Mix = {len(done)}")
     
