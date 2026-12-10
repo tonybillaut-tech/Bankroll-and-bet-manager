@@ -161,4 +161,4 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         t1, tn, t2, l1, l2 = _cup_adj(t1, tn, t2, l1, l2, gap)
         cup_cfg = {"l1": l1_n, "l2": l2_n, "eq1": eq1, "eq2": eq2, "algo": algo, "dnb": dnb, "c3": [float(c1_b), float(cn_b), float(c2_b)], "kickoff": ko_cur}
-        
+                                  
