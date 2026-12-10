@@ -87,8 +87,6 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             lig1, m1, lig2, m2 = _find_cup_exact_then_fuzzy(eq1_d, eq2_d, all_l)
             if lig1 and m1: st.session_state["a_cup_l1"], st.session_state["a_cup_e1"] = lig1, m1
             if lig2 and m2: st.session_state["a_cup_l2"], st.session_state["a_cup_e2"] = lig2, m2
-        if cfg.get("algo"):
-            st.session_state["_cup_lock_algo"] = cfg["algo"]
         if "dnb" in cfg:
             st.session_state["cup_dnb"] = bool(cfg["dnb"])
         c3 = cfg.get("c3") or reopen.get("c3") or [None, None, None]
@@ -138,20 +136,12 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
 
     if gap != 0: st.info(f"⚖️ **Écart hiérarchique (D{_TIER.get(c1_f,1)} vs D{_TIER.get(c2_f,1)})** : ajustement actif.")
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
-    lv9, lv8, lv7, lv6 = ("🧬 V9 Genesis" if is_pro else "🔒 🧬 V9 Genesis (VIP)"), ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
-    moteurs = [lv9, lv8, lv7, lv6, "🦖 V5 Darwin", "🤖 V4 Méta-IA", "🧬 V3 Dixon-Coles", "⚡ V2 Classique"]
+    lv9, lv8, lv7, lv6 = "🧬 V9 Genesis", "🌌 V8 Oracle", "👑 V7 Apex", "⚛️ V6 Quant"
     cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, "🤖 V4 Méta-IA")]
     if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7), (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8), (float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0, lv9)])
-    _, best_m = max(cb)
-    sig = f"cup:{c1_f}:{c2_f}"
-    lock_algo = st.session_state.pop("_cup_lock_algo", None)
-    if lock_algo in moteurs:
-        st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = sig, lock_algo
-    elif st.session_state.get("_ana_last_lig") != sig or st.session_state.get("ana_moteur") not in moteurs:
-        st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = sig, best_m
-    algo = st.session_state["ana_moteur"]
-    with st.expander(f"⚙️ Mode avancé • {algo}", expanded=False):
-        algo = st.selectbox(f"🧠 Moteur IA (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
+    _, algo = max(cb)
+    st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = f"cup:{c1_f}:{c2_f}", algo
+
     eq1, eq2 = pick_opt("🏠 Domicile", eqs1, "a_cup_e1", 0), pick_opt("✈️ Extérieur", eqs2, "a_cup_e2", 1 if eqs1 == eqs2 else 0)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
     ko_cur = str(st.session_state.get("_keep_kickoff", "") or "")
@@ -162,4 +152,13 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     cn_b = kn.number_input("Cote N", 1.01, 50.0, value=float(kcn) if kcn else None, placeholder="3.30", step=0.05, key="cup_cn")
     c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=float(kc2) if kc2 else None, placeholder="3.40", step=0.05, key="cup_c2")
     st.session_state.setdefault("cup_dnb", False)
-    
+    dnb = st.toggle("🔄 Remboursé si Nul (DNB)", key="cup_dnb")
+    if st.button("🚀 Analyser le match de Coupe", type="primary", use_container_width=True):
+        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes."); return
+        st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
+        if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
+        if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
+        t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
+        t1, tn, t2, l1, l2 = _cup_adj(t1, tn, t2, l1, l2, gap)
+        cup_cfg = {"l1": l1_n, "l2": l2_n, "eq1": eq1, "eq2": eq2, "algo": algo, "dnb": dnb, "c3": [float(c1_b), float(cn_b), float(c2_b)], "kickoff": ko_cur}
+        
