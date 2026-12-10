@@ -4,6 +4,7 @@ from datetime import datetime
 from database import load_db, save_db
 from i18n import get_lang
 from onglets.panier_actions import dd_factor
+from sizing import calc_weighted_kelly
 
 def _resolve_uid(fresh: dict, fallback: str = "") -> str:
     if fallback and fallback in fresh and fallback != "_v4_meta":
@@ -40,7 +41,7 @@ def _sync_clv_on_plist(plist: list, entry: dict) -> bool:
             p["clv_percent"] = round(((c_taken / c_new) - 1.0) * 100.0, 2)
             if "Panier" in st_p or "🛒" in st_p:
                 p["Cote"] = round(c_new, 2)
-                for k in ("Cotes3", "Proba", "Edge"):
+                for k in ("Cotes3", "Proba", "Edge", "HorsCadre"):
                     if k in entry:
                         p[k] = entry[k]
                 if float(entry.get("Mise (€)") or 0) > 0:
@@ -85,17 +86,24 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
 def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool, pr_m: float = 0.0):
     r_pct = float(st.session_state.get("risque_max", (u or {}).get("risque_max") or 5.0))
     dd_m = dd_factor(u or {})
+    if float(pr_m) <= 0.0:
+        return 0.0, 0.0, ("⚠️ **Proba absente — pari humain hors cadre**" if fr else "⚠️ **Missing proba — out-of-framework bet**")
 
-    max_cap = max(0.50, float(cap))
-    kelly_base = min(float(cap), ((float(cap) * r_pct / 100.0) * (float(cote_m) / 2.0)) / max(0.1, float(cote_m) - 1.0)) * dd_m
-    c_th = (100.0 / float(pr_m)) if float(pr_m) > 0 else float(cote_m)
-    mkt_ratio = min(1.0, c_th / max(1.01, float(cote_m)))
-    m_raw = kelly_base * mkt_ratio
-    rec = round(min(max_cap, max(0.50, m_raw)), 2)
-    dd_txt = (" • 🛡️ -50%" if dd_m < 1.0 else "")
-    al_txt = (f" • Align. {mkt_ratio*100:.0f}%" if mkt_ratio < 0.995 else "")
-    tag = f"💡 **{'Mise recommandée' if fr else 'Recommended stake'} ({r_pct:.1f}% risk{dd_txt}{al_txt}) : {rec:.2f} €**"
-    return rec, tag
+    c_th = 100.0 / float(pr_m)
+    edge = ((float(cote_m) / c_th) - 1.0) * 100.0
+    rec, mkt_ratio, eff = calc_weighted_kelly(cap, r_pct, dd_m, pr_m, c_th, cote_m, edge, False)
+    dd_txt = " • 🛡️ -50%" if dd_m < 1.0 else ""
+    al_txt = f" • Align. {mkt_ratio*100:.0f}%" if mkt_ratio < 0.995 else ""
+    if rec <= 0.0:
+        tag = (
+            f"🟡 **Kelly pondéré : 0.00 €** (edge **{edge:+.1f}%**{dd_txt}) — toute mise passe en **`HorsCadre`**"
+            if fr
+            else f"🟡 **Weighted Kelly: €0.00** (edge **{edge:+.1f}%**{dd_txt}) — any stake is tagged **`HorsCadre`**"
+        )
+    else:
+        half_txt = " • ½ Kelly" if eff < 1.0 else ""
+        tag = f"💡 **Kelly pondéré ({r_pct:.1f}%{dd_txt}{al_txt}{half_txt}) : {rec:.2f} €**"
+    return rec, edge, tag
 
 def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff="", probs=(0.0, 0.0, 0.0)):
     fr = (get_lang() == "fr")
@@ -108,7 +116,7 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff=""
         }
         ch = st.selectbox("Choix" if fr else "Selection", list(opts.keys()), key=f"m_ch_{eq1}_{eq2}")
         lbl_db, lbl_ui, cote_m, pr_m = opts[ch]
-        rec_mise, rec_tag = _calc_manual_rec(cap, float(cote_m), u, fr, float(pr_m))
+        rec_mise, edge_m, rec_tag = _calc_manual_rec(cap, float(cote_m), u, fr, float(pr_m))
         st.caption(rec_tag)
 
         sk_key = f"m_v_{eq1}_{eq2}"
@@ -117,22 +125,22 @@ def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff=""
             st.session_state[last_ch_key] = ch
             st.session_state[sk_key] = rec_mise
 
-        m_val = st.number_input("Mise (€)" if fr else "Stake (€)", 0.50, max(1.0, float(cap)), step=0.05, key=sk_key)
+        m_val = st.number_input("Mise (€)" if fr else "Stake (€)", 0.0, max(1.0, float(cap)), step=0.05, key=sk_key)
         disp = lbl_db if fr else lbl_ui
-        edge_m = round(((float(cote_m) * float(pr_m) / 100.0) - 1.0) * 100.0, 1) if pr_m > 0 else 0.0
         b1, b2 = st.columns(2)
         base = {
             "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
             "Kickoff": kickoff,
             "Code": code_fd,
             "Moteur": "👤 Humain",
+            "HorsCadre": rec_mise <= 0.0,
             "Match": match_lbl,
             "Pronostic": lbl_db,
             "Cote": round(float(cote_m), 2),
             "Cote_init": round(float(cote_m), 2),
             "Cotes3": [round(float(c1_b), 2), round(float(cn_b), 2), round(float(c2_b), 2)],
             "Proba": round(float(pr_m), 1),
-            "Edge": edge_m,
+            "Edge": round(edge_m, 1),
             "Mise (€)": round(float(m_val), 2),
         }
         e_pan = {**base, "Statut": "🛒 Panier"}
