@@ -51,12 +51,17 @@ def _go_tab(target_label: str, target_mod: str):
 
 def _call_render(fn, ctx: dict):
     params = inspect.signature(fn).parameters
-    if not params:
+    n = len(params)
+    if n == 0:
         return fn()
     kwargs = {k: ctx[k] for k in params if k in ctx}
-    if len(kwargs) == len(params):
+    if len(kwargs) == n:
         return fn(**kwargs)
-    return fn(*list(ctx.values())[:len(params)])
+    if n == 2:
+        return fn(ctx["db"], ctx["user"])
+    if n == 3:
+        return fn(ctx["ud"], ctx["db"], ctx["cap"])
+    return fn(ctx["db"], ctx["user"], ctx["is_pro"], ctx["is_android"])
 
 nav = [(t(k) if k else f"📌 {mn.capitalize()}", mn, fn) for k, mn, fn in _load_tabs()]
 labels = [x[0] for x in nav]
@@ -69,15 +74,6 @@ ci = labels.index(st.session_state["active_tab"])
 _, cm, cfn = nav[ci]
 
 apply_theme(cm)
-st.markdown("""
-<style>
-[data-testid="stAppViewContainer"], .main .block-container { overflow-anchor: none !important; }
-.main .block-container { min-height: 120vh !important; }
-div[data-testid="stVerticalBlock"] { gap: 0.65rem; }
-</style>
-<div style='height:24px'></div>
-""", unsafe_allow_html=True)
-
 render_lang_selector()
 st.title("⚽ SmartStake")
 
@@ -118,7 +114,17 @@ if fmsg := st.session_state.pop("flash_msg", None):
     if str(fmsg).startswith(("✅", "▶️")):
         play_confirm_sound()
 
-ctx = {"user": user, "db": db, "ud": ud, "cap": cap, "is_pro": is_pro, "is_android": is_android, "lang": lang}
+ctx = {
+    "user": user,
+    "db": db,
+    "ud": ud,
+    "user_data": ud,
+    "cap": cap,
+    "capital_actuel": cap,
+    "is_pro": is_pro,
+    "is_android": is_android,
+    "lang": lang,
+}
 with st.container():
     _call_render(cfn, ctx)
 
@@ -134,4 +140,3 @@ if str(user).lower() == "frexitony":
     render_autocheck_panel(user)
 
 render_footer()
-    
