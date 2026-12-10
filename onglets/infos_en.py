@@ -11,9 +11,9 @@ def show_en():
             "3. **📐 Proportional Kelly Stake (`EV > 1.05`):** your stake scales based on **EV**, **Market Alignment**, and AI consensus (blocked at `0 €` on contradictions)."
         )
 
-    with st.expander("🧠 2. The 8 AI Engines (`V2` to `V9 Singularity`)", expanded=False):
+    with st.expander("🧠 2. The 8 AI Engines (`V2` to `V9 Genesis`)", expanded=False):
         st.markdown(
-            "* **🌟 V9 Singularity (VIP):** flagship AI fusing `V2` through `V8`, discovered symbolic formulas, and league-adaptive *Meta-Stacking*.\n"
+            "* **🧬 V9 Genesis (VIP):** flagship AI fusing `V2` through `V8`, discovered symbolic formulas, and league-adaptive *Meta-Stacking*.\n"
             "* **🌌 V8 Oracle (VIP):** meta-model combining `V4 + V5 + V6 + V7`, inter-AI consensus, and *Smart Money*.\n"
             "* **👑 V7 Apex (VIP):** hybrid fusion of genetic evolution (`🦖 V5`) and quantitative modeling (`⚛️ V6`).\n"
             "* **⚛️ V6 Quant (VIP):** integrates **Expected Goals (`xG`)**, corners, fatigue (rest days), and low-score adjustments.\n"
@@ -53,4 +53,4 @@ def show_en():
             "* **🔄 DNB (Draw No Bet):** stake refunded (`1.00`) if the match ends in a draw.\n"
             "* **📸 OCR:** AI vision extraction of leagues, teams, odds, and kickoff times from a screenshot."
         )
-      
+        
