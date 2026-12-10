@@ -240,4 +240,4 @@ def render_panier(*args):
                 f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € → {round(m_cb * c_tot, 2):.2f} €)",
                 key="pn_cb_go",
                 type="primary",
-            
+                
