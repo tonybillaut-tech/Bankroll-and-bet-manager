@@ -30,7 +30,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             if lig2 and m2:
                 st.session_state["a_cup_l2"], st.session_state["a_cup_e2"] = lig2, m2
         if "dnb" in cfg:
-            st.session_state["_cup_dnb_init"] = bool(cfg["dnb"])
+            st.session_state["cup_dnb_in"] = bool(cfg["dnb"])
         c3 = cfg.get("c3") or reopen.get("c3") or [None, None, None]
         st.session_state["_keep_cotes"] = (c3[0], c3[1], c3[2])
 
@@ -103,13 +103,13 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         st.caption(f"🕒 **Coup d'envoi détecté :** {ko_cur}")
 
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
-    dnb_def = bool(st.session_state.pop("_cup_dnb_init", False))
+    st.session_state.setdefault("cup_dnb_in", False)
     with st.form(f"cup_form_{c1_f}_{c2_f}_{eq1}_{eq2}", clear_on_submit=False):
         k1, kn, k2 = st.columns(3)
         c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=float(kc1) if kc1 else None, placeholder="2.10", step=0.05)
         cn_b = kn.number_input("Cote N", 1.01, 50.0, value=float(kcn) if kcn else None, placeholder="3.30", step=0.05)
         c2_b = k2.number_input("Cote 2", 1.01, 50.0, value=float(kc2) if kc2 else None, placeholder="3.40", step=0.05)
-        dnb = st.toggle("🔄 Remboursé si Nul (DNB)", value=dnb_def)
+        dnb = st.toggle("🔄 Remboursé si Nul (DNB)", key="cup_dnb_in")
         go_cup = st.form_submit_button("🚀 Analyser le match de Coupe", type="primary", use_container_width=True)
 
     if go_cup:
@@ -158,4 +158,4 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             if spread_val >= 8.0:
                 st.warning("⚠️ Désaccord fort entre les deux référentiels : à lire comme un indicateur, pas comme une mise.")
         render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res)
-    
+        
