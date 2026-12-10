@@ -1,11 +1,12 @@
-import re, math
+import re
+import math
 import streamlit as st
 from datetime import datetime
 from database import load_db, save_db
 from moteur import get_cap
 from i18n import get_lang, t
 from ana_view import calc_weighted_kelly
-from onglets.panier_actions import is_p, get_uid, dd_factor, clear_all_panier
+from onglets.panier_actions import is_p, get_uid, dd_factor, del_panier_item, clear_all_panier
 
 try:
     from onglets.panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render_panier_best
@@ -13,16 +14,31 @@ except ImportError:
     from panier_clean import is_kickoff_expired, now_paris, kickoff_sort_key, render_panier_best
 
 
+def _match_key(pb):
+    mid = str(pb.get("MatchId") or "").strip()
+    if mid:
+        return mid
+    m = re.sub(r"\s*\([^)]*\)\s*$", "", str(pb.get("Match") or "")).strip().lower()
+    ko = str(pb.get("Kickoff") or "").strip()
+    return f"{m}|{ko}"
+
+
+def _valid_proba(pb):
+    try:
+        pr = float(pb.get("Proba"))
+    except (TypeError, ValueError):
+        return None
+    return pr if 0.0 < pr < 100.0 else None
+
+
 def _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m):
     if cap <= 0 or c_tot <= 1.01:
         return 0.0, 0.0, 0.0
     p_prod = 1.0
-    for _, pb, c_cur, _ in sel_cb:
-        pr = float(pb.get("Proba") or 0.0)
-        if pr <= 0.0:
-            ed = float(pb.get("Edge") or 0.0)
-            c_fair = c_cur / max(0.5, 1.0 + ed / 100.0) if ed > 0 else c_cur
-            pr = 100.0 / max(1.01, c_fair)
+    for _, pb, _, _ in sel_cb:
+        pr = _valid_proba(pb)
+        if pr is None:
+            return 0.0, 0.0, 0.0
         p_prod *= max(0.01, min(0.99, pr / 100.0))
     c_th = 1.0 / max(0.0001, p_prod)
     edge = ((c_tot / c_th) - 1.0) * 100.0
@@ -91,7 +107,7 @@ def render_panier(*args):
         ms_b = float(pb.get("Mise (€)", pb.get("Mise", 0.0)) or 0.0)
         c_cur = float(pb.get("Cote", c_init) or c_init)
         is_h = "Humain" in str(pb.get("Moteur", ""))
-        has_val = is_h or ms_b > 0.0
+        has_val = ms_b > 0.0
         skey = re.sub(r"\W+", "_", f"{m_b}_{pr_b}_{ko_b}_{idx_b}")
         t_line = (
             f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** `{ko_b}`"
@@ -100,10 +116,15 @@ def render_panier(*args):
         )
 
         with st.container(border=True):
+            status_lbl = "💎 Value" if has_val else ("⏳ Attente" if fr else "⏳ Waiting")
             badge = (
-                ("👤 Humain" if is_h else f"{pb.get('Moteur', '🤖 IA')} • {'💎 Value' if has_val else '⏳ Attente'}")
-                if fr
-                else ("👤 Manual" if is_h else f"{pb.get('Moteur', '🤖 AI')} • {'💎 Value' if has_val else '⏳ Waiting'}")
+                f"👤 Humain • {status_lbl}"
+                if (fr and is_h)
+                else (
+                    f"👤 Manual • {status_lbl}"
+                    if is_h
+                    else f"{pb.get('Moteur', '🤖 IA' if fr else '🤖 AI')} • {status_lbl}"
+                )
             )
             st.markdown(
                 f"**{m_b}** `{badge}`\n\n{t_line}\n\n👉 `{pr_b}` • {c_init:.2f} → **{c_cur:.2f}** (`{c_cur - c_init:+.2f}`) • **{ms_b:.2f} €**"
@@ -132,7 +153,8 @@ def render_panier(*args):
             if has_val and bc2.button(
                 f"▶️ {ms_b:.2f} €", key=f"pn_go_{skey}", type="primary", use_container_width=True
             ):
-                paris[idx_b]["Statut"], u["paris"] = "⏳ En cours", paris
+                paris[idx_b]["Statut"] = "⏳ En cours"
+                u["paris"] = paris
                 if uid:
                     db[uid] = u
                     save_db(db)
@@ -144,29 +166,38 @@ def render_panier(*args):
                 bc2.button("🔒 Sans Value" if fr else "🔒 No Value", key=f"pn_lk_{skey}", disabled=True, use_container_width=True)
 
             if bc3.button("🗑️", key=f"pn_del_{skey}", use_container_width=True):
-                if 0 <= idx_b < len(paris):
-                    paris.pop(idx_b)
-                    u["paris"] = paris
-                    if uid:
-                        db[uid] = u
-                        save_db(db)
-                    st.session_state["flash_msg"] = f"🗑️ Supprimé : {m_b}" if fr else f"🗑️ Removed: {m_b}"
-                    st.rerun()
+                del_panier_item(uid, idx_b, m_b, pr_b, fr)
+                st.rerun()
 
     if len(sel_cb) >= 2:
         st.divider()
         c_calc = round(math.prod(x[2] for x in sel_cb), 2)
         no_val = [x[1].get("Match", "Match") for x in sel_cb if not x[3]]
+        no_proba = [x[1].get("Match", "Match") for x in sel_cb if _valid_proba(x[1]) is None]
+        has_dup_match = len({_match_key(x[1]) for x in sel_cb}) < len(sel_cb)
+
         st.markdown(
             f"### 🎫 Combiné ({len(sel_cb)}) • Cote théorique : **{c_calc:.2f}**"
             if fr
             else f"### 🎫 Accumulator ({len(sel_cb)}) • Theoretical odds: **{c_calc:.2f}**"
         )
-        if no_val:
+        if has_dup_match:
+            st.warning(
+                "🛡️ **Bloqué** : deux sélections portent sur le même match."
+                if fr
+                else "🛡️ **Locked**: two selections belong to the same match."
+            )
+        elif no_val:
             st.warning(
                 f"🛡️ **Bloqué** : **{', '.join(no_val)}** sans Value Bet."
                 if fr
                 else f"🛡️ **Locked**: **{', '.join(no_val)}** has no Value Bet."
+            )
+        elif no_proba:
+            st.warning(
+                f"🛡️ **Bloqué** : `Proba` manquante ou invalide sur **{', '.join(no_proba)}**."
+                if fr
+                else f"🛡️ **Locked**: missing or invalid `Proba` on **{', '.join(no_proba)}**."
             )
         else:
             sel_sig = "_".join(str(x[0]) for x in sel_cb) + f"_{c_calc:.2f}"
@@ -209,19 +240,4 @@ def render_panier(*args):
                 f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € → {round(m_cb * c_tot, 2):.2f} €)",
                 key="pn_cb_go",
                 type="primary",
-                use_container_width=True,
-            ):
-                mot = "👤 Humain" if all("Humain" in str(x[1].get("Moteur", "")) for x in sel_cb) else "🎫 Combiné"
-                paris.append(
-                    {
-                        "Date": datetime.now().strftime("%d/%m/%Y %H:%M"),
-                        "Code": sel_cb[0][1].get("Code", "CUP"),
-                        "Moteur": mot,
-                        "Match": " + ".join(x[1].get("Match", "") for x in sel_cb),
-                        "Pronostic": " | ".join(x[1].get("Pronostic", "") for x in sel_cb),
-                        "Cote_init": c_calc,
-                        "Cote": c_tot,
-                        "Mise (€)": round(float(m_cb), 2),
-                        "Statut": "⏳ En cours",
-                    }
-                )
+            
