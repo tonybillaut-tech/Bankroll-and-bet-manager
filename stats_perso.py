@@ -1,9 +1,12 @@
 import streamlit as st
 import pandas as pd
 from moteur import CHAMPIONNATS
-from onglets.panier_actions import is_p
 
 _CODE_TO_LIGUE = {str(next(iter(v))): str(k) for k, v in CHAMPIONNATS.items() if v}
+
+
+def _is_panier(p) -> bool:
+    return isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in ("🛒", "Panier"))
 
 
 def _source_kind(p: dict) -> str:
@@ -96,7 +99,7 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
     clv_all = []
 
     for p in plist:
-        if not isinstance(p, dict) or is_p(p):
+        if not isinstance(p, dict) or _is_panier(p):
             continue
         st_p = str(p.get("Statut", ""))
         mise = float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0)
@@ -219,7 +222,7 @@ def render_stats_perso(paris: list, cap_dep: float, fr: bool):
     if not paris:
         st.info("Aucun pari enregistré pour ton compte." if fr else "No bets recorded on your account yet.")
         return
-    actifs = [p for p in paris if isinstance(p, dict) and not is_p(p)]
+    actifs = [p for p in paris if isinstance(p, dict) and not _is_panier(p)]
     paris_ia = [p for p in actifs if _source_kind(p) == "ia"]
     paris_hu_all = [p for p in actifs if _source_kind(p) == "humain"]
     paris_mix = [p for p in actifs if _source_kind(p) == "mix"]
@@ -230,6 +233,4 @@ def render_stats_perso(paris: list, cap_dep: float, fr: bool):
         value=False,
         key="stats_inc_hc",
     ) if nb_hc > 0 else False
-    paris_hu = paris_hu_all if inc_hc else [p for p in paris_hu_all if not bool(p.get("HorsCadre"))]
-
-                     
+        
