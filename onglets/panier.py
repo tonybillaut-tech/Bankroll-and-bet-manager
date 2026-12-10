@@ -89,7 +89,13 @@ def render_panier(*args):
             elif not has_val:
                 bc2.button("🔒 Sans Value" if fr else "🔒 No Value", key=f"pn_lk_{skey}", disabled=True, use_container_width=True)
             if bc3.button("🗑️", key=f"pn_del_{skey}", use_container_width=True):
-                del_panier_item(uid, idx_b, m_b, pr_b, fr)
+                if 0 <= idx_b < len(paris):
+                    paris.pop(idx_b)
+                    u["paris"] = paris
+                    if uid:
+                        db[uid] = u
+                        save_db(db)
+                st.session_state["flash_msg"] = f"🗑️ Retiré : {m_b}" if fr else f"🗑️ Removed: {m_b}"
                 st.rerun()
 
     if len(sel_cb) >= 2:
@@ -154,14 +160,4 @@ def _commit_combo(sel_cb, c_calc, c_tot, m_cb, paris, db, uid, u, fr):
     codes = sorted({leg["Code"] for leg in legs if leg["Code"]})
     sources = sorted({"humain" if "Humain" in leg["Moteur"] else "ia" for leg in legs})
     mot = "👤 Humain" if sources == ["humain"] else ("🎫 Combiné" if sources == ["ia"] else "🎫 Mix IA+Humain")
-    paris.append({"Date": datetime.now().strftime("%d/%m/%Y %H:%M"), "Code": codes[0] if len(codes) == 1 else ("MIX" if codes else ""), "Codes": codes, "Sources": sources, "Moteur": mot, "Match": " + ".join(leg["Match"] for leg in legs), "Pronostic": " | ".join(leg["Pronostic"] for leg in legs), "Legs": legs, "Cote_init": c_calc, "Cote": c_tot, "Mise (€)": round(float(m_cb), 2), "Statut": "⏳ En cours"})
-    for idx_rm in sorted((idx for idx, _, _, _ in sel_cb), reverse=True):
-        if 0 <= idx_rm < len(paris):
-            paris.pop(idx_rm)
-    u["paris"] = paris
-    if uid:
-        db[uid] = u
-        save_db(db)
-    st.session_state["flash_msg"] = f"📥 Combiné validé ({len(legs)}) @ {c_tot:.2f}" if fr else f"📥 Accumulator placed ({len(legs)}) @ {c_tot:.2f}"
-    st.rerun()
-    
+            
