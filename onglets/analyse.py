@@ -53,7 +53,7 @@ def render_analyse(*args):
 
     st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
     if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
-    render_ocr_box(fr) # scan_bookmaker_image()
+    render_ocr_box(fr)
 
     st.session_state.setdefault("tgl_cup", False)
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", key="tgl_cup"):
@@ -86,15 +86,12 @@ def render_analyse(*args):
             st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
             st.success(f"📸 **Capture reconnue :** {m1} vs {m2}" + (f" • 🕒 **{ko_ocr}**" if ko_ocr else ""))
 
-    lv9, lv8, lv7, lv6 = ("🧬 V9 Genesis" if is_pro else "🔒 🧬 V9 Genesis (VIP)"), ("🌌 V8 Oracle" if is_pro else "🔒 🌌 V8 Oracle (VIP)"), ("👑 V7 Apex" if is_pro else "🔒 👑 V7 Apex (VIP)"), ("⚛️ V6 Quant" if is_pro else "🔒 ⚛️ V6 Quant (VIP)")
-    m4, m2 = ("🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"), ("⚡ V2 Classique" if fr else "⚡ V2 Classic")
-    moteurs = [lv9, lv8, lv7, lv6, "🦖 V5 Darwin", m4, "🧬 V3 Dixon-Coles", m2]
+    lv9, lv8, lv7, lv6 = "🧬 V9 Genesis", "🌌 V8 Oracle", "👑 V7 Apex", "⚛️ V6 Quant"
+    m4 = "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"
     cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, m4)]
     if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7), (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8), (float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0, lv9)])
-    _, best_m = max(cb)
-    if not st.session_state.get("_in_dryrun") and (st.session_state.get("_ana_last_lig") != ligue or st.session_state.get("ana_moteur") not in moteurs):
-        st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, best_m
-    algo = st.selectbox(f"🧠 {'Moteur IA' if fr else 'AI Engine'} (🏆 Leader : {best_m})", moteurs, key="ana_moteur")
+    _, algo = max(cb)
+    st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, algo
 
     c_eq1, c_eq2 = st.columns(2)
     with c_eq1: eq1 = pick_opt("🏠 Dom." if fr else "🏠 Home", eqs, "a_eq1", 0)
@@ -118,7 +115,6 @@ def render_analyse(*args):
         ko_final = str(ko_in or st.session_state.get("_keep_kickoff") or "").strip()
         st.session_state["_keep_kickoff"] = ko_final
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
-        if any(x in algo for x in ("V6", "V7", "V8", "V9")) and not is_pro: st.warning("🔒 Réservé aux VIP Pro !"); return
         if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
         bar = st.progress(0.35, text=f"🧠 Exécution {' '.join(algo.split()[:2])}...")
@@ -131,4 +127,4 @@ def render_analyse(*args):
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30, f"{len(CHAMPIONNATS)} ligues")
-        
+                                                    
