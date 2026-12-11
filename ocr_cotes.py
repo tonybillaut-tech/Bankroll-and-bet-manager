@@ -158,7 +158,7 @@ def _apply_ocr_result(res_ocr: dict):
     st.session_state["cup_c1"], st.session_state["cup_cn"], st.session_state["cup_c2"] = c1, cn, c2
     st.rerun()
 
-def render_ocr_box(fr: bool):
+    def render_ocr_box(fr: bool):
     cap_img = st.file_uploader("📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
     if cap_img is not None:
         raw = cap_img.getvalue()
@@ -170,4 +170,7 @@ def render_ocr_box(fr: bool):
             bar.empty(); _apply_ocr_result(res_ocr)
     ocr_msg = st.session_state.pop("_ocr_msg", None)
     if isinstance(ocr_msg, tuple) and len(ocr_msg) == 2:
-    
+        (st.error if ocr_msg[0] == "err" else st.success)(ocr_msg[1])
+    if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", use_container_width=True):
+        st.session_state.pop("_last_ocr_sig", None)
+            
