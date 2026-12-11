@@ -168,7 +168,7 @@ def render_ocr_box(fr: bool):
     cap_img = st.file_uploader("📸 Import express par capture d'écran" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
     if cap_img is not None:
         raw = cap_img.getvalue()
-            sig = hashlib.md5(raw).hexdigest()
+        sig = hashlib.md5(raw).hexdigest()
     if st.session_state.get("_last_ocr_sig") != sig:
             st.session_state["_last_ocr_sig"] = sig
             bar = st.progress(40, text="🤖 Lecture de la capture..." if fr else "🤖 AI Vision reading...")
