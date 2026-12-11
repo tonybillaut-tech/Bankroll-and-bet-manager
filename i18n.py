@@ -4,16 +4,16 @@ TRANSLATIONS = {
     # Navigation & Shell
     "nav_analyse": {"fr": "⚽ Analyse", "en": "⚽ Analysis"},
     "nav_panier": {"fr": "🛒 Panier", "en": "🛒 Bet Slip"},
-    "nav_backtest": {"fr": "📊 Backtest", "en": "📊 Backtest"},
+    "nav_backtest": {"fr": "📊 Simulation", "en": "📊 Backtest"},
     "nav_csv": {"fr": "📁 CSV", "en": "📁 CSV Data"},
-    "nav_bankroll": {"fr": "📜 Bankroll", "en": "📜 Bankroll"},
+    "nav_bankroll": {"fr": "📜 Capital", "en": "📜 Bankroll"},
     "nav_charte": {"fr": "🛡️ Charte", "en": "🛡️ Charter"},
     "nav_guide": {"fr": "📘 Guide", "en": "📘 Guide"},
     "nav_stats": {"fr": "📈 Stats", "en": "📈 Stats"},
     "nav_vip": {"fr": "💎 VIP", "en": "💎 VIP"},
     "subtitle": {
-        "fr": "v14.0 • V2 à 👑 V7 Apex & 🌌 V8 Oracle • 37 Ligues",
-        "en": "v14.0 • V2 to 👑 V7 Apex & 🌌 V8 Oracle • 37 Leagues",
+        "fr": "v14.0 • V2 à 🧬 V9 Genesis • 37 Ligues",
+        "en": "v14.0 • V2 to 🧬 V9 Genesis • 37 Leagues",
     },
     "capital_label": {"fr": "💰 Capital :", "en": "💰 Bankroll:"},
     "logout_btn": {"fr": "🚪 Quitter", "en": "🚪 Logout"},
@@ -26,11 +26,11 @@ TRANSLATIONS = {
     # VIP
     "vip_title": {"fr": "💎 SmartStake VIP — Pro & Oracle", "en": "💎 SmartStake VIP — Pro & Oracle"},
     "vip_sub": {
-        "fr": "Débloquez toute la puissance de l'IA prédictive, les Value Bets en direct et le coaching personnalisé.",
+        "fr": "Débloquez toute la puissance de l'IA prédictive, les cotes avantageuses en direct et l'accompagnement personnalisé.",
         "en": "Unlock the full power of predictive AI, live Value Bets, and personalized bankroll coaching.",
     },
     "vip_pro_active": {
-        "fr": "👑 **Statut actuel : VIP PRO** — Accès aux pronostics IA, Kelly fractionné et alertes Value Bets.",
+        "fr": "👑 **Statut actuel : VIP PRO** — Accès aux pronostics IA, mise Kelly fractionnée et alertes cotes avantageuses.",
         "en": "👑 **Current status: VIP PRO** — Access to AI predictions, fractional Kelly, and Value Bet alerts.",
     },
     "vip_oracle_active": {
@@ -85,4 +85,4 @@ def render_lang_selector():
         if st.button("🇬🇧 English", type="primary" if lang == "en" else "secondary", use_container_width=True, key="lang_btn_en"):
             set_lang("en")
             st.rerun()
-  
+            
