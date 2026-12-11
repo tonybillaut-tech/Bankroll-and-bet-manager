@@ -69,7 +69,8 @@ def render_top10(db: dict, fr: bool):
         deltas = cur.get("deltas") if isinstance(cur.get("deltas"), dict) else {}
         lig_s = cur.get("ligues", f"{len(df_top)}/{len(df_top)}")
         rec_s = f" • **{cur['records']}** records" if cur.get("records") is not None else ""
-        par_s = f" • **{cur['paris_oos']}** paris OOS" if cur.get("paris_oos") is not None else ""
+        par_lbl = "paris test" if fr else "test bets"
+        par_s = f" • **{cur['paris_oos']}** {par_lbl}" if cur.get("paris_oos") is not None else ""
         mig_s = f" • **{cur['migrants']}** mig." if cur.get("migrants") is not None else ""
 
         raw_top3 = cur.get("top3") or _fmt_flag(cur.get("top", "—"))
@@ -111,7 +112,7 @@ def render_top10(db: dict, fr: bool):
                     elif diff == 0 and nb_r > 0:
                         why = f"génome renforcé ({nb_r} rec)" if fr else f"genome upgraded ({nb_r} rec)"
                     elif diff < 0 and nb_r > 0:
-                        why = f"score ajusté au volume ({nb_r} rec, OOS {d_oos:+d})" if fr else f"volume-adjusted score ({nb_r} rec, OOS {d_oos:+d})"
+                        why = f"score ajusté au volume ({nb_r} rec, volume test {d_oos:+d})" if fr else f"volume-adjusted score ({nb_r} rec, test vol {d_oos:+d})"
                     elif diff < 0:
                         why = "variance court terme" if fr else "short-term variance"
                     else:
@@ -119,4 +120,4 @@ def render_top10(db: dict, fr: bool):
                     st.markdown(f"- {lbl_m} : `{v_old:+.1f}%` → **`{v_now:+.1f}%`** (`{diff:+.1f} pt` · {why}{lig_tag})")
     elif isinstance(meta.get("_last_report"), str) and meta.get("_last_report"):
         st.info(meta["_last_report"])
-                    
+        
