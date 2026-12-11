@@ -63,6 +63,7 @@ def render_top10(db: dict, fr: bool):
 
     if isinstance(t_logs, list) and t_logs and t_logs[0].get("v5") is not None:
         cur = t_logs[0]
+        prev = t_logs[1] if len(t_logs) > 1 and isinstance(t_logs[1], dict) else None
         dc, hc = _dt_cols(cur)
         rm = cur.get("rec_m") if isinstance(cur.get("rec_m"), dict) else {}
         lig_s = cur.get("ligues", f"{len(df_top)}/{len(df_top)}")
@@ -97,5 +98,29 @@ def render_top10(db: dict, fr: bool):
             st.markdown(f"**🏆 {'Podium ligues' if fr else 'Top leagues'}**")
             for med, item in zip(("🥇", "🥈", "🥉"), fmt_tops):
                 st.markdown(f"{med} {item}")
+
+            if prev and prev.get("v9") is not None:
+                st.divider()
+                st.markdown(f"**🔍 {'Transparence (vs cycle précédent)' if fr else 'Transparency (vs previous cycle)'}**")
+                d_oos = int(cur.get("paris_oos", 0)) - int(prev.get("paris_oos", 0))
+                podium_m = [("🧬 V9", "v9"), ("🌌 V8", "v8"), ("👑 V7", "v7")]
+                podium_m.sort(key=lambda x: float(cur.get(x[1], 0)), reverse=True)
+                for lbl_m, k_m in podium_m:
+                    v_now = float(cur.get(k_m, 0))
+                    v_old = float(prev.get(k_m, v_now))
+                    diff = round(v_now - v_old, 1)
+                    nb_r = int(rm.get(k_m, 0))
+                    if diff == 0 and nb_r == 0:
+                        why = "stable (aucun record battu)" if fr else "stable (no new record)"
+                    elif diff == 0 and nb_r > 0:
+                        why = f"génome renforcé ({nb_r} rec, moyenne inchangée)" if fr else f"genome upgraded ({nb_r} rec, avg unchanged)"
+                    elif diff < 0 and nb_r > 0:
+                        why = f"score ajusté au volume ({nb_r} rec, OOS {d_oos:+d})" if fr else f"volume-adjusted score ({nb_r} rec, OOS {d_oos:+d})"
+                    elif diff < 0:
+                        why = "variance court terme sur nouveaux matchs" if fr else "short-term variance on new matches"
+                    else:
+                        why = f"progression portée par {nb_r} record(s)" if fr else f"driven by {nb_r} new record(s)"
+                    st.markdown(f"- {lbl_m} : `{v_old:+.1f}%` → **`{v_now:+.1f}%`** (`{diff:+.1f} pt` · {why})")
     elif isinstance(meta.get("_last_report"), str) and meta.get("_last_report"):
         st.info(meta["_last_report"])
+        
