@@ -8,12 +8,10 @@ def kelly_sim(cap, ct, cr):
     edge = ((cr / ct) - 1.0) * 100.0
     if edge < 5.0 or cap <= 1.0 or cr <= 1.01:
         return 0.0
-    p_win = min(0.99, max(0.01, 1.0 / ct))
-    kelly_frac = max(0.0, ((p_win * cr) - 1.0) / max(0.05, cr - 1.0))
-    kelly_base = min(cap * 0.05, cap * kelly_frac)
-    mkt_ratio = min(1.0, float(ct) / max(1.01, float(cr)))
-    eff = 0.5 if edge < 8.0 else 1.0
-    return kelly_base * mkt_ratio * eff
+    cr_safe = max(1.01, float(cr))
+    mkt_ratio = float(ct) / cr_safe
+    base_mise = (float(cap) / 20.0) / (cr_safe - 1.0)
+    return min(float(cap), base_mise * mkt_ratio)
 
 def reliable_score(roi, n_bets):
     if n_bets < MIN_BETS_OOS:
@@ -57,3 +55,4 @@ def eval_darwin(df, genome, elo_dict, start_idx=60):
                 cap += m * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -m)
                 break
     return paris, round(((cap - 100.0) / max(1.0, mise_tot)) * 100, 1)
+    
