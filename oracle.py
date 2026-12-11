@@ -98,7 +98,8 @@ def evolve_oracle(df, v4c=None, seed_oracle=None, n_iter=55):
             t3v, t3d = max(0.01, r["p1"]), max(0.01, r["p2"])
             for side, ct, cr in [("H", 1.0 + t3d / t3v, c1_o * (cn_o - 1.0) / cn_o), ("A", 1.0 + t3v / t3d, c2_o * (cn_o - 1.0) / cn_o)]:
                 if cr > ct * 1.10 and 1.90 <= cr <= 3.50 and cap > 1.0:
-                    mise = min(cap, ((cap * 0.05) * (cr / 2.0)) / (cr - 1.0))
+                    cr_safe = max(1.01, float(cr))
+                    mise = min(cap, ((cap / 20.0) / (cr_safe - 1.0)) * (float(ct) / cr_safe))
                     paris += 1; mise_tot += mise
                     cap += mise * (cr - 1.0) if ftr == side else (0.0 if ftr == "D" else -mise)
                     break
