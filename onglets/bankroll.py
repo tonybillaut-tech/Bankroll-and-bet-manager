@@ -76,7 +76,7 @@ def render_clv_summary(paris: list, fr: bool = True, min_bets: int = 20):
 
 def render_bankroll(user_data, db, capital_actuel):
     fr = (get_lang() == "fr")
-    st.subheader("💰 Gestion de Bankroll" if fr else "💰 Bankroll Management")
+    st.subheader("💰 Gestion du Capital" if fr else "💰 Bankroll Management")
     if st.session_state.get("flash_msg"):
         st.success(st.session_state.pop("flash_msg"))
 
@@ -95,7 +95,7 @@ def render_bankroll(user_data, db, capital_actuel):
             gains_potentiels += mise * cote
 
     st.metric(
-        "💰 Montant de la Bankroll" if fr else "💰 Current Bankroll",
+        "💰 Montant du Capital" if fr else "💰 Current Bankroll",
         f"{capital_actuel:.2f} €",
         delta=f"{round(capital_actuel - cap_depart, 2):+.2f} € {'vs départ' if fr else 'vs start'} ({cap_depart:.2f} €)",
     )
@@ -115,7 +115,7 @@ def render_bankroll(user_data, db, capital_actuel):
     pertes_suite = count_recent_losses(paris)
     dd_default = bool(st.session_state.get("anti_drawdown", u_fresh.get("anti_drawdown", False)))
     dd_on = st.toggle(
-        "🛡️ Bouclier Anti-Drawdown (mise ÷ 2 après 3 pertes d'affilée)" if fr else "🛡️ Anti-Drawdown Shield (stake ÷ 2 after 3 consecutive losses)",
+        "🛡️ Bouclier Anti-Série Noire (mise ÷ 2 après 3 pertes d'affilée)" if fr else "🛡️ Anti-Drawdown Shield (stake ÷ 2 after 3 consecutive losses)",
         value=dd_default,
         key="tgl_anti_dd",
     )
@@ -134,7 +134,7 @@ def render_bankroll(user_data, db, capital_actuel):
 
     r_cur = float(st.session_state.get("risque_max", u_fresh.get("risque_max") or 5.0))
     st.caption(
-        f"🎯 Profil de risque Kelly : **{r_cur:.1f} %** *(Prudent 2% • Équilibré 5% • Offensif 8%)*"
+        f"🎯 Profil de risque : **{r_cur:.1f} %** *(Prudent 2 % • Équilibré 5 % • Offensif 8 %)*"
         if fr else
         f"🎯 Kelly risk profile: **{r_cur:.1f}%** *(Conservative 2% • Balanced 5% • Aggressive 8%)*"
     )
@@ -148,8 +148,8 @@ def render_bankroll(user_data, db, capital_actuel):
                 save_db(fresh_db)
             st.rerun()
 
-    with st.expander("⚙️ Modifier la Bankroll ou le Risque précis" if fr else "⚙️ Edit Bankroll or Exact Risk", expanded=False):
-        nouveau_solde = st.number_input("Nouveau solde de Bankroll (€)" if fr else "New Bankroll balance (€)", 0.50, 100000.0, round(float(capital_actuel), 2), step=0.01, key="in_bk_act")
+    with st.expander("⚙️ Modifier le Capital ou le Risque précis" if fr else "⚙️ Edit Bankroll or Exact Risk", expanded=False):
+        nouveau_solde = st.number_input("Nouveau solde du Capital (€)" if fr else "New Bankroll balance (€)", 0.50, 100000.0, round(float(capital_actuel), 2), step=0.01, key="in_bk_act")
         r_custom = st.number_input("Risque max personnalisé (%)" if fr else "Custom max risk (%)", 1.0, 10.0, round(float(r_cur), 1), step=0.5, key="in_bk_rsk")
         if st.button("💾 Enregistrer ces paramètres" if fr else "💾 Save settings", type="primary", use_container_width=True, key="btn_save_bk_params"):
             if not uid:
@@ -189,5 +189,5 @@ def selftest(db: dict, user: str, fr: bool):
     r_cur = float(u.get("risque_max") or 5.0)
     new_dep = max(0.0, round(cap_dep - 0.01, 2))
     ok = bool(uid) and (new_dep >= 0.0) and (1.0 <= r_cur <= 10.0)
-    return ("💰 SelfTest Bankroll" if fr else "💰 Bankroll SelfTest", ok, f"UID: {uid or 'KO'} • Risque {r_cur:.1f}% OK")
-    
+    return ("💰 SelfTest Capital" if fr else "💰 Bankroll SelfTest", ok, f"UID: {uid or 'KO'} • Risque {r_cur:.1f}% OK")
+                
