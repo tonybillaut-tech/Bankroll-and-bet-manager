@@ -6,7 +6,7 @@ from i18n import get_lang
 from stats_perso import _source_kind
 
 _CODE_TO_FLAG = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.items()}
-_TECH_COLS = ("Cote_init", "Cotes3", "Legs", "Codes", "Sources", "CupCfg")
+_TECH_COLS = ("Cote_init", "Cote_close", "clv_percent", "Cotes3", "Legs", "Codes", "Sources", "CupCfg", "HorsCadre")
 
 def fmt_source(val, fr: bool = True) -> str:
     s = str(val or "").strip()
@@ -21,7 +21,7 @@ def _fmt_code(val, fr: bool = True) -> str:
     if s == "CUP":
         return "🏆 Coupe" if fr else "🏆 Cup"
     if s == "MIX":
-        return "🎫 Mix"
+        return "🎫 Mixte" if fr else "🎫 Mix"
     return _CODE_TO_FLAG.get(s, s)
 
 def net_gain(row) -> float:
@@ -49,6 +49,9 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
     if "Kickoff" in df_p.columns:
         df_p["Coup d'envoi"] = df_p["Kickoff"].fillna("").astype(str)
         df_p = df_p.drop(columns=["Kickoff"])
+    if "Edge" in df_p.columns:
+        df_p["Avantage (%)"] = df_p["Edge"]
+        df_p = df_p.drop(columns=["Edge"])
     raw_m = df_p["Moteur"] if "Moteur" in df_p.columns else (df_p["Algo"] if "Algo" in df_p.columns else pd.Series(["—"] * len(df_p)))
     df_p["Moteur"] = raw_m.map(lambda x: fmt_source(x, fr))
 
@@ -103,13 +106,13 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
     col_s, asc_s = sort_map.get(tri, ("_ord", False))
     df_p = df_p.sort_values(col_s, ascending=asc_s).drop(columns=["_ord", "_src", "_c_num", "_m_num"], errors="ignore")
 
-    ordre = [c for c in ("Statut", "Ligue", "Match", "Coup d'envoi", "Pronostic", "Cote", "Mise (€)", "Gain (€)", "Moteur", "Date") if c in df_p.columns]
+    ordre = [c for c in ("Statut", "Ligue", "Match", "Coup d'envoi", "Pronostic", "Cote", "Avantage (%)", "Mise (€)", "Gain (€)", "Moteur", "Date") if c in df_p.columns]
     autres = [c for c in df_p.columns if c not in ordre and c != "Algo"]
     df_disp = df_p[ordre + autres].reset_index(drop=True)
     if not fr:
         df_disp = df_disp.rename(columns={
             "Statut": "Status", "Ligue": "League", "Coup d'envoi": "Kickoff", "Pronostic": "Selection",
-            "Cote": "Odds", "Mise (€)": "Stake (€)", "Gain (€)": "Profit (€)", "Moteur": "Engine",
+            "Cote": "Odds", "Avantage (%)": "Edge (%)", "Mise (€)": "Stake (€)", "Gain (€)": "Profit (€)", "Moteur": "Engine",
         })
     st.dataframe(df_disp, key=f"df_bk_{flt}_{tri}_{st_flt}_{fr}", use_container_width=True, hide_index=True)
 
