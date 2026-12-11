@@ -5,7 +5,7 @@ from ana_core import pick_opt, eval_match
 from ana_cup import render_cup
 from ana_view import render_ana_result
 from ana_ui import inject_analyse_css
-from ocr_cotes import match_teams_in_league, scan_bookmaker_image, render_ocr_box
+from ocr_cotes import match_teams_in_league, render_ocr_box
 from i18n import get_lang
 
 def _dd_factor(u):
