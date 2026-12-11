@@ -24,7 +24,7 @@ if __name__ == "__main__":
     records = ligues_ok = total_paris = 0
     rec_m = {"v4": 0, "v5": 0, "v6": 0, "v7": 0, "v8": 0, "v9": 0}
     v4_l, v5_l, v6_l, v7_l, v8_l, v9_l, v9_champs, top_ligues = [], [], [], [], [], [], [], []
-    deltas_ligues = {"v7": [], "v8": [], "v9": []}
+    deltas_ligues = {"v4": [], "v5": [], "v6": [], "v7": [], "v8": [], "v9": []}
     top_txt, top_roi = "—", -999.0
 
     for idx_l, (fd, csv) in enumerate(LIGUES.items(), 1):
@@ -49,6 +49,8 @@ if __name__ == "__main__":
                 bc, ba, bp, broi = old.get("C", bc), old.get("alpha", ba), old.get("paris_bt", bp), float(old.get("roi_bt", broi))
             else:
                 records += 1; rec_m["v4"] += 1
+            if "roi_bt" in old and round(float(broi) - float(old["roi_bt"]), 1) != 0:
+                deltas_ligues["v4"].append((round(float(broi) - float(old["roi_bt"]), 1), fd, int(bp) - int(old.get("paris_bt", bp))))
 
             bg, elo = run_evolution(df_train, n_pop=45, n_gen=25, seed_genome=old.get("darwin_genes"))
             pv5, rv5 = eval_darwin(df, bg, elo, start_idx=split_idx)
@@ -56,6 +58,8 @@ if __name__ == "__main__":
                 fg, fv5, fp5 = old["darwin_genes"], float(old.get("darwin_roi", rv5)), old.get("darwin_paris", pv5)
             else:
                 fg, fv5, fp5 = [round(float(g), 4) for g in bg], round(float(rv5), 1), int(pv5); records += 1; rec_m["v5"] += 1
+            if "darwin_roi" in old and round(fv5 - float(old["darwin_roi"]), 1) != 0:
+                deltas_ligues["v5"].append((round(fv5 - float(old["darwin_roi"]), 1), fd, int(fp5) - int(old.get("darwin_paris", fp5))))
 
             bqc, _, _ = evolve_quant(df_train, seed_params=old.get("quant_params"), n_iter=55)
             _, rqc, pqc = evolve_quant(df_oos, seed_params=bqc, n_iter=1)
@@ -63,6 +67,8 @@ if __name__ == "__main__":
                 fq, fqr, fqp = old["quant_params"], float(old.get("quant_roi", rqc)), old.get("quant_paris", pqc)
             else:
                 fq, fqr, fqp = bqc, round(float(rqc), 1), int(pqc); records += 1; rec_m["v6"] += 1
+            if "quant_roi" in old and round(fqr - float(old["quant_roi"]), 1) != 0:
+                deltas_ligues["v6"].append((round(fqr - float(old["quant_roi"]), 1), fd, int(fqp) - int(old.get("quant_paris", fqp))))
 
             bax, _, _ = evolve_apex(df_train, darwin_genes=fg, quant_params=fq, seed_apex=old.get("apex_params"), n_iter=45)
             _, rax, pax = evolve_apex(df_oos, darwin_genes=fg, quant_params=fq, seed_apex=bax, n_iter=1)
@@ -124,62 +130,22 @@ if __name__ == "__main__":
     t_logs = fm.get("_train_logs", []) if isinstance(fm, dict) and isinstance(fm.get("_train_logs"), list) else []
     prev_log = t_logs[0] if t_logs else {}
 
-    podium_actuel = [("🧬 V9", m9, rec_m["v9"], "v9"), ("👑 V7", m7, rec_m["v7"], "v7"), ("🌌 V8", m8, rec_m["v8"], "v8")]
-    podium_actuel.sort(key=lambda x: x[1], reverse=True)
+    top_deltas = {}
+    for k_m, mv_list in deltas_ligues.items():
+        if mv_list:
+            mv_list.sort(key=lambda x: abs(x[0]), reverse=True)
+            top_d, top_fd, d_p = mv_list[0]
+            top_deltas[k_m] = {"fd": top_fd, "d": top_d, "dp": d_p}
+
+    moteurs_all = [("🧬 V9", m9, rec_m["v9"], "v9"), ("🌌 V8", m8, rec_m["v8"], "v8"), ("👑 V7", m7, rec_m["v7"], "v7"), ("⚛️ V6", m6, rec_m["v6"], "v6"), ("🦖 V5", m5, rec_m["v5"], "v5"), ("🤖 V4", m4, rec_m["v4"], "v4")]
+    moteurs_all.sort(key=lambda x: x[1], reverse=True)
 
     lignes_transp = []
     if prev_log:
-        for nom, roi_cur, nb_rec, k in podium_actuel:
+        for nom, roi_cur, nb_rec, k in moteurs_all:
             roi_prev = float(prev_log.get(k, roi_cur))
             d_roi = round(roi_cur - roi_prev, 1)
-            mouvements = deltas_ligues.get(k, [])
-            detail_ligue = ""
-            if mouvements:
-                mouvements.sort(key=lambda x: abs(x[0]), reverse=True)
-                top_d, top_fd, d_paris = mouvements[0]
-                detail_ligue = f" — {top_fd} {top_d:+.1f} pt ({d_paris:+d} paris)"
-            if d_roi == 0 and not mouvements:
-                diag = "stable (aucun record battu)"
-            elif d_roi < 0 and nb_rec > 0:
-                diag = f"meilleur score ajusté au volume ({nb_rec} rec){detail_ligue}"
-            elif d_roi < 0:
-                diag = f"variance court terme{detail_ligue}"
-            else:
-                diag = f"+{nb_rec} record(s){detail_ligue}"
-            lignes_transp.append(f"{nom}: {roi_prev:+.1f}% → {roi_cur:+.1f}% ({d_roi:+.1f} pt, {diag})")
-        bloc_transp = "\n🔍 Transparence (vs dernier run) :\n" + "\n".join(f"• {l}" for l in lignes_transp)
-    else:
-        bloc_transp = "\n🔍 Transparence : premier relevé de référence enregistré."
-
-    rapport = (
-        f"📋 {now_utc.strftime('%d/%m/%Y • %H:%M UTC')} — {ligues_ok}/{len(LIGUES)} ligues • {records} records • {total_paris} paris OOS\n"
-        f"🤖 V4: {m4:+.1f}% ({rec_m['v4']} rec) | 🦖 V5: {m5:+.1f}% ({rec_m['v5']} rec) | ⚛️ V6: {m6:+.1f}% ({rec_m['v6']} rec)\n"
-                f"👑 V7: {m7:+.1f}% ({rec_m['v7']} rec) | 🌌 V8: {m8:+.1f}% ({rec_m['v8']} rec) | 🧬 V9: {m9:+.1f}% ({rec_m['v9']} rec, {n_migrants} migrants)\n"
-        f"🏆 Podium : {top3_str}"
-        f"{bloc_transp}"
-    )
-    db["_v4_meta"]["_last_report"] = rapport
-
-    log_entry = {
-        "date": now_utc.strftime("%d/%m/%Y"),
-        "heure": now_utc.strftime("%H:%M UTC"),
-        "duree": f"{dur_min} min",
-        "ligues": f"{ligues_ok}/{len(LIGUES)}",
-        "records": records,
-        "paris_oos": total_paris,
-        "migrants": n_migrants,
-        "rec_m": rec_m,
-        "v4": m4, "v5": m5, "v6": m6, "v7": m7, "v8": m8, "v9": m9,
-        "top": top_txt,
-        "top3": top3_str,
-    }
-    t_logs.insert(0, log_entry)
-    db["_v4_meta"]["_train_logs"] = t_logs[:30]
-
-    hist = fm.get("_train_history", []) if isinstance(fm, dict) and isinstance(fm.get("_train_history"), list) else []
-    hist.insert(0, {"date": now_utc.strftime("%d/%m/%Y"), "duree": f"{dur_min} min", "heure": now_utc.strftime("%H:%M UTC")})
-    db["_v4_meta"]["_train_history"] = hist[:30]
-
-    push_sb(db["_v4_meta"])
-    print(f"🏁 Terminé en {dur_min} min | {records} nouveaux records\n{rapport}", flush=True)
-    
+            td = top_deltas.get(k)
+            detail_ligue = f" — {td['fd']} {td['d']:+.1f} pt ({td['dp']:+d} paris)" if td else ""
+            if d_roi == 0 and not td:
+                
