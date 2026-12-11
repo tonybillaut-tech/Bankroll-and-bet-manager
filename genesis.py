@@ -2,7 +2,17 @@ import math
 import numpy as np
 import streamlit as st
 
+# ==============================================================================
+# INTERRUPTEUR DE VERSION (Feature Flag)
+# Options :
+#   - "v9_1_adaptive" : Nouvelle évolution (Tournoi + BLX-alpha + Mutation dégressive)
+#   - "v9_classic"    : Ton moteur V9 d'origine (Rollback instantané)
+#   - "ab_test"       : Compare les deux sur les mêmes matchs et garde le meilleur
+# ==============================================================================
+EVOLUTION_MODE = "v9_1_adaptive"
+
 _DEF_GENES = (1.35, 0.75, 0.50, 0.22, -0.15, 1.15, 1.00, 0.40, 0.35, 0.45, 0.08)
+_GENE_SCALES = np.array([0.75, 0.55, 0.40, 0.25, 0.25, 0.35, 0.18, 0.28, 0.45, 0.45, 0.05])
 
 def _extract_v9_features(df_past, eq1, eq2, elo_dict, c1=2.25, cn=3.30, c2=3.10):
     e1, e2 = elo_dict.get(eq1, 1500.0), elo_dict.get(eq2, 1500.0)
@@ -59,13 +69,8 @@ def _predict_v9_raw(genes, feat):
     l2 = max(0.35, exp_g2 * float(l_scale) * (1.0 - 0.15 * elo_diff))
     return pv * 100.0, pn * 100.0, pd_p * 100.0, l1, l2
 
-def evolve_genesis(df_sub, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=24):
-    rng = np.random.default_rng()
-    pop = rng.normal(
-        loc=list(_DEF_GENES),
-        scale=[0.75, 0.55, 0.40, 0.25, 0.25, 0.35, 0.18, 0.28, 0.45, 0.45, 0.05],
-        size=(n_pop, 11)
-    )
+def _build_initial_pop_and_dataset(df_sub, seed_genes, migrant_pool, n_pop, rng):
+    pop = rng.normal(loc=list(_DEF_GENES), scale=_GENE_SCALES, size=(n_pop, 11))
 
     seeded = []
     if seed_genes is not None and len(seed_genes) == 11:
@@ -109,40 +114,48 @@ def evolve_genesis(df_sub, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=2
         elo_run[h] = eh + 24.0 * (res_h - exp_h)
         elo_run[a] = ea + 24.0 * ((1.0 - res_h) - (1.0 - exp_h))
 
-    if len(feats) < 25:
-        fb = tuple(float(x) for x in seed_genes) if (seed_genes and len(seed_genes) == 11) else _DEF_GENES
-        return fb, 0.0, 0
+    return pop, feats, targets, odds
 
-    best_g, best_roi, best_p = _DEF_GENES, 0.0, 0
+def _evaluate_population(pop, feats, targets, odds):
+    fitness, stats_gen = [], []
+    for ind in pop:
+        cap, mise_tot, bets, log_loss = 100.0, 0.0, 0, 0.0
+        e_gate = max(1.05, min(1.22, 1.08 + float(ind[10])))
+        for f, t, (ch, cd, ca) in zip(feats, targets, odds):
+            pv, pn, pd_p, _, _ = _predict_v9_raw(ind, f)
+            p_map = {'H': pv / 100.0, 'D': pn / 100.0, 'A': pd_p / 100.0}
+            log_loss += math.log(max(0.05, p_map[t]))
+            ct_h, ct_a = 100.0 / max(1.0, pv), 100.0 / max(1.0, pd_p)
+            if pv > 32.0 and ch > ct_h * e_gate and 1.75 <= ch <= 3.80 and cap > 1.0:
+                ch_safe = max(1.01, ch)
+                m = min(cap, ((cap / 20.0) / (ch_safe - 1.0)) * (ct_h / ch_safe))
+                bets += 1; mise_tot += m
+                cap += m * (ch - 1.0) if t == 'H' else (-m if t == 'A' else 0.0)
+            elif pd_p > 32.0 and ca > ct_a * e_gate and 1.75 <= ca <= 3.80 and cap > 1.0:
+                ca_safe = max(1.01, ca)
+                m = min(cap, ((cap / 20.0) / (ca_safe - 1.0)) * (ct_a / ca_safe))
+                bets += 1; mise_tot += m
+                cap += m * (ca - 1.0) if t == 'A' else (-m if t == 'H' else 0.0)
+        roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0 if bets >= 6 else -25.0
+        fitness.append((log_loss / len(feats)) + (roi / 100.0) * 1.4)
+        stats_gen.append((roi, bets))
+    return np.array(fitness), stats_gen
+
+# ------------------------------------------------------------------------------
+# MOTEUR 1 : V9.0 CLASSIQUE (Code original intact)
+# ------------------------------------------------------------------------------
+def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng):
+    pop = pop_init.copy()
+    best_g, best_roi, best_p, best_fit = _DEF_GENES, 0.0, 0, -999.0
     for gen_i in range(n_gen):
-        fitness, stats_gen = [], []
-        for ind in pop:
-            cap, mise_tot, bets, log_loss = 100.0, 0.0, 0, 0.0
-            e_gate = max(1.05, min(1.22, 1.08 + float(ind[10])))
-            for f, t, (ch, cd, ca) in zip(feats, targets, odds):
-                pv, pn, pd_p, _, _ = _predict_v9_raw(ind, f)
-                p_map = {'H': pv / 100.0, 'D': pn / 100.0, 'A': pd_p / 100.0}
-                log_loss += math.log(max(0.05, p_map[t]))
-                ct_h, ct_a = 100.0 / max(1.0, pv), 100.0 / max(1.0, pd_p)
-                if pv > 32.0 and ch > ct_h * e_gate and 1.75 <= ch <= 3.80 and cap > 1.0:
-                    ch_safe = max(1.01, ch)
-                    m = min(cap, ((cap / 20.0) / (ch_safe - 1.0)) * (ct_h / ch_safe))
-                    bets += 1; mise_tot += m
-                    cap += m * (ch - 1.0) if t == 'H' else (-m if t == 'A' else 0.0)
-                elif pd_p > 32.0 and ca > ct_a * e_gate and 1.75 <= ca <= 3.80 and cap > 1.0:
-                    ca_safe = max(1.01, ca)
-                    m = min(cap, ((cap / 20.0) / (ca_safe - 1.0)) * (ct_a / ca_safe))
-                    bets += 1; mise_tot += m
-                    cap += m * (ca - 1.0) if t == 'A' else (-m if t == 'H' else 0.0)
-            roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0 if bets >= 6 else -25.0
-            fitness.append((log_loss / len(feats)) + (roi / 100.0) * 1.4)
-            stats_gen.append((roi, bets))
-
+        fitness, stats_gen = _evaluate_population(pop, feats, targets, odds)
         order = np.argsort(fitness)
         elites = pop[order[-8:]]
         if gen_i == n_gen - 1:
+            idx_top = order[-1]
             best_g = tuple(round(float(x), 4) for x in elites[-1].tolist())
-            best_roi, best_p = round(float(stats_gen[order[-1]][0]), 1), int(stats_gen[order[-1]][1])
+            best_roi, best_p = round(float(stats_gen[idx_top][0]), 1), int(stats_gen[idx_top][1])
+            best_fit = float(fitness[idx_top])
             break
         next_pop = [elites[-1], elites[-2]]
         while len(next_pop) < n_pop:
@@ -152,37 +165,50 @@ def evolve_genesis(df_sub, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=2
                 child += rng.normal(0.0, 0.14, size=11)
             next_pop.append(child)
         pop = np.array(next_pop)
+    return best_g, best_roi, best_p, best_fit
 
-    return best_g, best_roi, best_p
+# ------------------------------------------------------------------------------
+# MOTEUR 2 : V9.1 ADAPTATIVE (Tournoi k=3 + BLX-alpha + Mutation dégressive)
+# ------------------------------------------------------------------------------
+def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng):
+    pop = pop_init.copy()
+    best_g, best_roi, best_p, best_fit = _DEF_GENES, 0.0, 0, -999.0
+    alpha = 0.20  # Marge d'exploration BLX-alpha
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def _evolve_v9_cached(df_hash, df_sub, migrants_t):
-    g, _, _ = evolve_genesis(df_sub, migrant_pool=list(migrants_t), n_pop=30, n_gen=12)
-    return g
+    def _tournament_select(fit_arr, k=3):
+        cand = rng.choice(len(fit_arr), size=min(k, len(fit_arr)), replace=False)
+        return pop[cand[np.argmax(fit_arr[cand])]]
 
-def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=None, pool_migrants=None):
-    sub = df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']).tail(220).reset_index(drop=True)
-    if len(sub) < 35:
-        return {"p1": 0.40, "pn": 0.30, "p2": 0.30, "lam_h": 1.3, "lam_a": 1.1, "edge_gate": 1.12}
+    for gen_i in range(n_gen):
+        fitness, stats_gen = _evaluate_population(pop, feats, targets, odds)
+        order = np.argsort(fitness)
 
-    elo_dict = {}
-    for _, r in sub.iterrows():
-        h, a = r['HomeTeam'], r['AwayTeam']
-        eh, ea = elo_dict.get(h, 1500.0), elo_dict.get(a, 1500.0)
-        exp_h = 1.0 / (1.0 + 10.0 ** ((ea - (eh + 65.0)) / 400.0))
-        res_h = 1.0 if r['FTR'] == 'H' else (0.5 if r['FTR'] == 'D' else 0.0)
-        elo_dict[h] = eh + 24.0 * (res_h - exp_h)
-        elo_dict[a] = ea + 24.0 * ((1.0 - res_h) - (1.0 - exp_h))
+        if gen_i == n_gen - 1:
+            idx_top = order[-1]
+            best_g = tuple(round(float(x), 4) for x in pop[idx_top].tolist())
+            best_roi, best_p = round(float(stats_gen[idx_top][0]), 1), int(stats_gen[idx_top][1])
+            best_fit = float(fitness[idx_top])
+            break
 
-    if genesis_genes and len(genesis_genes) == 11:
-        g_use = tuple(float(x) for x in genesis_genes)
-    else:
-        m_tup = tuple(tuple(float(y) for y in x) for x in (pool_migrants or []) if isinstance(x, (list, tuple)) and len(x) == 11)
-        dh = f"v9_{len(sub)}_{sub.iloc[-1]['HomeTeam']}_{sub.iloc[-1]['AwayTeam']}_{sub.iloc[-1]['FTR']}"
-        g_use = _evolve_v9_cached(dh, sub, m_tup)
+        # Élitisme pur sur le Top 2
+        next_pop = [pop[order[-1]].copy(), pop[order[-2]].copy()]
 
-    feat = _extract_v9_features(sub, eq1, eq2, elo_dict, float(c1), float(cn), float(c2))
-    pv, pn, pd_p, l1, l2 = _predict_v9_raw(g_use, feat)
-    e_gate = max(1.05, min(1.22, 1.08 + float(g_use[10])))
-    return {"p1": pv / 100.0, "pn": pn / 100.0, "p2": pd_p / 100.0, "lam_h": l1, "lam_a": l2, "edge_gate": e_gate}
-                           
+        # Recuit simulé : mutation dégressive de 50% (début) à 12% (fin)
+        progress = gen_i / max(1, n_gen - 1)
+        mut_prob = 0.50 - 0.38 * progress
+        mut_strength = 0.45 * (1.0 - 0.70 * progress)
+
+        while len(next_pop) < n_pop:
+            p1 = _tournament_select(fitness, k=3)
+            p2 = _tournament_select(fitness, k=3)
+
+            # Croisement BLX-alpha (interpolation fluide entre p1 et p2)
+            lo = np.minimum(p1, p2)
+            hi = np.maximum(p1, p2)
+            span = hi - lo
+            child = rng.uniform(lo - alpha * span, hi + alpha * span)
+
+            # Mutation proportionnelle à l'échelle de chaque gène
+            if rng.random() < mut_prob:
+                mask = rng.random(11) < 0.45
+            
