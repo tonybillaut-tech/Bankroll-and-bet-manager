@@ -78,14 +78,16 @@ def _render_duel_10(paris_hu: list, paris_ia: list, fr: bool):
 def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr: bool, key_prefix: str):
     c_title, c_switch = st.columns([3, 2])
     c_title.markdown(f"### {title}")
+    opt_roi = "📊 Rendement" if fr else "📊 ROI"
+    opt_clv = "📈 Clôture" if fr else "📈 CLV"
     mode = c_switch.radio(
         "Indicateur" if fr else "Metric",
-        ["📊 ROI", "📈 CLV"],
+        [opt_roi, opt_clv],
         horizontal=True,
         label_visibility="collapsed",
         key=f"switch_{key_prefix}",
     )
-    use_clv = (mode == "📈 CLV")
+    use_clv = (mode == opt_clv)
 
     if not plist:
         st.caption("Aucun pari enregistré." if fr else "No bets recorded.")
@@ -167,19 +169,20 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
     r1.metric("🎯 Réussite" if fr else "🎯 Win Rate", f"{wr:.1f}%", f"{gagnes}{'G' if fr else 'W'}/{perdus}{'P' if fr else 'L'} ({remb})")
     if use_clv:
         r2.metric(
-            "📈 CLV Moyenne" if fr else "📈 Avg CLV",
+            "📈 Écart clôture moy." if fr else "📈 Avg CLV",
             f"{clv_moy:+.2f}%" if clv_moy is not None else "—",
             f"{len(clv_all)} {'mesurés' if fr else 'tracked'} ({clv_beat:.0f}% > 0)" if clv_all else ("En attente de clôture" if fr else "Pending closing"),
         )
     else:
-        r2.metric("📊 ROI", f"{roi:+.1f}%", f"{profit_net:+.2f} €")
+        r2.metric("📊 Rendement" if fr else "📊 ROI", f"{roi:+.1f}%", f"{profit_net:+.2f} €")
 
     r3, r4 = st.columns(2)
     r3.metric("💎 Cote moy." if fr else "💎 Avg Odds", f"{cm:.2f}" if cm > 0 else "—", f"Max +{best_g:.2f} €")
     r4.metric("🔥 Série max" if fr else "🔥 Best Streak", f"{serie_max}", f"{encours} {'en cours' if fr else 'pending'}")
 
     if len(courbe) > 1:
-        st.line_chart(pd.DataFrame({"Bankroll (€)": [float(x) for x in courbe]}), use_container_width=True)
+        col_cap = "Capital (€)" if fr else "Bankroll (€)"
+        st.line_chart(pd.DataFrame({col_cap: [float(x) for x in courbe]}), use_container_width=True)
 
     def _build_table(data_dict: dict, label_col: str):
         rows = []
@@ -196,7 +199,7 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
                 rows.append({
                     label_col: k,
                     ("Paris" if fr else "Bets"): n_clv if n_clv > 0 else v["P"],
-                    "CLV %": f"{avg_c:+.2f}%" if avg_c is not None else "—",
+                    ("Clôture %" if fr else "CLV %"): f"{avg_c:+.2f}%" if avg_c is not None else "—",
                     ("Battus" if fr else "Beat"): f"{beat_c:.0f}%" if beat_c is not None else "—",
                 })
         else:
@@ -207,7 +210,7 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
                     label_col: k,
                     ("Paris" if fr else "Bets"): v["P"],
                     "%": f"{v['G'] / max(1, v['P']) * 100:.0f}%",
-                    "ROI %": f"{r_val:+.1f}%",
+                    ("Rend. %" if fr else "ROI %"): f"{r_val:+.1f}%",
                     "€": round(v["B"], 2),
                 })
         return pd.DataFrame(rows)
@@ -228,18 +231,4 @@ def render_stats_perso(paris: list, cap_dep: float, fr: bool):
     paris_mix = [p for p in actifs if _source_kind(p) == "mix"]
 
     nb_hc = sum(1 for p in paris_hu_all if bool(p.get("HorsCadre")))
-    inc_hc = st.toggle(
-        f"Inclure les paris humains HorsCadre ({nb_hc})" if fr else f"Include out-of-framework manual bets ({nb_hc})",
-        value=False,
-        key="stats_inc_hc",
-    ) if nb_hc > 0 else False
-    paris_hu = paris_hu_all if inc_hc else [p for p in paris_hu_all if not bool(p.get("HorsCadre"))]
-    _render_duel_10(paris_hu, paris_ia, fr)
-    st.divider()
-    _render_block("🤖 Performance des Algorithmes IA" if fr else "🤖 AI Algorithms Performance", paris_ia, cap_dep, show_motors=True, fr=fr, key_prefix="ia")
-    st.divider()
-    _render_block("👤 Performance des Paris Humains" if fr else "👤 Manual Bets Performance", paris_hu, cap_dep, show_motors=False, fr=fr, key_prefix="hu")
-    if paris_mix:
-        st.divider()
-        _render_block("🎫 Combinés Mixtes (IA + Humain)" if fr else "🎫 Mixed Accumulators (AI + Manual)", paris_mix, cap_dep, show_motors=False, fr=fr, key_prefix="mix")
-        
+            
