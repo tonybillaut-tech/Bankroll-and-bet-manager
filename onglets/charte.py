@@ -16,7 +16,7 @@ def render_charte():
         "💡 **Core Rule:** SmartStake is a statistical decision-support tool. Your results depend **50% on the algorithms** and **50% on your bankroll discipline**."
     )
 
-    with st.expander("1️⃣ Ne jouer que la Valeur (Value Bet ≥ +8 %)" if fr else "1️⃣ Only Bet on Value (Value Bet ≥ +8%)", expanded=True):
+    with st.expander("1️⃣ Ne jouer que la Valeur (Value Bet ≥ +5 %)" if fr else "1️⃣ Only Bet on Value (Value Bet ≥ +5%)", expanded=True):
         if fr:
             st.markdown("""
 * **Élimine l'affectif :** Ne parie jamais par intuition, sur ton club de cœur ou simplement pour « vibrer » devant un match télévisé.
