@@ -148,4 +148,50 @@ if __name__ == "__main__":
             td = top_deltas.get(k)
             detail_ligue = f" — {td['fd']} {td['d']:+.1f} pt ({td['dp']:+d} paris)" if td else ""
             if d_roi == 0 and not td:
-                
+                            diag = "stable (aucun record battu)"
+            elif d_roi == 0 and nb_rec > 0:
+                diag = f"génome renforcé ({nb_rec} rec, moyenne inchangée){detail_ligue}"
+            elif d_roi < 0 and nb_rec > 0:
+                diag = f"score ajusté au volume ({nb_rec} rec){detail_ligue}"
+            elif d_roi < 0:
+                diag = f"variance court terme{detail_ligue}"
+            else:
+                diag = f"+{nb_rec} record(s){detail_ligue}"
+            lignes_transp.append(f"{nom}: {roi_prev:+.1f}% → {roi_cur:+.1f}% ({d_roi:+.1f} pt, {diag})")
+        bloc_transp = "\n🔍 Transparence (vs dernier run) :\n" + "\n".join(f"• {l}" for l in lignes_transp)
+    else:
+        bloc_transp = "\n🔍 Transparence : premier relevé de référence enregistré."
+
+    rapport = (
+        f"📋 {now_utc.strftime('%d/%m/%Y • %H:%M UTC')} — {ligues_ok}/{len(LIGUES)} ligues • {records} records • {total_paris} paris OOS\n"
+        f"🤖 V4: {m4:+.1f}% ({rec_m['v4']} rec) | 🦖 V5: {m5:+.1f}% ({rec_m['v5']} rec) | ⚛️ V6: {m6:+.1f}% ({rec_m['v6']} rec)\n"
+        f"👑 V7: {m7:+.1f}% ({rec_m['v7']} rec) | 🌌 V8: {m8:+.1f}% ({rec_m['v8']} rec) | 🧬 V9: {m9:+.1f}% ({rec_m['v9']} rec, {n_migrants} migrants)\n"
+        f"🏆 Podium : {top3_str}"
+        f"{bloc_transp}"
+    )
+    db["_v4_meta"]["_last_report"] = rapport
+
+    log_entry = {
+        "date": now_utc.strftime("%d/%m/%Y"),
+        "heure": now_utc.strftime("%H:%M UTC"),
+        "duree": f"{dur_min} min",
+        "ligues": f"{ligues_ok}/{len(LIGUES)}",
+        "records": records,
+        "paris_oos": total_paris,
+        "migrants": n_migrants,
+        "rec_m": rec_m,
+        "deltas": top_deltas,
+        "v4": m4, "v5": m5, "v6": m6, "v7": m7, "v8": m8, "v9": m9,
+        "top": top_txt,
+        "top3": top3_str,
+    }
+    t_logs.insert(0, log_entry)
+    db["_v4_meta"]["_train_logs"] = t_logs[:30]
+
+    hist = fm.get("_train_history", []) if isinstance(fm, dict) and isinstance(fm.get("_train_history"), list) else []
+    hist.insert(0, {"date": now_utc.strftime("%d/%m/%Y"), "duree": f"{dur_min} min", "heure": now_utc.strftime("%H:%M UTC")})
+    db["_v4_meta"]["_train_history"] = hist[:30]
+
+    push_sb(db["_v4_meta"])
+    print(f"🏁 Terminé en {dur_min} min | {records} nouveaux records\n{rapport}", flush=True)
+    
