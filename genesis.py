@@ -125,13 +125,13 @@ def evolve_genesis(df_sub, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=2
                 log_loss += math.log(max(0.05, p_map[t]))
                 ct_h, ct_a = 100.0 / max(1.0, pv), 100.0 / max(1.0, pd_p)
                 if pv > 32.0 and ch > ct_h * e_gate and 1.75 <= ch <= 3.80 and cap > 1.0:
-                    kb = min(cap, ((cap * 0.05) * (ch / 2.0)) / max(0.1, ch - 1.0))
-                    m = kb * min(1.0, ct_h / max(1.01, ch))
+                    ch_safe = max(1.01, ch)
+                    m = min(cap, ((cap / 20.0) / (ch_safe - 1.0)) * (ct_h / ch_safe))
                     bets += 1; mise_tot += m
                     cap += m * (ch - 1.0) if t == 'H' else (-m if t == 'A' else 0.0)
                 elif pd_p > 32.0 and ca > ct_a * e_gate and 1.75 <= ca <= 3.80 and cap > 1.0:
-                    kb = min(cap, ((cap * 0.05) * (ca / 2.0)) / max(0.1, ca - 1.0))
-                    m = kb * min(1.0, ct_a / max(1.01, ca))
+                    ca_safe = max(1.01, ca)
+                    m = min(cap, ((cap / 20.0) / (ca_safe - 1.0)) * (ct_a / ca_safe))
                     bets += 1; mise_tot += m
                     cap += m * (ca - 1.0) if t == 'A' else (-m if t == 'H' else 0.0)
             roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0 if bets >= 6 else -25.0
@@ -185,3 +185,4 @@ def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=No
     pv, pn, pd_p, l1, l2 = _predict_v9_raw(g_use, feat)
     e_gate = max(1.05, min(1.22, 1.08 + float(g_use[10])))
     return {"p1": pv / 100.0, "pn": pn / 100.0, "p2": pd_p / 100.0, "lam_h": l1, "lam_a": l2, "edge_gate": e_gate}
+                           
