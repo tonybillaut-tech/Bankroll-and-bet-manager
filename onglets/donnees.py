@@ -14,7 +14,7 @@ def render_donnees():
     fr = (get_lang() == "fr")
     st.subheader("📂 Données Personnalisées & Import CSV" if fr else "📂 Custom Data & CSV Import")
     st.caption(
-        "Importe tes propres championnats (National, D2, coupes...) ou saisis des matchs à la main pour les utiliser dans **Analyse** et **Backtest**."
+        "Importe tes propres championnats (National, D2, coupes...) ou saisis des matchs à la main pour les utiliser dans **Analyse** et **Simulation**."
         if fr else
         "Import your own leagues (lower divisions, cups...) or add matches manually to use them in **Analysis** and **Backtest**."
     )
@@ -44,7 +44,7 @@ def render_donnees():
                 st.session_state["custom_name"] = csv_file.name
                 has_c = {'B365H', 'B365D', 'B365A'}.issubset(df_clean.columns)
                 st.success(
-                    f"✅ **{csv_file.name}** activé ({len(df_clean)} matchs{' • cotes bookmakers détectées' if has_c else ''}) ! Disponible dans **⚽ Analyse** et **📊 Backtest**."
+                    f"✅ **{csv_file.name}** activé ({len(df_clean)} matchs{' • cotes détectées' if has_c else ''}) ! Disponible dans **⚽ Analyse** et **📊 Simulation**."
                     if fr else
                     f"✅ **{csv_file.name}** activated ({len(df_clean)} matches{' • bookmaker odds detected' if has_c else ''})! Available in **⚽ Analysis** and **📊 Backtest**."
                 )
@@ -101,4 +101,4 @@ def selftest(db: dict, user: str, fr: bool):
     sample = pd.read_csv(io.StringIO("HomeTeam,AwayTeam,FTHG,FTAG,FTR\nA,B,2,1,H\n"))
     ok = {"HomeTeam", "AwayTeam", "FTR"}.issubset(set(sample.columns)) and (len(sample) == 1)
     return ("📂 SelfTest Données & CSV" if fr else "📂 Data & CSV SelfTest", ok, "Parseur CSV & colonnes OK")
-                
+    
