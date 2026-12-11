@@ -190,7 +190,8 @@ def evolve_quant(df, seed_params=None, n_iter=100):
             c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
             for side, ct, cr in [("H", 1.0 + t3d / t3v, c1_o * (cn_o - 1.0) / cn_o), ("A", 1.0 + t3v / t3d, c2_o * (cn_o - 1.0) / cn_o)]:
                 if cr > ct * 1.10 and 1.90 <= cr <= 3.50 and cap > 1.0:
-                    mise = min(cap, ((cap * 0.05) * (cr / 2.0)) / (cr - 1.0))
+                    cr_safe = max(1.01, float(cr))
+                    mise = min(cap, ((cap / 20.0) / (cr_safe - 1.0)) * (float(ct) / cr_safe))
                     paris += 1
                     mise_tot += mise
                     if row["FTR"] == side:
@@ -230,4 +231,4 @@ def evolve_quant(df, seed_params=None, n_iter=100):
             stagnation += 1
 
     return best_cfg, best_roi, best_p
-    
+                    
