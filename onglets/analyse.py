@@ -58,7 +58,7 @@ def render_analyse(*args):
             if fr else
             f"🛡️ **Anti-Drawdown Shield ({dd_s} losses)**: stakes set to **50%**."
         )
-    render_ocr_box(fr)  # scan_bookmaker_image()
+    render_ocr_box(fr)
 
     st.session_state.setdefault("tgl_cup", False)
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", key="tgl_cup"):
@@ -110,9 +110,8 @@ def render_analyse(*args):
     with st.form(f"ana_form_{code_fd}_{eq1}_{eq2}", clear_on_submit=False):
         k1, kn, k2 = st.columns(3)
         c1_b, cn_b, c2_b = k1.number_input("Cote 1" if fr else "Odds 1", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05), kn.number_input("Cote N" if fr else "Odds X", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05), k2.number_input("Cote 2" if fr else "Odds 2", 1.01, 50.0, value=kc2, placeholder="3.40", step=0.05)
-        c_ko, c_dnb = st.columns((1.4, 1.6))
-        ko_in = c_ko.text_input("🕒 Coup d'envoi" if fr else "🕒 Kickoff", key="ana_ko_in", placeholder="09/12 21:00")
-        dnb = c_dnb.toggle("🔄 Remboursé si Nul" if fr else "🔄 Draw No Bet (DNB)", False)
+        ko_in = st.text_input("🕒 Coup d'envoi" if fr else "🕒 Kickoff", key="ana_ko_in", placeholder="09/12 21:00")
+        dnb = st.toggle("🔄 Remboursé si Nul" if fr else "🔄 Draw No Bet (DNB)", False)
         submitted = st.form_submit_button("🚀 Lancer l'analyse & trouver les cotes avantageuses" if fr else "🚀 Run analysis & detect Value Bets", type="primary", use_container_width=True)
 
     if submitted:
@@ -132,4 +131,4 @@ def render_analyse(*args):
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30, f"{len(CHAMPIONNATS)} ligues")
-            
+    
