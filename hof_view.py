@@ -63,11 +63,11 @@ def render_hall_of_fame(fresh_db: dict, current_uid: str, fr: bool):
     qualifying.sort(key=lambda x: (x["total"], x["roi"]), reverse=True)
 
     with st.container(border=True):
-        st.markdown(f"### 🏆 Hall of Fame Hebdo ({period_str})" if fr else f"### 🏆 Weekly Hall of Fame ({period_str})")
+        st.markdown(f"### 🏆 Classement Hebdo ({period_str})" if fr else f"### 🏆 Weekly Hall of Fame ({period_str})")
         st.caption(
-            "Classement de la semaine (Lundi → Dimanche) au **ROI %** • **3 paris terminés min.** (hors `HorsCadre`)."
+            "Classement de la semaine (Lundi → Dimanche) au **rendement %** • **3 paris terminés min.** (hors cadre exclu)."
             if fr else
-            "Weekly leaderboard (Monday → Sunday) ranked by **ROI %** • **Min. 3 settled bets** (excl. `HorsCadre`)."
+            "Weekly leaderboard (Monday → Sunday) ranked by **ROI %** • **Min. 3 settled bets** (excl. out-of-framework)."
         )
         if not qualified and not qualifying:
             st.info(
@@ -86,7 +86,7 @@ def render_hall_of_fame(fresh_db: dict, current_uid: str, fr: bool):
                 {
                     ("Rang" if fr else "Rank"): (medals[r - 1] if r <= 3 else f"#{r}"),
                     ("Joueur" if fr else "Player"): f"{pl['user']}{(' (Toi)' if fr else ' (You)') if pl['user'].lower() == current_uid.lower() else ''}",
-                    "ROI": f"{pl['roi']:+.1f}%",
+                    ("Rend. %" if fr else "ROI"): f"{pl['roi']:+.1f}%",
                     ("Bilan" if fr else "Record"): f"{pl['wins']}{'G' if fr else 'W'}-{pl['losses']}{'P' if fr else 'L'}",
                     "Style": pl["style"],
                 }
