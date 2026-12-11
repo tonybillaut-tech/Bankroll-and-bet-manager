@@ -231,4 +231,18 @@ def render_stats_perso(paris: list, cap_dep: float, fr: bool):
     paris_mix = [p for p in actifs if _source_kind(p) == "mix"]
 
     nb_hc = sum(1 for p in paris_hu_all if bool(p.get("HorsCadre")))
-            
+    inc_hc = st.toggle(
+        f"Inclure les paris humains hors cadre ({nb_hc})" if fr else f"Include out-of-framework manual bets ({nb_hc})",
+        value=False,
+        key="stats_inc_hc",
+    ) if nb_hc > 0 else False
+    paris_hu = paris_hu_all if inc_hc else [p for p in paris_hu_all if not bool(p.get("HorsCadre"))]
+    _render_duel_10(paris_hu, paris_ia, fr)
+    st.divider()
+    _render_block("🤖 Performance des Algorithmes IA" if fr else "🤖 AI Algorithms Performance", paris_ia, cap_dep, show_motors=True, fr=fr, key_prefix="ia")
+    st.divider()
+    _render_block("👤 Performance des Paris Humains" if fr else "👤 Manual Bets Performance", paris_hu, cap_dep, show_motors=False, fr=fr, key_prefix="hu")
+    if paris_mix:
+        st.divider()
+        _render_block("🎫 Combinés Mixtes (IA + Humain)" if fr else "🎫 Mixed Accumulators (AI + Manual)", paris_mix, cap_dep, show_motors=False, fr=fr, key_prefix="mix")
+        
