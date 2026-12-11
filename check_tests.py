@@ -13,7 +13,8 @@ def check_files_and_modules(fr: bool) -> list:
     rules = [
         ("ana_view.py", ("manual_box(", "render_refine(", "score_exact_box(")),
         ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "stake_key", "def manual_box", "def score_exact_box")),
-        ("onglets/analyse.py", ("render_ana_result(", "scan_bookmaker_image(", "ana_form_")),
+        ("onglets/analyse.py", ("render_ana_result(", "render_ocr_box(", "ana_form_")),
+        ("ocr_cotes.py", ("def scan_bookmaker_image", "def render_ocr_box")),
         ("onglets/stats.py", ("render_hall_of_fame(", "render_stats_perso(")),
         ("onglets/panier.py", ("render_panier_best(", "kickoff_sort_key(", "c3_saved", "st.rerun()")),
         ("onglets/infos.py", ("show_fr", "show_en", "render_guide")),
@@ -44,7 +45,7 @@ def check_files_and_modules(fr: bool) -> list:
 
     return [
         ("🧩 Onglets & Modules" if fr else "🧩 Tabs & Modules", not broken, f"{loaded} onglets + 8 modules OK" if not broken else ", ".join(broken)),
-        ("✂️ Intégrité des fichiers" if fr else "✂️ File Integrity", not issues, "10 fichiers complets" if not issues else " | ".join(issues)),
+        ("✂️ Intégrité des fichiers" if fr else "✂️ File Integrity", not issues, f"{len(rules)} fichiers complets" if not issues else " | ".join(issues)),
     ]
 
 def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
