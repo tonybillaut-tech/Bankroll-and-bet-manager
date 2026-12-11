@@ -51,9 +51,14 @@ def render_analyse(*args):
         st.session_state["_reopen_draft"] = draft
         st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}**")
 
-    st.subheader("⚽ Analyse Prédictive & Value Bets" if fr else "⚽ Predictive Analysis & Value Bets")
-    if dd_m < 1.0: st.warning(f"🛡️ **Bouclier Anti-Drawdown ({dd_s} pertes)** : mises à **50 %**.")
-    render_ocr_box(fr) # scan_bookmaker_image()
+    st.subheader("⚽ Analyse Prédictive & Cotes Avantageuses" if fr else "⚽ Predictive Analysis & Value Bets")
+    if dd_m < 1.0:
+        st.warning(
+            f"🛡️ **Bouclier Anti-Série Noire ({dd_s} pertes)** : mises à **50 %**."
+            if fr else
+            f"🛡️ **Anti-Drawdown Shield ({dd_s} losses)**: stakes set to **50%**."
+        )
+    render_ocr_box(fr)
 
     st.session_state.setdefault("tgl_cup", False)
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", key="tgl_cup"):
@@ -64,9 +69,9 @@ def render_analyse(*args):
     if ligue.startswith("📂"): df, v4c, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), ""
     else:
         fd = CHAMPIONNATS.get(ligue); code_fd, v4c = next(iter(fd)), get_v4_params(db, fd)
-        with st.spinner("Chargement..."): df, err = fetch_matches(fd)
-        if df.empty: st.error(f"⚠️ Flux indisponible ({err})."); return
-        st.caption(f"✅ **{len(df)} matchs** • Calibration IA active")
+        with st.spinner("Chargement..." if fr else "Loading..."): df, err = fetch_matches(fd)
+        if df.empty: st.error(f"⚠️ Flux indisponible ({err})." if fr else f"⚠️ Feed unavailable ({err})."); return
+        st.caption(f"✅ **{len(df)} matchs** • Calibration IA active" if fr else f"✅ **{len(df)} matches** • AI calibration active")
 
     v4c = dict(v4c)
     if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict): v4c["_v9_migrants"] = db["_v4_meta"].get("_v9_migrants", [])
@@ -96,7 +101,7 @@ def render_analyse(*args):
     c_eq1, c_eq2 = st.columns(2)
     with c_eq1: eq1 = pick_opt("🏠 Dom." if fr else "🏠 Home", eqs, "a_eq1", 0)
     with c_eq2: eq2 = pick_opt("✈️ Ext." if fr else "✈️ Away", eqs, "a_eq2", 1)
-    if eq1 == eq2: st.warning("Choisis deux équipes différentes."); return
+    if eq1 == eq2: st.warning("Choisis deux équipes différentes." if fr else "Please pick two different teams."); return
 
     kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
     if "ana_ko_in" not in st.session_state:
@@ -104,18 +109,18 @@ def render_analyse(*args):
 
     with st.form(f"ana_form_{code_fd}_{eq1}_{eq2}", clear_on_submit=False):
         k1, kn, k2 = st.columns(3)
-        c1_b, cn_b, c2_b = k1.number_input("Cote 1", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05), kn.number_input("Cote N", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05), k2.number_input("Cote 2", 1.01, 50.0, value=kc2, placeholder="3.40", step=0.05)
+        c1_b, cn_b, c2_b = k1.number_input("Cote 1" if fr else "Odds 1", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05), kn.number_input("Cote N" if fr else "Odds X", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05), k2.number_input("Cote 2" if fr else "Odds 2", 1.01, 50.0, value=kc2, placeholder="3.40", step=0.05)
         c_ko, c_dnb = st.columns((1.4, 1.6))
         ko_in = c_ko.text_input("🕒 Coup d'envoi" if fr else "🕒 Kickoff", key="ana_ko_in", placeholder="09/12 21:00")
-        dnb = c_dnb.toggle("🔄 Remboursé si Nul (DNB)", False)
-        submitted = st.form_submit_button("🚀 Lancer l'analyse & détecter les Value Bets", type="primary", use_container_width=True)
+        dnb = c_dnb.toggle("🔄 Remboursé si Nul" if fr else "🔄 Draw No Bet (DNB)", False)
+        submitted = st.form_submit_button("🚀 Lancer l'analyse & trouver les cotes avantageuses" if fr else "🚀 Run analysis & detect Value Bets", type="primary", use_container_width=True)
 
     if submitted:
-        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider."); return
+        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds before submitting."); return
         ko_final = str(ko_in or st.session_state.get("_keep_kickoff") or "").strip()
         st.session_state["_keep_kickoff"] = ko_final
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
-        if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées."); return
+        if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées." if fr else "🔒 10 free analyses used."); return
         if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
         bar = st.progress(0.35, text=f"🧠 Exécution {' '.join(algo.split()[:2])}...")
         time.sleep(0.10)
