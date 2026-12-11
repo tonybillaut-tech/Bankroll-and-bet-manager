@@ -13,10 +13,10 @@ def _show_tournoi_res(tr):
     nb_j = len(tr.get("journees", [])) or 8
     with st.container(border=True):
         st.markdown(f"**🏆 Classement Final ({nb_j} Journées)**")
-        st.caption(f"💾 Dernier tournoi : **{tr.get('zone', '🇪🇺 Europe')}** le **{tr.get('date', '—')}** *(DNB : {'Oui' if tr.get('dnb') else 'Non'})*")
+        st.caption(f"💾 Dernier tournoi : **{tr.get('zone', '🇪🇺 Europe')}** le **{tr.get('date', '—')}** *(Remboursé si nul : {'Oui' if tr.get('dnb') else 'Non'})*")
         for rk, r in enumerate(tr.get("classement", []), 1):
             med = "🥇" if rk == 1 else ("🥈" if rk == 2 else ("🥉" if rk == 3 else f"{rk}️⃣"))
-            st.markdown(f"{med} **{r['nom']}** — **{r['pts']} pts** *(Capital : **{r['cap']} €** • ROI moy : **{r['roi']:+.1f}%** • {r['paris']}p)*")
+            st.markdown(f"{med} **{r['nom']}** — **{r['pts']} pts** *(Capital : **{r['cap']} €** • Rendement moy. : **{r['roi']:+.1f}%** • {r['paris']} paris)*")
         with st.expander(f"📋 Détail des {nb_j} journées", expanded=False):
             for j_txt in tr.get("journees", []): st.write(j_txt)
 
@@ -51,7 +51,7 @@ def render_tournoi(*args):
                 st.session_state["tr_zone"] = opt; st.rerun()
         zone = st.session_state["tr_zone"]
 
-        t_dnb = st.toggle("🔄 Remboursé si Nul (DNB)", True, key="tr_dnb")
+        t_dnb = st.toggle("🔄 Remboursé si Nul", True, key="tr_dnb")
         lancer = st.button(f"🚀 Lancer le Tournoi {zone}", type="primary", use_container_width=True, disabled=len(moteurs_actifs) < 2)
 
     if lancer:
@@ -98,4 +98,4 @@ def render_tournoi(*args):
         _show_tournoi_res(tr_snap)
     elif isinstance(last_tr, dict) and last_tr.get("classement"):
         _show_tournoi_res(last_tr)
-        
+            
