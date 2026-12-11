@@ -169,7 +169,7 @@ def render_ocr_box(fr: bool):
     if cap_img is not None:
         raw = cap_img.getvalue()
         sig = hashlib.md5(raw).hexdigest()
-            if st.session_state.get("_last_ocr_sig") != sig:
+    if st.session_state.get("_last_ocr_sig") != sig:
             st.session_state["_last_ocr_sig"] = sig
             bar = st.progress(40, text="🤖 Lecture de la capture..." if fr else "🤖 AI Vision reading...")
             res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
