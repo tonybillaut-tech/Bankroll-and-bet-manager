@@ -26,13 +26,13 @@ def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, 
         with st.expander("🎛️ Paramètres avancés (100€ • Marge 10% • 1N2)" if fr else "🎛️ Advanced settings (€100 • 10% Edge • 1X2)", expanded=False):
             c1, c2 = st.columns(2)
             cap_i = c1.number_input("💰 Capital (€)" if fr else "💰 Bankroll (€)", 10.0, 10000.0, 100.0, step=10.0)
-            marge = c2.slider("🛡️ Marge (%)" if fr else "🛡️ Min Edge (%)", 0, 25, 10, step=2)
-            dnb = st.toggle("🔄 Remboursé si Nul (DNB)" if fr else "🔄 Draw No Bet (DNB)", False)
+            marge = c2.slider("🛡️ Marge min (%)" if fr else "🛡️ Min Edge (%)", 0, 25, 10, step=2)
+            dnb = st.toggle("🔄 Remboursé si Nul" if fr else "🔄 Draw No Bet (DNB)", False)
 
         if mode == m_csv and is_c:
-            if st.button("🧠 Calibrer mes IA sur ce CSV" if fr else "🧠 Calibrate AI on this CSV", type="primary", use_container_width=True):
+            if st.button("🧠 Calibrer mes IA sur ces données" if fr else "🧠 Calibrate AI on this CSV", type="primary", use_container_width=True):
                 with st.spinner("Calibrage..." if fr else "Calibrating..."): entrainer_csv(db, cdf.copy(), cap_i, marge, dnb)
-                st.success("✅ Ligue CSV calibrée !" if fr else "✅ CSV league calibrated!"); st.rerun()
+                st.success("✅ Ligue personnalisée calibrée !" if fr else "✅ CSV league calibrated!"); st.rerun()
             return
 
         noms_ia = list(algos.keys())
@@ -60,7 +60,8 @@ def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, 
         with st.container(border=True):
             diff_e = round(du["cb"] - du["ca"], 2)
             win_txt = (f"{du['lb']} gagne ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} gagne ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Égalité")) if fr else (f"{du['lb']} wins ({diff_e:+.2f} €)" if diff_e > 0 else (f"{du['la']} wins ({-diff_e:+.2f} €)" if diff_e < 0 else "🤝 Exact tie"))
+            unit_p = "paris" if fr else "bets"
             st.markdown(f"**🥊 Verdict ({du['lig']}) — {win_txt}**")
-            st.markdown(f"• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']}p)\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']}p)")
+            st.markdown(f"• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']} {unit_p})\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']} {unit_p})")
             if isinstance(du.get("chart"), dict) and du["chart"]: render_duel_svg(du["chart"])
-              
+        
