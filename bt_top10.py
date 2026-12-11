@@ -70,7 +70,7 @@ def render_top10(db: dict, fr: bool):
         lig_s = cur.get("ligues", f"{len(df_top)}/{len(df_top)}")
         rec_s = f" • **{cur['records']}** records" if cur.get("records") is not None else ""
         par_s = f" • **{cur['paris_oos']}** paris OOS" if cur.get("paris_oos") is not None else ""
-        mig_s = f" • {cur['migrants']} mig." if cur.get("migrants") is not None else ""
+        mig_s = f" • **{cur['migrants']}** mig." if cur.get("migrants") is not None else ""
 
         raw_top3 = cur.get("top3") or _fmt_flag(cur.get("top", "—"))
         top_items = [x.strip() for x in raw_top3.split("•") if x.strip()]
@@ -84,17 +84,7 @@ def render_top10(db: dict, fr: bool):
 
         with st.container(border=True):
             st.markdown(f"**📋 {'Rapport du dernier cycle' if fr else 'Last Cycle Report'}** (`{dc} • {hc}`)")
-            st.caption(f"{lig_s} {'ligues' if fr else 'leagues'}{rec_s}{par_s}")
-            st.divider()
-            r1a, r1b = st.columns(2)
-            r1a.markdown(f"🤖 **V4** : `{float(cur.get('v4', 0)):+.1f}%` · {rm.get('v4', 0)} rec")
-            r1b.markdown(f"🦖 **V5** : `{float(cur.get('v5', 0)):+.1f}%` · {rm.get('v5', 0)} rec")
-            r2a, r2b = st.columns(2)
-            r2a.markdown(f"⚛️ **V6** : `{float(cur.get('v6', 0)):+.1f}%` · {rm.get('v6', 0)} rec")
-            r2b.markdown(f"👑 **V7** : `{float(cur.get('v7', 0)):+.1f}%` · {rm.get('v7', 0)} rec")
-            r3a, r3b = st.columns(2)
-            r3a.markdown(f"🌌 **V8** : `{float(cur.get('v8', 0)):+.1f}%` · {rm.get('v8', 0)} rec")
-            r3b.markdown(f"🧬 **V9** : `{float(cur.get('v9', 0)):+.1f}%` · {rm.get('v9', 0)} rec{mig_s}")
+            st.caption(f"{lig_s} {'ligues' if fr else 'leagues'}{rec_s}{par_s}{mig_s}")
             st.divider()
             st.markdown(f"**🏆 {'Podium ligues' if fr else 'Top leagues'}**")
             for med, item in zip(("🥇", "🥈", "🥉"), fmt_tops):
@@ -115,8 +105,7 @@ def render_top10(db: dict, fr: bool):
                     lig_tag = ""
                     if td and td.get("fd"):
                         fd_c = str(td["fd"])
-                        flg = _FLAGS.get(fd_c, "")
-                        lig_tag = f" · {flg} {fd_c} `{float(td.get('d', 0)):+.1f} pt`"
+                        lig_tag = f" · {_FLAGS.get(fd_c, '')} {fd_c} `{float(td.get('d', 0)):+.1f} pt`"
                     if diff == 0 and nb_r == 0:
                         why = "stable (aucun record)" if fr else "stable (no new record)"
                     elif diff == 0 and nb_r > 0:
@@ -130,4 +119,4 @@ def render_top10(db: dict, fr: bool):
                     st.markdown(f"- {lbl_m} : `{v_old:+.1f}%` → **`{v_now:+.1f}%`** (`{diff:+.1f} pt` · {why}{lig_tag})")
     elif isinstance(meta.get("_last_report"), str) and meta.get("_last_report"):
         st.info(meta["_last_report"])
-    
+                    
