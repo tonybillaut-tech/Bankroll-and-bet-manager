@@ -58,7 +58,7 @@ def render_panier(*args):
         t_line = f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** `{ko_b}`" if ko_b else (f"📅 **{'Ajouté le' if fr else 'Added on'} :** `{dt_b}`" if dt_b else "")
 
         with st.container(border=True):
-            status_lbl = "💎 Value" if has_val else ("⏳ Attente" if fr else "⏳ Waiting")
+            status_lbl = ("💎 Avantage" if fr else "💎 Value") if has_val else ("⏳ Attente" if fr else "⏳ Waiting")
             badge = f"👤 Humain • {status_lbl}" if (fr and is_h) else (f"👤 Manual • {status_lbl}" if is_h else f"{pb.get('Moteur', '🤖 IA' if fr else '🤖 AI')} • {status_lbl}")
             st.markdown(f"**{m_b}** `{badge}`\n\n{t_line}\n\n👉 `{pr_b}` • {c_init:.2f} → **{c_cur:.2f}** (`{c_cur - c_init:+.2f}`) • **{ms_b:.2f} €**")
             if len(items) >= 2 and st.toggle("🎫 Combiné" if fr else "🎫 Accumulator", key=f"pn_tgl_{skey}"):
@@ -87,7 +87,7 @@ def render_panier(*args):
                 st.session_state["flash_msg"] = f"▶️ Pari validé : {m_b} @ {c_cur:.2f}" if fr else f"▶️ Bet placed: {m_b} @ {c_cur:.2f}"
                 st.rerun()
             elif not has_val:
-                bc2.button("🔒 Sans Value" if fr else "🔒 No Value", key=f"pn_lk_{skey}", disabled=True, use_container_width=True)
+                bc2.button("🔒 Sans avantage" if fr else "🔒 No Value", key=f"pn_lk_{skey}", disabled=True, use_container_width=True)
             if bc3.button("🗑️", key=f"pn_del_{skey}", use_container_width=True):
                 if 0 <= idx_b < len(paris):
                     paris.pop(idx_b)
@@ -108,17 +108,17 @@ def render_panier(*args):
         if has_dup_match:
             st.warning("🛡️ **Bloqué** : deux sélections portent sur le même match." if fr else "🛡️ **Locked**: two selections belong to the same match.")
         elif no_val:
-            st.warning(f"🛡️ **Bloqué** : **{', '.join(no_val)}** sans Value Bet." if fr else f"🛡️ **Locked**: **{', '.join(no_val)}** has no Value Bet.")
+            st.warning(f"🛡️ **Bloqué** : **{', '.join(no_val)}** sans cote avantageuse." if fr else f"🛡️ **Locked**: **{', '.join(no_val)}** has no Value Bet.")
         elif no_proba:
-            st.warning(f"🛡️ **Bloqué** : `Proba` manquante ou invalide sur **{', '.join(no_proba)}**." if fr else f"🛡️ **Locked**: missing or invalid `Proba` on **{', '.join(no_proba)}**.")
+            st.warning(f"🛡️ **Bloqué** : probabilité manquante ou invalide sur **{', '.join(no_proba)}**." if fr else f"🛡️ **Locked**: missing or invalid `Proba` on **{', '.join(no_proba)}**.")
         else:
             sel_sig = "_".join(str(x[0]) for x in sel_cb) + f"_{c_calc:.2f}"
             col_c, col_m = st.columns(2)
-            c_tot = round(float(col_c.number_input("Cote bookmaker" if fr else "Bookmaker odds", 1.01, 10000.0, float(c_calc), step=0.01, key=f"pn_cb_cote_{sel_sig}")), 2)
+            c_tot = round(float(col_c.number_input("Cote totale" if fr else "Bookmaker odds", 1.01, 10000.0, float(c_calc), step=0.01, key=f"pn_cb_cote_{sel_sig}")), 2)
             k_cb, edge_cb, align_cb = _calc_combo_kelly(sel_cb, c_tot, cap, r_cur, dd_m)
             diff_str = f" (`{c_tot - c_calc:+.2f}`)" if abs(c_tot - c_calc) >= 0.01 else ""
-            st.caption(f"💎 Kelly pondéré : **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**){diff_str}" if fr else f"💎 Weighted Kelly: **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**){diff_str}")
-            m_cb = col_m.number_input("Mise conseillée (€)" if fr else "Suggested stake (€)", 0.0, max(1.0, float(cap)), float(k_cb), step=0.10, key=f"pn_cb_mise_{sel_sig}_{c_tot:.2f}")
+            st.caption(f"💎 Mise conseillée : **{k_cb:.2f} €** (Avantage **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**){diff_str}" if fr else f"💎 Weighted Kelly: **{k_cb:.2f} €** (Edge **{edge_cb:+.1f}%** • Align. **{align_cb:.0f}%**){diff_str}")
+            m_cb = col_m.number_input("Mise validée (€)" if fr else "Suggested stake (€)", 0.0, max(1.0, float(cap)), float(k_cb), step=0.10, key=f"pn_cb_mise_{sel_sig}_{c_tot:.2f}")
             lbl_go = f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € → {round(m_cb * c_tot, 2):.2f} €)"
             if m_cb <= 0.0:
                 st.button("🛑 Mise nulle (0.00 €)" if fr else "🛑 Zero stake (0.00 €)", key="pn_cb_blk", disabled=True, use_container_width=True)
@@ -160,4 +160,6 @@ def _commit_combo(sel_cb, c_calc, c_tot, m_cb, paris, db, uid, u, fr):
     codes = sorted({leg["Code"] for leg in legs if leg["Code"]})
     sources = sorted({"humain" if "Humain" in leg["Moteur"] else "ia" for leg in legs})
     mot = "👤 Humain" if sources == ["humain"] else ("🎫 Combiné" if sources == ["ia"] else "🎫 Mix IA+Humain")
-            
+    match_lbl = " + ".join(leg["Match"] for leg in legs)
+    prono_lbl = " | ".join(f"{leg['Pronostic']} @{leg['Cote']:.2f}" for leg in legs)
+                    
