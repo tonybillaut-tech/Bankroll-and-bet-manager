@@ -5,7 +5,7 @@ from ana_core import pick_opt, eval_match
 from ana_cup import render_cup
 from ana_view import render_ana_result
 from ana_ui import inject_analyse_css
-from ocr_cotes import match_teams_in_league, render_ocr_box
+from ocr_cotes import match_teams_in_league, scan_bookmaker_image, render_ocr_box
 from i18n import get_lang
 
 def _dd_factor(u):
@@ -130,5 +130,5 @@ def render_analyse(*args):
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
-def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30, f"{len(CHAMPIONNATS)} ligues")
+def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
     
