@@ -1,9 +1,10 @@
+import importlib
 import streamlit as st
 import pandas as pd
 from database import load_db
 from bt_tournoi import render_tournoi
 from bt_core import LIGUES_EU
-from bt_top10 import render_top10
+import bt_top10
 from bt_arena import render_arena
 from i18n import get_lang
 
@@ -23,7 +24,10 @@ def render_backtest():
     mode = st.segmented_control("Mode", bt_modes, default=st.session_state.get("bt_mode", m_duel) if st.session_state.get("bt_mode") in bt_modes else m_duel, label_visibility="collapsed", selection_mode="single", width="stretch", key="bt_mode_seg") or m_duel
     st.session_state["bt_mode"] = mode
 
-    if mode == m_top: render_top10(db, fr); return
+    if mode == m_top:
+        importlib.reload(bt_top10)
+        bt_top10.render_top10(db, fr)
+        return
     if mode == m_tour: render_tournoi(db, jobs); return
     render_arena(db, jobs, cdf, has_c, mode, m_csv, fr)
 
