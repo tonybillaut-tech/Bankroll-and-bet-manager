@@ -52,6 +52,7 @@ def _sync_clv_on_plist(plist: list, entry: dict) -> bool:
     return updated
 
 def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
+    fr = (get_lang() == "fr")
     entry = dict(entry)
     if stake_key and stake_key in st.session_state:
         try:
@@ -74,7 +75,11 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
     if _sync_clv_on_plist(plist, entry):
         c_init_ref = next((p["Cote_init"] for p in plist if _norm_match(p.get("Match", "")) == _norm_match(entry.get("Match", "")) and str(p.get("Pronostic", "")).strip().lower() == str(entry.get("Pronostic", "")).strip().lower()), c_val)
         clv_val = round(((float(c_init_ref) / max(1.01, c_val)) - 1.0) * 100.0, 1)
-        msg = f"📈 CLV mise à jour : {c_init_ref:.2f} → {c_val:.2f} ({clv_val:+.1f}%)"
+        msg = (
+            f"📈 Évolution de cote mise à jour : {c_init_ref:.2f} → {c_val:.2f} ({clv_val:+.1f}%)"
+            if fr else
+            f"📈 CLV updated: {c_init_ref:.2f} → {c_val:.2f} ({clv_val:+.1f}%)"
+        )
     else:
         plist.append(entry)
 
@@ -87,7 +92,7 @@ def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool, pr_m: float =
     r_pct = float(st.session_state.get("risque_max", (u or {}).get("risque_max") or 5.0))
     dd_m = dd_factor(u or {})
     if float(pr_m) <= 0.0:
-        return 0.0, 0.0, ("⚠️ **Proba absente — pari humain hors cadre**" if fr else "⚠️ **Missing proba — out-of-framework bet**")
+        return 0.0, 0.0, ("⚠️ **Probabilité absente — pari humain hors cadre**" if fr else "⚠️ **Missing proba — out-of-framework bet**")
 
     c_th = 100.0 / float(pr_m)
     edge = ((float(cote_m) / c_th) - 1.0) * 100.0
@@ -96,13 +101,17 @@ def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool, pr_m: float =
     al_txt = f" • Align. {mkt_ratio*100:.0f}%" if mkt_ratio < 0.995 else ""
     if rec <= 0.0:
         tag = (
-            f"🟡 **Kelly pondéré : 0.00 €** (edge **{edge:+.1f}%**{dd_txt}) — toute mise passe en **`HorsCadre`**"
+            f"🟡 **Mise conseillée : 0.00 €** (avantage **{edge:+.1f}%**{dd_txt}) — toute mise passe en **Hors cadre**"
             if fr
-            else f"🟡 **Weighted Kelly: €0.00** (edge **{edge:+.1f}%**{dd_txt}) — any stake is tagged **`HorsCadre`**"
+            else f"🟡 **Weighted Kelly: €0.00** (edge **{edge:+.1f}%**{dd_txt}) — any stake is tagged **Out-of-framework**"
         )
     else:
-        half_txt = " • ½ Kelly" if eff < 1.0 else ""
-        tag = f"💡 **Kelly pondéré ({r_pct:.1f}%{dd_txt}{al_txt}{half_txt}) : {rec:.2f} €**"
+        half_txt = (" • ½ mise" if fr else " • ½ Kelly") if eff < 1.0 else ""
+        tag = (
+            f"💡 **Mise conseillée ({r_pct:.1f}%{dd_txt}{al_txt}{half_txt}) : {rec:.2f} €**"
+            if fr
+            else f"💡 **Weighted Kelly ({r_pct:.1f}%{dd_txt}{al_txt}{half_txt}): €{rec:.2f}**"
+        )
     return rec, edge, tag
 
 def manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_fd, kickoff="", probs=(0.0, 0.0, 0.0), cup_cfg=None):
@@ -156,4 +165,5 @@ def score_exact_box(l1: float, l2: float, cap: float, r_pct: float, dd_m: float,
     with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}" if fr else f"🎯 Correct Score: {top_s} ({top_p:.1f}%) • Exp. Goals: {l1:.2f} - {l2:.2f}", expanded=True):
         for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *({'Mise' if fr else 'Stake'} : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
         st.caption(f"🛡️ Risque max : **{r_pct:.1f} %**" if fr else f"🛡️ Max risk: **{r_pct:.1f}%**")
+
                 
