@@ -159,7 +159,7 @@ def _apply_ocr_result(res_ocr: dict):
     st.rerun()
 
     def render_ocr_box(fr: bool):
-    cap_img = st.file_uploader("📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
+        cap_img = st.file_uploader("📸 Import express par capture bookmaker" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
     if cap_img is not None:
         raw = cap_img.getvalue()
         sig = hashlib.md5(raw).hexdigest()
