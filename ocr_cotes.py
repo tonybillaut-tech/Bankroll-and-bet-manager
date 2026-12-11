@@ -161,22 +161,12 @@ def _apply_ocr_result(res_ocr: dict):
 def render_ocr_box(fr: bool):
     if fr:
         st.markdown("""<style>
-        [data-testid="stFileUploader"] section button { font-size: 0 !important; }
+        [data-testid="stFileUploader"] section button span, [data-testid="stFileUploader"] section button div { display: none !important; }
         [data-testid="stFileUploader"] section button::after { content: "Choisir une image"; font-size: 0.9rem !important; margin-left: 6px; }
-        [data-testid="stFileUploader"] section small { display: none !important; }
+        [data-testid="stFileUploader"] small { display: none !important; }
         </style>""", unsafe_allow_html=True)
     cap_img = st.file_uploader("📸 Import express par capture d'écran" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
     if cap_img is not None:
         raw = cap_img.getvalue()
         sig = hashlib.md5(raw).hexdigest()
-        if st.session_state.get("_last_ocr_sig") != sig:
-            st.session_state["_last_ocr_sig"] = sig
-            bar = st.progress(40, text="🤖 Lecture de la capture..." if fr else "🤖 AI Vision reading...")
-            res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
-            bar.empty(); _apply_ocr_result(res_ocr)
-    ocr_msg = st.session_state.pop("_ocr_msg", None)
-    if isinstance(ocr_msg, tuple) and len(ocr_msg) == 2:
-        (st.error if ocr_msg[0] == "err" else st.success)(ocr_msg[1])
-    if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", use_container_width=True):
-        st.session_state.pop("_last_ocr_sig", None)
-        
+            
