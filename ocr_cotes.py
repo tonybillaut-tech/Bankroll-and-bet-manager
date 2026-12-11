@@ -169,4 +169,4 @@ def render_ocr_box(fr: bool):
     if cap_img is not None:
         raw = cap_img.getvalue()
         sig = hashlib.md5(raw).hexdigest()
-            
+        
