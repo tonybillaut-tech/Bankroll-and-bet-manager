@@ -154,4 +154,32 @@ if __name__ == "__main__":
     rapport = (
         f"📋 {now_utc.strftime('%d/%m/%Y • %H:%M UTC')} — {ligues_ok}/{len(LIGUES)} ligues • {records} records • {total_paris} paris OOS\n"
         f"🤖 V4: {m4:+.1f}% ({rec_m['v4']} rec) | 🦖 V5: {m5:+.1f}% ({rec_m['v5']} rec) | ⚛️ V6: {m6:+.1f}% ({rec_m['v6']} rec)\n"
-            
+                f"👑 V7: {m7:+.1f}% ({rec_m['v7']} rec) | 🌌 V8: {m8:+.1f}% ({rec_m['v8']} rec) | 🧬 V9: {m9:+.1f}% ({rec_m['v9']} rec, {n_migrants} migrants)\n"
+        f"🏆 Podium : {top3_str}"
+        f"{bloc_transp}"
+    )
+    db["_v4_meta"]["_last_report"] = rapport
+
+    log_entry = {
+        "date": now_utc.strftime("%d/%m/%Y"),
+        "heure": now_utc.strftime("%H:%M UTC"),
+        "duree": f"{dur_min} min",
+        "ligues": f"{ligues_ok}/{len(LIGUES)}",
+        "records": records,
+        "paris_oos": total_paris,
+        "migrants": n_migrants,
+        "rec_m": rec_m,
+        "v4": m4, "v5": m5, "v6": m6, "v7": m7, "v8": m8, "v9": m9,
+        "top": top_txt,
+        "top3": top3_str,
+    }
+    t_logs.insert(0, log_entry)
+    db["_v4_meta"]["_train_logs"] = t_logs[:30]
+
+    hist = fm.get("_train_history", []) if isinstance(fm, dict) and isinstance(fm.get("_train_history"), list) else []
+    hist.insert(0, {"date": now_utc.strftime("%d/%m/%Y"), "duree": f"{dur_min} min", "heure": now_utc.strftime("%H:%M UTC")})
+    db["_v4_meta"]["_train_history"] = hist[:30]
+
+    push_sb(db["_v4_meta"])
+    print(f"🏁 Terminé en {dur_min} min | {records} nouveaux records\n{rapport}", flush=True)
+    
