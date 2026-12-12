@@ -198,7 +198,7 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
             c_opt = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
             opts = ([c_opt] if has_c else []) + list(CHAMPIONNATS.keys())
             lig = st.selectbox("🏟️ Championnat cible" if fr else "🏟️ Target League", opts, key="bench_lig")
-                st.html("<style>div[data-baseweb='select'] input { pointer-events: none !important; caret-color: transparent !important; }</style>")
+            st.html("<style>div[data-baseweb='select'] input { pointer-events: none !important; caret-color: transparent !important; }</style>")
 
         c1, c2 = st.columns(2)
         n_pop = c1.slider("👥 Population" if fr else "👥 Population", 20, 60, 35 if is_all else 45, step=5, key="bench_pop")
