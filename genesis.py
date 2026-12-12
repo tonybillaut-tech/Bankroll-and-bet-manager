@@ -115,18 +115,20 @@ def _evaluate_population(pop, feats, targets, odds):
             if pv > 32.0 and ch > ct_h * e_gate and 1.75 <= ch <= 3.80 and cap > 1.0:
                 ch_safe = max(1.01, ch)
                 m = min(cap, ((cap / 20.0) / (ch_safe - 1.0)) * (ct_h / ch_safe))
-                bets += 1; mise_tot += m
+                bets += 1
+                mise_tot += m
                 cap += m * (ch - 1.0) if t == 'H' else (-m if t == 'A' else 0.0)
             elif pd_p > 32.0 and ca > ct_a * e_gate and 1.75 <= ca <= 3.80 and cap > 1.0:
                 ca_safe = max(1.01, ca)
                 m = min(cap, ((cap / 20.0) / (ca_safe - 1.0)) * (ct_a / ca_safe))
-                bets += 1; mise_tot += m
+                bets += 1
+                mise_tot += m
                 cap += m * (ca - 1.0) if t == 'A' else (-m if t == 'H' else 0.0)
         roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0 if bets >= 6 else -25.0
         fitness.append((log_loss / len(feats)) + (roi / 100.0) * 1.4)
         stats_gen.append((roi, bets))
     return np.array(fitness), stats_gen
-    def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng):
+def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng):
     pop = pop_init.copy()
     best_g, best_roi, best_p, best_fit = _DEF_GENES, 0.0, 0, -999.0
     for gen_i in range(n_gen):
@@ -148,10 +150,8 @@ def _evaluate_population(pop, feats, targets, odds):
             next_pop.append(child)
         pop = np.array(next_pop)
     return best_g, best_roi, best_p, best_fit
-    
 
 def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng):
-    
     pop = pop_init.copy()
     best_g, best_roi, best_p, best_fit = _DEF_GENES, 0.0, 0, -999.0
     stagnation = 0
@@ -269,7 +269,7 @@ def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=No
     if genesis_genes and len(genesis_genes) == 11:
         g_use = tuple(float(x) for x in genesis_genes)
     else:
-        m_tup = tuple(tuple(float(y) for y in x) for x in (pool_migrants or [])) if 'pool_migrants' in locals() else tuple(tuple(float(y) for y in x) for x in (migrant_pool or []))
+        m_tup = tuple(tuple(float(y) for y in x) for x in (migrant_pool or []))
         dh = f"v9_{len(sub)}_{sub.iloc[-1]['HomeTeam']}_{sub.iloc[-1]['AwayTeam']}"
         g_use = _evolve_v9_cached(dh, sub, m_tup)
 
@@ -277,4 +277,4 @@ def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=No
     pv, pn, pd_p, l1, l2 = _predict_v9_raw(g_use, feat)
     e_gate = max(1.05, min(1.22, 1.08 + float(g_use[10])))
     return {"p1": pv / 100.0, "pn": pn / 100.0, "p2": pd_p / 100.0, "lam_h": l1, "lam_a": l2, "edge_gate": e_gate}
-                         
+        
