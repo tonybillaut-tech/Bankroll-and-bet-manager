@@ -87,8 +87,9 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
     except Exception as e:
         job["status"] = "error"
         job["error"] = str(e)
+
 def _render_genesis_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
-        job = jobs.get("genesis_ab_bench")
+    job = jobs.get("genesis_ab_bench")
 
     with st.container(border=True):
         st.markdown(f"**{'🧬 Comparatif Genesis : V9.0 Classic vs V9.1 Adaptive' if fr else '🧬 Genesis Benchmark: V9.0 Classic vs V9.1 Adaptive'}**")
@@ -193,7 +194,7 @@ def _render_genesis_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
                     st.line_chart(df_all.set_index("Ligue")[["ROI V9.0 (%)", "ROI V9.1 (%)"]])
 
                     st.caption("📋 Détail complet par championnat" if fr else "📋 Full Breakdown by League")
-                    st.dataframe(df_all, use_container_width=True, hide_index=True)
+                            st.dataframe(df_all, use_container_width=True, hide_index=True)
 
 def render_backtest(user=None):
     fr, db, jobs = (get_lang() == "fr"), load_db(), _bg_jobs()
@@ -229,4 +230,4 @@ def render_backtest(user=None):
 
 def selftest(db: dict, user: str, fr: bool):
     return ("📊 SelfTest Simulation" if fr else "📊 Backtest SelfTest", isinstance(db.get("_v4_meta", {}), dict) and len(LIGUES_EU) >= 8, f"{len(LIGUES_EU)} ligues EU")
-                
+    
