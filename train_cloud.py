@@ -99,7 +99,8 @@ def _process_league(fd, df, old, migrant_pool):
     paris = int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp)
     champ = (reliable_score(fgnr, fgnp), fgn) if fgnp >= MIN_BETS_OOS else None
     return meta_entry, rois, paris, rec_inc, deltas, champ
-  def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt):
+    
+def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt):
     dur_min = round((time.time() - t0) / 60.0, 1)
     now_utc = datetime.now(timezone.utc)
     m4, m5, m6, m7, m8, m9 = [round(sum(rois_all[k]) / max(1, len(rois_all[k])), 1) for k in ("v4", "v5", "v6", "v7", "v8", "v9")]
