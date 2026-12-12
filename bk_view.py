@@ -49,6 +49,16 @@ def net_gain(row) -> float:
         return round(-m, 2)
     return 0.0
 
+def _find_bet_index(p_list: list, idx_hint: int, bet_obj: dict) -> int:
+    if 0 <= idx_hint < len(p_list):
+        cand = p_list[idx_hint]
+        if isinstance(cand, dict) and cand.get("Match") == bet_obj.get("Match") and ("⏳" in str(cand.get("Statut", "")) or "cours" in str(cand.get("Statut", ""))):
+            return idx_hint
+    for i, cand in enumerate(p_list):
+        if isinstance(cand, dict) and cand.get("Match") == bet_obj.get("Match") and str(cand.get("Kickoff", "")) == str(bet_obj.get("Kickoff", "")) and ("⏳" in str(cand.get("Statut", "")) or "cours" in str(cand.get("Statut", ""))):
+            return i
+    return idx_hint if 0 <= idx_hint < len(p_list) else -1
+
 def render_bk_table(fresh_db, uid, u_fresh, paris):
     fr = (get_lang() == "fr")
     df_p = pd.DataFrame(paris)
@@ -152,28 +162,39 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
                     ((b1, "✅ Won", "✅ Gagné"), (b2, "❌ Lost", "❌ Perdu"), (b3, "🔄 Void", "🔄 Remboursé"))
                 )
                 for btn, lbl, st_val in btns:
-                    if btn.button(lbl, key=f"st_{st_val}_{idx_p}", use_container_width=True):
+                    if btn.button(lbl, key=f"st_{st_val}_{idx_p}_{m_lbl}", use_container_width=True):
                         latest_db = load_db() or fresh_db or {}
                         real_uid = _resolve_uid_bk(latest_db, uid)
                         target_u = latest_db.get(real_uid) if (real_uid and isinstance(latest_db.get(real_uid), dict)) else u_fresh
                         p_list = target_u.get("paris") if isinstance(target_u.get("paris"), list) else paris
-                        if 0 <= idx_p < len(p_list):
-                            p_list[idx_p]["Statut"] = st_val
+                        real_idx = _find_bet_index(p_list, idx_p, p)
+                        if real_idx != -1:
+                            p_list[real_idx]["Statut"] = st_val
+                        p["Statut"] = st_val
                         target_u["paris"] = p_list
                         if real_uid:
                             save_db({real_uid: target_u})
+                        try:
+                            load_db.clear()
+                        except Exception:
+                            pass
                         st.session_state["flash_msg"] = f"📌 {'Pari validé' if fr else 'Bet settled'}: {m_lbl} → {lbl}"
                         st.rerun()
-                if b4.button("🗑️ Suppr." if fr else "🗑️ Del.", key=f"del_{idx_p}", use_container_width=True):
+                if b4.button("🗑️ Suppr." if fr else "🗑️ Del.", key=f"del_{idx_p}_{m_lbl}", use_container_width=True):
                     latest_db = load_db() or fresh_db or {}
                     real_uid = _resolve_uid_bk(latest_db, uid)
                     target_u = latest_db.get(real_uid) if (real_uid and isinstance(latest_db.get(real_uid), dict)) else u_fresh
                     p_list = target_u.get("paris") if isinstance(target_u.get("paris"), list) else paris
-                    if 0 <= idx_p < len(p_list):
-                        p_list.pop(idx_p)
+                    real_idx = _find_bet_index(p_list, idx_p, p)
+                    if real_idx != -1:
+                        p_list.pop(real_idx)
                     target_u["paris"] = p_list
                     if real_uid:
                         save_db({real_uid: target_u})
+                    try:
+                        load_db.clear()
+                    except Exception:
+                        pass
                     st.session_state["flash_msg"] = f"🗑️ {'Pari supprimé' if fr else 'Bet deleted'}: {m_lbl}"
                     st.rerun()
-    
+                    
