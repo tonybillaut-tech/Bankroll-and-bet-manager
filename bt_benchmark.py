@@ -6,6 +6,7 @@ import pandas as pd
 from moteur import CHAMPIONNATS
 from bt_core import fetch_odds_df
 from genesis import run_ab_benchmark
+from database import load_db, save_db
 
 def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
     try:
@@ -54,7 +55,30 @@ def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
         st.caption(f"(Fallback graphique : {err})")
         st.line_chart(df_plot)
 
-def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, n_gen: int, meta: dict):
+def _save_champions_to_supabase(champions_map: dict):
+    fresh_db = load_db()
+    meta = dict(fresh_db.get("_v4_meta", {}))
+    migrants = [list(m) for m in meta.get("_v9_migrants", []) if isinstance(m, (list, tuple)) and len(m) == 11]
+
+    ranked = sorted(champions_map.items(), key=lambda x: x[1]["fit"], reverse=True)
+    for lig_name, info in ranked:
+        meta_key = "CUSTOM_CSV" if str(lig_name).startswith("📂") else lig_name
+        entry = dict(meta.get(meta_key, {}))
+        genes_list = [round(float(x), 4) for x in info["genes"]]
+        entry["genesis_genes"] = genes_list
+        entry["genesis_algo"] = info.get("algo", "ab_test")
+        entry["genesis_fit"] = round(float(info.get("fit", 0.0)), 4)
+        meta[meta_key] = entry
+
+    top_new = [[round(float(x), 4) for x in info["genes"]] for _, info in ranked[:6]]
+    merged = top_new + [m for m in migrants if m not in top_new]
+    meta["_v9_migrants"] = merged[:8]
+
+    save_db({"_v4_meta": meta})
+    st.cache_data.clear()
+    return len(ranked), len(meta["_v9_migrants"])
+    
+    def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, n_gen: int, meta: dict):
     try:
         migrants = meta.get("_v9_migrants", [])
         if mode_scope == "single":
@@ -81,6 +105,7 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
             ligues_list = list(CHAMPIONNATS.items())
             tot_l = len(ligues_list)
             rows, sum_fit_c, sum_fit_a, sum_roi_c, sum_roi_a = [], [], [], [], []
+            champions = {}
             wins_a = wins_c = 0
 
             for idx, (l_name, l_code) in enumerate(ligues_list, 1):
@@ -95,12 +120,15 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
                 seed_g = meta.get(l_name, {}).get("genesis_genes")
                 res = run_ab_benchmark(df_l, seed_genes=seed_g, migrant_pool=migrants, n_pop=n_pop, n_gen=n_gen)
                 c_d, a_d = res["Classic (V9.0)"], res["Adaptive (V9.1)"]
-                wins_a += int(a_d["Fitness"] >= c_d["Fitness"])
-                wins_c += int(a_d["Fitness"] < c_d["Fitness"])
+                a_wins = a_d["Fitness"] >= c_d["Fitness"]
+                wins_a += int(a_wins)
+                wins_c += int(not a_wins)
                 sum_fit_c.append(c_d["Fitness"])
                 sum_fit_a.append(a_d["Fitness"])
                 sum_roi_c.append(c_d["ROI (%)"])
                 sum_roi_a.append(a_d["ROI (%)"])
+                win_obj = a_d if a_wins else c_d
+                champions[l_name] = {"genes": win_obj["Genes"], "fit": win_obj["Fitness"], "algo": "V9.1" if a_wins else "V9.0"}
                 rows.append({
                     "Ligue": l_name,
                     "Fit V9.0": c_d["Fitness"],
@@ -109,12 +137,13 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
                     "ROI V9.0 (%)": c_d["ROI (%)"],
                     "ROI V9.1 (%)": a_d["ROI (%)"],
                     "Δ ROI": round(a_d["ROI (%)"] - c_d["ROI (%)"], 1),
-                    "Gagnant": "V9.1" if a_d["Fitness"] >= c_d["Fitness"] else "V9.0",
+                    "Gagnant": "V9.1" if a_wins else "V9.0",
                 })
 
             job["result"] = {
                 "scope": "all",
                 "rows": rows,
+                "champions": champions,
                 "wins_a": wins_a,
                 "wins_c": wins_c,
                 "avg_fit_c": round(sum(sum_fit_c) / max(1, len(sum_fit_c)), 4),
@@ -139,8 +168,8 @@ def _poll_running_progress(jobs: dict):
         st.progress(int(job.get("pct", 5)), text=job.get("txt", "⏳ En cours..."))
     else:
         st.rerun()
-
-def _render_bench_results(fr: bool, job: dict):
+        
+ def _render_bench_results(fr: bool, job: dict):
     if job.get("status") == "stopped":
         st.warning("🛑 Simulation arrêtée." if fr else "🛑 Simulation stopped.")
         return
@@ -156,9 +185,16 @@ def _render_bench_results(fr: bool, job: dict):
         c_data, a_data = res["Classic (V9.0)"], res["Adaptive (V9.1)"]
         diff_fit = round(a_data["Fitness"] - c_data["Fitness"], 4)
         diff_roi = round(a_data["ROI (%)"] - c_data["ROI (%)"], 1)
+        a_wins = diff_fit >= 0
+        win_obj = a_data if a_wins else c_data
+        winner = "V9.1 Adaptive" if a_wins else "V9.0 Classic"
+
         with st.container(border=True):
-            winner = "V9.1 Adaptive" if diff_fit >= 0 else "V9.0 Classic"
             st.markdown(f"**🏆 {'Verdict' if fr else 'Winner'} ({data['lig']}) : {winner}** (`{diff_fit:+.4f}` Fitness • `{diff_roi:+.1f}%` ROI)")
+            if st.button("💾 Sauvegarder ce champion & alimenter les migrants" if fr else "💾 Save Champion & Update Migrants", key="save_single_champ", use_container_width=True):
+                n_saved, n_mig = _save_champions_to_supabase({data["lig"]: {"genes": win_obj["Genes"], "fit": win_obj["Fitness"], "algo": winner}})
+                st.success(f"✅ Champion enregistré pour {data['lig']} ({n_mig} migrants actifs)." if fr else f"✅ Saved champion for {data['lig']} ({n_mig} active migrants).")
+
             df_comp = pd.DataFrame({
                 "Fitness": [c_data["Fitness"], a_data["Fitness"]],
                 "ROI (%)": [c_data["ROI (%)"], a_data["ROI (%)"]],
@@ -182,10 +218,16 @@ def _render_bench_results(fr: bool, job: dict):
                 st.write("**Adaptive (V9.1) :**", a_data["Genes"])
     else:
         rows = data.get("rows", [])
+        champs = data.get("champions", {})
         with st.container(border=True):
             tot_tested = data["wins_a"] + data["wins_c"]
             winner_glob = "V9.1 Adaptive" if data["avg_fit_a"] >= data["avg_fit_c"] else "V9.0 Classic"
             st.markdown(f"**🌍 {'Verdict Global' if fr else 'Global Verdict'} ({tot_tested} ligues) : {winner_glob}**")
+
+            if champs and st.button(f"💾 Sauvegarder les {len(champs)} champions & migrants sur Supabase" if fr else f"💾 Save All {len(champs)} Champions & Migrants", type="primary", key="save_all_champs", use_container_width=True):
+                n_saved, n_mig = _save_champions_to_supabase(champs)
+                st.success(f"✅ {n_saved} champions enregistrés + {n_mig} migrants injectés dans le pool !" if fr else f"✅ {n_saved} champions saved + {n_mig} migrants injected!")
+
             df_glob = pd.DataFrame({
                 "Ligues gagnées" if fr else "Leagues Won": [data["wins_c"], data["wins_a"]],
                 "Fitness Moyenne" if fr else "Avg Fitness": [data["avg_fit_c"], data["avg_fit_a"]],
@@ -196,6 +238,7 @@ def _render_bench_results(fr: bool, job: dict):
                 df_all = pd.DataFrame(rows)
                 _draw_static_chart(df_all.set_index("Ligue")[["ROI V9.0 (%)", "ROI V9.1 (%)"]], "ROI (%)")
                 st.dataframe(df_all, use_container_width=True, hide_index=True)
+
 def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
     job = jobs.get("genesis_ab_bench")
     is_running = isinstance(job, dict) and job.get("status") == "running"
@@ -235,4 +278,3 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
 
     if isinstance(job, dict) and not is_running:
         _render_bench_results(fr, job)
-        
