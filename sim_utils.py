@@ -32,12 +32,15 @@ def simuler_v4(df, C_val, alpha, start_idx=60):
         row = df.iloc[i]
         t3v, t3n, t3d, _, _ = calc_v4_meta(df.iloc[:max(60, (i // 30) * 30)], row["HomeTeam"], row["AwayTeam"], C_val=C_val, alpha=alpha)
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
+        top_p = max(t3v, t3d)
         for side, ct, cr in [("H", 1 + t3d / t3v, c1_o * (cn_o - 1) / cn_o), ("A", 1 + t3v / t3d, c2_o * (cn_o - 1) / cn_o)]:
-            m = kelly_sim(cap, ct, cr)
-            if m > 0.0:
-                paris += 1; mise_tot += m
-                cap += m * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -m)
-                break
+            p_side = t3v if side == "H" else t3d
+            if p_side == top_p:
+                m = kelly_sim(cap, ct, cr)
+                if m > 0.0:
+                    paris += 1; mise_tot += m
+                    cap += m * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -m)
+                    break
     return paris, round(((cap - 100.0) / max(1.0, mise_tot)) * 100, 1)
 
 def eval_darwin(df, genome, elo_dict, start_idx=60):
@@ -48,11 +51,14 @@ def eval_darwin(df, genome, elo_dict, start_idx=60):
         feat = extract_features_row(df.iloc[max(0, i - 40):i], row["HomeTeam"], row["AwayTeam"], elo_dict)
         t3v, t3n, t3d, _, _ = predict_with_genome(genome, feat)
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
+        top_p = max(t3v, t3d)
         for side, ct, cr in [("H", 1 + t3d / t3v, c1_o * (cn_o - 1) / cn_o), ("A", 1 + t3v / t3d, c2_o * (cn_o - 1) / cn_o)]:
-            m = kelly_sim(cap, ct, cr)
-            if m > 0.0:
-                paris += 1; mise_tot += m
-                cap += m * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -m)
-                break
+            p_side = t3v if side == "H" else t3d
+            if p_side == top_p:
+                m = kelly_sim(cap, ct, cr)
+                if m > 0.0:
+                    paris += 1; mise_tot += m
+                    cap += m * (cr - 1.0) if row["FTR"] == side else (0.0 if row["FTR"] == "D" else -m)
+                    break
     return paris, round(((cap - 100.0) / max(1.0, mise_tot)) * 100, 1)
     
