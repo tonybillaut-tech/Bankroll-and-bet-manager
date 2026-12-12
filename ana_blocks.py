@@ -71,10 +71,24 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
         entry["Cote_close"] = c_val
         entry["clv_percent"] = round(((float(entry["Cote_init"]) / c_val) - 1.0) * 100.0, 2)
 
-    fresh = load_db() or db or {}
+    fresh = load_db()
+    if not isinstance(fresh, dict) or not fresh:
+        fresh = db if isinstance(db, dict) else {}
+
     uid = _resolve_uid(fresh, user)
-    target = fresh[uid] if (uid and isinstance(fresh.get(uid), dict)) else u
-    plist = target.setdefault("paris", [])
+    if not uid:
+        for k in ("user_id", "user", "username", "pseudo", "login", "current_user"):
+            val = st.session_state.get(k)
+            if isinstance(val, str) and val.strip():
+                uid = val.strip()
+                break
+
+    if not uid:
+        st.session_state["flash_msg"] = "⚠️ Utilisateur non identifié : impossible d'enregistrer le pari."
+        return
+
+    target = dict(fresh.get(uid)) if isinstance(fresh.get(uid), dict) else (dict(u) if isinstance(u, dict) else {})
+    plist = list(target.get("paris")) if isinstance(target.get("paris"), list) else []
 
     if _sync_clv_on_plist(plist, entry):
         c_init_ref = next((p["Cote_init"] for p in plist if _norm_match(p.get("Match", "")) == _norm_match(entry.get("Match", "")) and str(p.get("Pronostic", "")).strip().lower() == str(entry.get("Pronostic", "")).strip().lower()), c_val)
@@ -87,13 +101,11 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
     else:
         plist.append(entry)
 
-    if uid:
-        save_db({uid: target})
-        try:
-            load_db.clear()
-        except Exception:
-            pass
-    st.session_state["flash_msg"] = msg
+    target["paris"] = plist
+    if save_db({uid: target}):
+        st.session_state["flash_msg"] = msg
+    else:
+        st.session_state["flash_msg"] = "⚠️ Échec de la sauvegarde Supabase : pari non enregistré."
 
 def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool, pr_m: float = 0.0):
     r_pct = float(st.session_state.get("risque_max", (u or {}).get("risque_max") or 5.0))
