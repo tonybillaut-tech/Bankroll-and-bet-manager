@@ -6,6 +6,32 @@ from moteur import CHAMPIONNATS
 from bt_core import fetch_odds_df
 from genesis import run_ab_benchmark
 
+def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
+    try:
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(6.5, 2.8), dpi=140)
+        fig.patch.set_alpha(0.0)
+        ax.set_facecolor("none")
+        colors = ["#60a5fa", "#34d399"]
+        for idx, col in enumerate(df_plot.columns):
+            ax.plot(df_plot.index, df_plot[col], label=col, linewidth=2.0, color=colors[idx % len(colors)])
+        ax.tick_params(colors="#cbd5e1", labelsize=8)
+        if len(df_plot) > 12 and df_plot.index.dtype == "object":
+            ax.tick_params(axis="x", rotation=45, labelsize=6)
+        ax.grid(True, linestyle="--", alpha=0.2, color="#94a3b8")
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+        if ylabel:
+            ax.set_ylabel(ylabel, color="#cbd5e1", fontsize=8)
+        leg = ax.legend(frameon=False, fontsize=8, loc="upper left")
+        for txt in leg.get_texts():
+            txt.set_color("#f8fafc")
+        plt.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
+    except Exception:
+        st.line_chart(df_plot)
+
 def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, n_gen: int, meta: dict):
     try:
         migrants = meta.get("_v9_migrants", [])
@@ -122,12 +148,12 @@ def _render_bench_results(fr: bool, job: dict):
                 st.caption("📈 Fitness par génération" if fr else "📈 Fitness per Generation")
                 df_cf = pd.DataFrame({"Classic (V9.0)": c_data["hist_fit"], "Adaptive (V9.1)": a_data["hist_fit"]})
                 df_cf.index = range(1, len(df_cf) + 1)
-                st.line_chart(df_cf)
+                _draw_static_chart(df_cf, "Fitness")
 
                 st.caption("💰 ROI (%) par génération" if fr else "💰 ROI (%) per Generation")
                 df_cr = pd.DataFrame({"Classic (V9.0)": c_data["hist_roi"], "Adaptive (V9.1)": a_data["hist_roi"]})
                 df_cr.index = range(1, len(df_cr) + 1)
-                st.line_chart(df_cr)
+                _draw_static_chart(df_cr, "ROI (%)")
 
             with st.expander("🧬 Voir les 11 gènes optimisés" if fr else "🧬 View 11 optimized genes"):
                 st.write("**Classic (V9.0) :**", c_data["Genes"])
@@ -146,7 +172,7 @@ def _render_bench_results(fr: bool, job: dict):
             st.dataframe(df_glob, use_container_width=True)
             if rows:
                 df_all = pd.DataFrame(rows)
-                st.line_chart(df_all.set_index("Ligue")[["ROI V9.0 (%)", "ROI V9.1 (%)"]])
+                _draw_static_chart(df_all.set_index("Ligue")[["ROI V9.0 (%)", "ROI V9.1 (%)"]], "ROI (%)")
                 st.dataframe(df_all, use_container_width=True, hide_index=True)
 
 def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
@@ -187,4 +213,4 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
 
     if isinstance(job, dict) and not is_running:
         _render_bench_results(fr, job)
-                
+                           
