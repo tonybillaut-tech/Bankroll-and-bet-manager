@@ -2,7 +2,7 @@ import math
 import numpy as np
 import streamlit as st
 
-EVOLUTION_MODE = "v9_adaptive"  # Options: "v9_classic", "v9_adaptive", "ab_test"
+EVOLUTION_MODE = "ab_test"  # Options: "v9_classic", "v9_adaptive", "ab_test"
 
 _DEF_GENES = (1.35, 0.35, 1.35, 0.35, 1.25, 0.25, 0.25, 1.00, 0.45, 0.45, 0.04)
 _GENE_SCALES = np.array([0.12, 0.06, 0.12, 0.06, 0.12, 0.06, 0.06, 0.12, 0.08, 0.08, 0.02])
