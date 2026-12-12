@@ -194,7 +194,7 @@ def _render_genesis_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
                     st.line_chart(df_all.set_index("Ligue")[["ROI V9.0 (%)", "ROI V9.1 (%)"]])
 
                     st.caption("📋 Détail complet par championnat" if fr else "📋 Full Breakdown by League")
-                            st.dataframe(df_all, use_container_width=True, hide_index=True)
+                    st.dataframe(df_all, use_container_width=True, hide_index=True)
 
 def render_backtest(user=None):
     fr, db, jobs = (get_lang() == "fr"), load_db(), _bg_jobs()
