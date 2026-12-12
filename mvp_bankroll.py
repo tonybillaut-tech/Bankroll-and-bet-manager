@@ -23,7 +23,6 @@ NAV_MAP = {
 SKIP_MODS = {"analyse", "backtest", "donnees", "bt_core", "panier", "panier_clean", "panier_actions", "infos_fr", "infos_en"}
 ORDRE_KEYS = ["nav_analyse", "nav_panier", "nav_bankroll", "nav_stats", "nav_backtest", "nav_csv", "nav_guide", "nav_charte", "nav_vip"]
 
-@st.cache_resource
 def _load_tabs():
     tabs = [
         ("nav_analyse", "analyse", render_analyse),
