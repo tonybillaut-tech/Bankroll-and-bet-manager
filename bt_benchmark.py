@@ -1,3 +1,4 @@
+import io
 import time
 import threading
 import streamlit as st
@@ -8,17 +9,20 @@ from genesis import run_ab_benchmark
 
 def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
     try:
+        import matplotlib
+        matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        fig, ax = plt.subplots(figsize=(6.5, 2.8), dpi=140)
-        fig.patch.set_alpha(0.0)
-        ax.set_facecolor("none")
+
+        fig, ax = plt.subplots(figsize=(6.5, 2.8), dpi=150)
+        fig.patch.set_facecolor("#0f172a")
+        ax.set_facecolor("#0f172a")
         colors = ["#60a5fa", "#34d399"]
         for idx, col in enumerate(df_plot.columns):
-            ax.plot(df_plot.index, df_plot[col], label=col, linewidth=2.0, color=colors[idx % len(colors)])
+            ax.plot(df_plot.index, df_plot[col], label=col, linewidth=2.2, color=colors[idx % len(colors)])
         ax.tick_params(colors="#cbd5e1", labelsize=8)
         if len(df_plot) > 12 and df_plot.index.dtype == "object":
             ax.tick_params(axis="x", rotation=45, labelsize=6)
-        ax.grid(True, linestyle="--", alpha=0.2, color="#94a3b8")
+        ax.grid(True, linestyle="--", alpha=0.25, color="#475569")
         for spine in ax.spines.values():
             spine.set_visible(False)
         if ylabel:
@@ -27,9 +31,14 @@ def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
         for txt in leg.get_texts():
             txt.set_color("#f8fafc")
         plt.tight_layout()
-        st.pyplot(fig, use_container_width=True)
+
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=150, facecolor="#0f172a")
         plt.close(fig)
-    except Exception:
+        buf.seek(0)
+        st.image(buf, use_container_width=True)
+    except Exception as err:
+        st.caption(f"(Fallback graphique : {err})")
         st.line_chart(df_plot)
 
 def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, n_gen: int, meta: dict):
@@ -213,4 +222,4 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
 
     if isinstance(job, dict) and not is_running:
         _render_bench_results(fr, job)
-                           
+        
