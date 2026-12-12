@@ -13,8 +13,12 @@ def _resolve_uid(fresh: dict, fallback: str = "") -> str:
     for val in st.session_state.values():
         if isinstance(val, str):
             s = val.strip().lower()
-            if s in vu: return vu[s]
-            if f"user_{s}" in vu: return vu[f"user_{s}"]
+            if s in vu:
+                return vu[s]
+            if f"user_{s}" in vu:
+                return vu[f"user_{s}"]
+    if len(vu) == 1:
+        return next(iter(vu.values()))
     return fallback
 
 def _norm_match(m: str) -> str:
@@ -84,8 +88,11 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
         plist.append(entry)
 
     if uid:
-        fresh[uid] = target
-        save_db(fresh)
+        save_db({uid: target})
+        try:
+            load_db.clear()
+        except Exception:
+            pass
     st.session_state["flash_msg"] = msg
 
 def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool, pr_m: float = 0.0):
@@ -165,5 +172,4 @@ def score_exact_box(l1: float, l2: float, cap: float, r_pct: float, dd_m: float,
     with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}" if fr else f"🎯 Correct Score: {top_s} ({top_p:.1f}%) • Exp. Goals: {l1:.2f} - {l2:.2f}", expanded=True):
         for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *({'Mise' if fr else 'Stake'} : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
         st.caption(f"🛡️ Risque max : **{r_pct:.1f} %**" if fr else f"🛡️ Max risk: **{r_pct:.1f}%**")
-
-                
+        
