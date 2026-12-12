@@ -15,7 +15,6 @@ def _bg_jobs():
 
 def render_backtest(user=None):
     fr, db, jobs = (get_lang() == "fr"), load_db(), _bg_jobs()
-    is_admin = (str(user).lower() == "frexitony")
 
     st.subheader("📊 Simulation & Arène IA" if fr else "📊 Backtest & AI Arena")
     st.caption("Comparez les performances historiques et simulez des duels entre moteurs." if fr else "Compare historical performance and simulate AI duels.")
@@ -28,7 +27,7 @@ def render_backtest(user=None):
     m_bench = "🧬 Benchmark"
     m_csv = "🧠 Données" if fr else "🧠 CSV"
 
-    bt_modes = [m_duel, m_tour, m_top] + ([m_bench] if is_admin else []) + ([m_csv] if has_c else [])
+    bt_modes = [m_duel, m_tour, m_top, m_bench] + ([m_csv] if has_c else [])
     mode = st.segmented_control("Mode", bt_modes, default=st.session_state.get("bt_mode", m_duel) if st.session_state.get("bt_mode") in bt_modes else m_duel, label_visibility="collapsed", selection_mode="single", width="stretch", key="bt_mode_seg") or m_duel
     st.session_state["bt_mode"] = mode
 
@@ -39,7 +38,7 @@ def render_backtest(user=None):
     if mode == m_tour:
         render_tournoi(db, jobs)
         return
-    if mode == m_bench and is_admin:
+    if mode == m_bench:
         render_benchmark(db, cdf, has_c, fr, jobs)
         return
     render_arena(db, jobs, cdf, has_c, mode, m_csv, fr)
