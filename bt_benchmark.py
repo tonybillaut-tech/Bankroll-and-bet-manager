@@ -78,7 +78,7 @@ def _save_champions_to_supabase(champions_map: dict):
     st.cache_data.clear()
     return len(ranked), len(meta["_v9_migrants"])
     
-    def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, n_gen: int, meta: dict):
+def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, n_gen: int, meta: dict):
     try:
         migrants = meta.get("_v9_migrants", [])
         if mode_scope == "single":
