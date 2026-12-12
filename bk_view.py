@@ -1,12 +1,27 @@
 import streamlit as st
 import pandas as pd
-from database import save_db
+from database import load_db, save_db
 from moteur import CHAMPIONNATS
 from i18n import get_lang
 from stats_perso import _source_kind
 
 _CODE_TO_FLAG = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.items()}
 _TECH_COLS = ("Cote_init", "Cote_close", "clv_percent", "Cotes3", "Legs", "Codes", "Sources", "CupCfg", "HorsCadre")
+
+def _resolve_uid_bk(fresh: dict, fallback: str = "") -> str:
+    if fallback and fallback in fresh and fallback != "_v4_meta":
+        return fallback
+    vu = {k.lower(): k for k in fresh if k != "_v4_meta"}
+    for val in st.session_state.values():
+        if isinstance(val, str):
+            s = val.strip().lower()
+            if s in vu:
+                return vu[s]
+            if f"user_{s}" in vu:
+                return vu[f"user_{s}"]
+    if len(vu) == 1:
+        return next(iter(vu.values()))
+    return fallback
 
 def fmt_source(val, fr: bool = True) -> str:
     s = str(val or "").strip()
@@ -138,18 +153,27 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
                 )
                 for btn, lbl, st_val in btns:
                     if btn.button(lbl, key=f"st_{st_val}_{idx_p}", use_container_width=True):
-                        paris[idx_p]["Statut"], u_fresh["paris"] = st_val, paris
-                        if uid:
-                            fresh_db[uid] = u_fresh
-                            save_db(fresh_db)
+                        latest_db = load_db() or fresh_db or {}
+                        real_uid = _resolve_uid_bk(latest_db, uid)
+                        target_u = latest_db.get(real_uid) if (real_uid and isinstance(latest_db.get(real_uid), dict)) else u_fresh
+                        p_list = target_u.get("paris") if isinstance(target_u.get("paris"), list) else paris
+                        if 0 <= idx_p < len(p_list):
+                            p_list[idx_p]["Statut"] = st_val
+                        target_u["paris"] = p_list
+                        if real_uid:
+                            save_db({real_uid: target_u})
                         st.session_state["flash_msg"] = f"📌 {'Pari validé' if fr else 'Bet settled'}: {m_lbl} → {lbl}"
                         st.rerun()
                 if b4.button("🗑️ Suppr." if fr else "🗑️ Del.", key=f"del_{idx_p}", use_container_width=True):
-                    paris.pop(idx_p)
-                    u_fresh["paris"] = paris
-                    if uid:
-                        fresh_db[uid] = u_fresh
-                        save_db(fresh_db)
+                    latest_db = load_db() or fresh_db or {}
+                    real_uid = _resolve_uid_bk(latest_db, uid)
+                    target_u = latest_db.get(real_uid) if (real_uid and isinstance(latest_db.get(real_uid), dict)) else u_fresh
+                    p_list = target_u.get("paris") if isinstance(target_u.get("paris"), list) else paris
+                    if 0 <= idx_p < len(p_list):
+                        p_list.pop(idx_p)
+                    target_u["paris"] = p_list
+                    if real_uid:
+                        save_db({real_uid: target_u})
                     st.session_state["flash_msg"] = f"🗑️ {'Pari supprimé' if fr else 'Bet deleted'}: {m_lbl}"
                     st.rerun()
-                    
+    
