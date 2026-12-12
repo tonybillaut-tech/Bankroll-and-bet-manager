@@ -8,6 +8,18 @@ from bt_core import fetch_odds_df
 from genesis import run_ab_benchmark
 from database import load_db, save_db
 
+def _compute_universal_profile(champions_map: dict):
+    valid = [info for info in champions_map.values() if isinstance(info.get("genes"), (list, tuple)) and len(info["genes"]) == 11]
+    if not valid:
+        return None
+    min_f = min(float(x.get("fit", 0.0)) for x in valid)
+    weights = [max(0.05, float(x.get("fit", 0.0)) - min_f + 0.10) for x in valid]
+    tot_w = sum(weights)
+    univ_genes = [round(sum(w * float(info["genes"][i]) for w, info in zip(weights, valid)) / tot_w, 4) for i in range(11)]
+    avg_fit = round(sum(float(x.get("fit", 0.0)) for x in valid) / len(valid), 4)
+    avg_roi = round(sum(float(x.get("roi", 0.0)) for x in valid) / len(valid), 1)
+    return {"genes": univ_genes, "fit": avg_fit, "roi": avg_roi, "n_ligues": len(valid)}
+
 def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
     try:
         import matplotlib
@@ -25,11 +37,15 @@ def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
 
         ax.tick_params(colors="#cbd5e1", labelsize=8)
         if df_plot.index.dtype == "object" and len(df_plot) > 10:
-            clean_lbls = [str(lbl).split(" ", 1)[-1][:12] for lbl in df_plot.index]
-            step = max(1, len(clean_lbls) // 9)
+            clean_lbls = []
+            for lbl in df_plot.index:
+                val = CHAMPIONNATS.get(lbl, str(lbl).split(" ", 1)[-1])
+                code = next(iter(val)) if isinstance(val, (dict, list, tuple, set)) else str(val)
+                clean_lbls.append(code[:8])
+            step = max(1, len(clean_lbls) // 10)
             ticks = list(range(0, len(clean_lbls), step))
             ax.set_xticks(ticks)
-            ax.set_xticklabels([clean_lbls[i] for i in ticks], rotation=35, ha="right", fontsize=7)
+            ax.set_xticklabels([clean_lbls[i] for i in ticks], rotation=35, ha="right", fontsize=7.5)
         else:
             step = max(1, len(df_plot) // 10)
             ticks = list(range(0, len(df_plot), step))
@@ -55,20 +71,37 @@ def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
         st.caption(f"(Fallback graphique : {err})")
         st.line_chart(df_plot)
 
-def _save_champions_to_supabase(champions_map: dict):
+def _save_champions_to_supabase(champions_map: dict, univ_profile: dict = None):
     fresh_db = load_db()
     meta = dict(fresh_db.get("_v4_meta", {}))
     migrants = [list(m) for m in meta.get("_v9_migrants", []) if isinstance(m, (list, tuple)) and len(m) == 11]
 
     ranked = sorted(champions_map.items(), key=lambda x: x[1]["fit"], reverse=True)
     for lig_name, info in ranked:
-        meta_key = "CUSTOM_CSV" if str(lig_name).startswith("📂") else lig_name
+        if str(lig_name).startswith("📂"):
+            meta_key = "CUSTOM_CSV"
+        else:
+            fd_val = CHAMPIONNATS.get(lig_name, lig_name)
+            meta_key = next(iter(fd_val)) if isinstance(fd_val, (dict, list, tuple, set)) else str(fd_val)
         entry = dict(meta.get(meta_key, {}))
-        genes_list = [round(float(x), 4) for x in info["genes"]]
-        entry["genesis_genes"] = genes_list
+        entry["genesis_genes"] = [round(float(x), 4) for x in info["genes"]]
         entry["genesis_algo"] = info.get("algo", "ab_test")
         entry["genesis_fit"] = round(float(info.get("fit", 0.0)), 4)
+        if "roi" in info:
+            entry["genesis_roi"] = round(float(info["roi"]), 1)
+        if "paris" in info:
+            entry["genesis_paris"] = int(info["paris"])
         meta[meta_key] = entry
+
+    if isinstance(univ_profile, dict) and len(univ_profile.get("genes", [])) == 11:
+        u_genes = [round(float(x), 4) for x in univ_profile["genes"]]
+        for u_key in ("GLOBAL_UNIVERSAL", "CUSTOM_CSV"):
+            u_entry = dict(meta.get(u_key, {}))
+            u_entry["genesis_genes"] = u_genes
+            u_entry["genesis_algo"] = "Global_38"
+            u_entry["genesis_fit"] = float(univ_profile.get("fit", 0.0))
+            u_entry["genesis_roi"] = float(univ_profile.get("roi", 0.0))
+            meta[u_key] = u_entry
 
     top_new = [[round(float(x), 4) for x in info["genes"]] for _, info in ranked[:6]]
     merged = top_new + [m for m in migrants if m not in top_new]
@@ -89,8 +122,9 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
             if job.get("stop"):
                 job["status"] = "stopped"
                 return
-            meta_key = "CUSTOM_CSV" if is_c else lig
-            seed_g = meta.get(meta_key, {}).get("genesis_genes")
+            fd_val = CHAMPIONNATS.get(lig, lig)
+            meta_key = "CUSTOM_CSV" if is_c else (next(iter(fd_val)) if isinstance(fd_val, (dict, list, tuple, set)) else str(fd_val))
+            seed_g = meta.get(meta_key, meta.get("GLOBAL_UNIVERSAL", {})).get("genesis_genes")
 
             def _cb(algo_name, g, tot):
                 if job.get("stop"):
@@ -117,7 +151,8 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
                 df_l = fetch_odds_df(l_code)
                 if len(df_l) < 65:
                     continue
-                seed_g = meta.get(l_name, {}).get("genesis_genes")
+                fd_key = next(iter(l_code)) if isinstance(l_code, (dict, list, tuple, set)) else str(l_code)
+                seed_g = meta.get(fd_key, meta.get(l_name, {})).get("genesis_genes")
                 res = run_ab_benchmark(df_l, seed_genes=seed_g, migrant_pool=migrants, n_pop=n_pop, n_gen=n_gen)
                 c_d, a_d = res["Classic (V9.0)"], res["Adaptive (V9.1)"]
                 a_wins = a_d["Fitness"] >= c_d["Fitness"]
@@ -128,7 +163,13 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
                 sum_roi_c.append(c_d["ROI (%)"])
                 sum_roi_a.append(a_d["ROI (%)"])
                 win_obj = a_d if a_wins else c_d
-                champions[l_name] = {"genes": win_obj["Genes"], "fit": win_obj["Fitness"], "algo": "V9.1" if a_wins else "V9.0"}
+                champions[l_name] = {
+                    "genes": win_obj["Genes"],
+                    "fit": win_obj["Fitness"],
+                    "roi": win_obj["ROI (%)"],
+                    "paris": win_obj["Paris"],
+                    "algo": "V9.1" if a_wins else "V9.0",
+                }
                 rows.append({
                     "Ligue": l_name,
                     "Fit V9.0": c_d["Fitness"],
@@ -140,10 +181,12 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
                     "Gagnant": "V9.1" if a_wins else "V9.0",
                 })
 
+            univ_profile = _compute_universal_profile(champions)
             job["result"] = {
                 "scope": "all",
                 "rows": rows,
                 "champions": champions,
+                "universal": univ_profile,
                 "wins_a": wins_a,
                 "wins_c": wins_c,
                 "avg_fit_c": round(sum(sum_fit_c) / max(1, len(sum_fit_c)), 4),
@@ -192,7 +235,16 @@ def _render_bench_results(fr: bool, job: dict):
         with st.container(border=True):
             st.markdown(f"**🏆 {'Verdict' if fr else 'Winner'} ({data['lig']}) : {winner}** (`{diff_fit:+.4f}` Fitness • `{diff_roi:+.1f}%` ROI)")
             if st.button("💾 Sauvegarder ce champion & alimenter les migrants" if fr else "💾 Save Champion & Update Migrants", key="save_single_champ", use_container_width=True):
-                n_saved, n_mig = _save_champions_to_supabase({data["lig"]: {"genes": win_obj["Genes"], "fit": win_obj["Fitness"], "algo": winner}})
+                payload = {
+                    data["lig"]: {
+                        "genes": win_obj["Genes"],
+                        "fit": win_obj["Fitness"],
+                        "roi": win_obj["ROI (%)"],
+                        "paris": win_obj["Paris"],
+                        "algo": winner,
+                    }
+                }
+                n_saved, n_mig = _save_champions_to_supabase(payload)
                 st.success(f"✅ Champion enregistré pour {data['lig']} ({n_mig} migrants actifs)." if fr else f"✅ Saved champion for {data['lig']} ({n_mig} active migrants).")
 
             df_comp = pd.DataFrame({
@@ -219,14 +271,15 @@ def _render_bench_results(fr: bool, job: dict):
     else:
         rows = data.get("rows", [])
         champs = data.get("champions", {})
+        univ = data.get("universal")
         with st.container(border=True):
             tot_tested = data["wins_a"] + data["wins_c"]
             winner_glob = "V9.1 Adaptive" if data["avg_fit_a"] >= data["avg_fit_c"] else "V9.0 Classic"
             st.markdown(f"**🌍 {'Verdict Global' if fr else 'Global Verdict'} ({tot_tested} ligues) : {winner_glob}**")
 
-            if champs and st.button(f"💾 Sauvegarder les {len(champs)} champions & migrants sur Supabase" if fr else f"💾 Save All {len(champs)} Champions & Migrants", type="primary", key="save_all_champs", use_container_width=True):
-                n_saved, n_mig = _save_champions_to_supabase(champs)
-                st.success(f"✅ {n_saved} champions enregistrés + {n_mig} migrants injectés dans le pool !" if fr else f"✅ {n_saved} champions saved + {n_mig} migrants injected!")
+            if champs and st.button(f"💾 Sauvegarder les {len(champs)} champions + profil Universel (38e)" if fr else f"💾 Save {len(champs)} Champions + Universal (38th)", type="primary", key="save_all_champs", use_container_width=True):
+                n_saved, n_mig = _save_champions_to_supabase(champs, univ)
+                st.success(f"✅ {n_saved} champions + profil Universel enregistrés ({n_mig} migrants actifs) !" if fr else f"✅ {n_saved} champions + Universal profile saved ({n_mig} active migrants)!")
 
             df_glob = pd.DataFrame({
                 "Ligues gagnées" if fr else "Leagues Won": [data["wins_c"], data["wins_a"]],
@@ -234,6 +287,12 @@ def _render_bench_results(fr: bool, job: dict):
                 "ROI Moyen (%)" if fr else "Avg ROI (%)": [data["avg_roi_c"], data["avg_roi_a"]],
             }, index=["Classic (V9.0)", "Adaptive (V9.1)"])
             st.dataframe(df_glob, use_container_width=True)
+
+            if isinstance(univ, dict):
+                with st.expander("🌐 38e Profil : Génome Global / Universel (CSV & nouvelles ligues)" if fr else "🌐 38th Profile: Global / Universal Genome (CSV & new leagues)"):
+                    st.caption(f"Synthèse pondérée sur {univ['n_ligues']} ligues • Fitness moy: `{univ['fit']}` • ROI moy: `{univ['roi']}%`")
+                    st.write(univ["genes"])
+
             if rows:
                 df_all = pd.DataFrame(rows)
                 _draw_static_chart(df_all.set_index("Ligue")[["ROI V9.0 (%)", "ROI V9.1 (%)"]], "ROI (%)")
@@ -278,4 +337,3 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
 
     if isinstance(job, dict) and not is_running:
         _render_bench_results(fr, job)
-        
