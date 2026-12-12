@@ -1,4 +1,4 @@
-import requests, hashlib
+import json, requests, hashlib
 import streamlit as st
 
 SUPABASE_ID = "tnvjjzyssyeyvipqltws"
@@ -17,6 +17,13 @@ def _sb_headers():
         "Content-Type": "application/json",
         "Prefer": "resolution=merge-duplicates"
     }
+
+def _clean_json(obj):
+    def _conv(x):
+        if hasattr(x, "item"):
+            return x.item()
+        return str(x)
+    return json.loads(json.dumps(obj, default=_conv))
 
 def load_db():
     try:
@@ -54,7 +61,7 @@ def save_db(data):
                 r = requests.post(
                     f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
                     headers=_sb_headers(),
-                    json={"user_id": "_v4_meta", "v4_meta": udata},
+                    json=_clean_json({"user_id": "_v4_meta", "v4_meta": udata}),
                     timeout=12
                 )
                 if r.status_code not in (200, 201, 204):
@@ -64,14 +71,14 @@ def save_db(data):
                 if not isinstance(udata, dict):
                     continue
                 p_list = udata.get("paris") if isinstance(udata.get("paris"), list) else []
-                body = {
+                body = _clean_json({
                     "user_id": str(uid),
                     "capital_depart": float(udata.get("capital_depart") or 20.0),
                     "paris": p_list,
                     "is_pro": bool(udata.get("is_pro", False)),
                     "essai": int(udata.get("essai") or 0),
                     "pin_hash": str(udata.get("pin_hash") or "")
-                }
+                })
                 r = requests.post(
                     f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
                     headers=_sb_headers(),
