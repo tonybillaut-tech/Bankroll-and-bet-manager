@@ -88,53 +88,17 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
         job["status"] = "error"
         job["error"] = str(e)
 
-def _render_genesis_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
+@st.fragment(run_every=1.5)
+def _render_bench_live_status(fr: bool, jobs: dict):
     job = jobs.get("genesis_ab_bench")
+    if not isinstance(job, dict):
+        return
 
-    with st.container(border=True):
-        st.markdown(f"**{'🧬 Comparatif Genesis : V9.0 Classic vs V9.1 Adaptive' if fr else '🧬 Genesis Benchmark: V9.0 Classic vs V9.1 Adaptive'}**")
-        st.caption("Exécution en tâche de fond avec suivi en temps réel : vous pouvez changer d'onglet pendant le calcul." if fr else "Background execution with live progress: you can switch tabs while running.")
-
-        scope_opts = [
-            "🎯 1 Championnat ciblé" if fr else "🎯 1 Target League",
-            f"🌍 Toutes les ligues ({len(CHAMPIONNATS)})" if fr else f"🌍 All Leagues ({len(CHAMPIONNATS)})",
-        ]
-        scope_sel = st.radio("Périmètre" if fr else "Scope", scope_opts, horizontal=True, key="bench_scope")
-        is_all = scope_sel.startswith("🌍")
-
-        lig = ""
-        if not is_all:
-            c_opt = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
-            opts = ([c_opt] if has_c else []) + list(CHAMPIONNATS.keys())
-            lig = st.selectbox("🏟️ Championnat cible" if fr else "🏟️ Target League", opts, key="bench_lig")
-
-        c1, c2 = st.columns(2)
-        n_pop = c1.slider("👥 Population" if fr else "👥 Population", 20, 60, 35 if is_all else 45, step=5, key="bench_pop")
-        n_gen = c2.slider("🔄 Générations" if fr else "🔄 Generations", 15, 50, 25 if is_all else 35, step=5, key="bench_gen")
-
-        is_running = isinstance(job, dict) and job.get("status") == "running"
-        btn_lbl = "⏳ Tâche de fond en cours..." if is_running else ("🚀 Lancer le Benchmark en tâche de fond" if fr else "🚀 Run Background Benchmark")
-
-        if st.button(btn_lbl, type="primary", use_container_width=True, disabled=is_running):
-            new_job = {"status": "running", "pct": 2, "txt": "⏳ Initialisation du benchmark..." if fr else "⏳ Initializing benchmark...", "t0": time.time()}
-            jobs["genesis_ab_bench"] = new_job
-            meta_copy = dict(db.get("_v4_meta", {}))
-            t_bg = threading.Thread(
-                target=_run_bench_bg_worker,
-                args=(new_job, "all" if is_all else "single", lig, cdf, n_pop, n_gen, meta_copy),
-                daemon=True,
-            )
-            t_bg.start()
-            st.rerun()
-
-        if isinstance(job, dict) and job.get("status") == "running":
-            st.progress(int(job.get("pct", 5)), text=job.get("txt", "⏳ En cours..."))
-            time.sleep(0.8)
-            st.rerun()
-        elif isinstance(job, dict) and job.get("status") == "error":
-            st.error(f"⚠️ Erreur benchmark : {job.get('error')}")
-
-    if isinstance(job, dict) and job.get("status") == "done" and "result" in job:
+    if job.get("status") == "running":
+        st.progress(int(job.get("pct", 5)), text=job.get("txt", "⏳ En cours..."))
+    elif job.get("status") == "error":
+        st.error(f"⚠️ Erreur benchmark : {job.get('error')}")
+    elif job.get("status") == "done" and "result" in job:
         data = job["result"]
         if data.get("scope") == "single":
             res = data["res"]
@@ -195,6 +159,47 @@ def _render_genesis_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
 
                     st.caption("📋 Détail complet par championnat" if fr else "📋 Full Breakdown by League")
                     st.dataframe(df_all, use_container_width=True, hide_index=True)
+
+def _render_genesis_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
+    job = jobs.get("genesis_ab_bench")
+
+    with st.container(border=True):
+        st.markdown(f"**{'🧬 Comparatif Genesis : V9.0 Classic vs V9.1 Adaptive' if fr else '🧬 Genesis Benchmark: V9.0 Classic vs V9.1 Adaptive'}**")
+        st.caption("Exécution en tâche de fond avec suivi en temps réel : vous pouvez changer d'onglet pendant le calcul." if fr else "Background execution with live progress: you can switch tabs while running.")
+
+        scope_opts = [
+            "🎯 1 Championnat ciblé" if fr else "🎯 1 Target League",
+            f"🌍 Toutes les ligues ({len(CHAMPIONNATS)})" if fr else f"🌍 All Leagues ({len(CHAMPIONNATS)})",
+        ]
+        scope_sel = st.radio("Périmètre" if fr else "Scope", scope_opts, horizontal=True, key="bench_scope")
+        is_all = scope_sel.startswith("🌍")
+
+        lig = ""
+        if not is_all:
+            c_opt = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
+            opts = ([c_opt] if has_c else []) + list(CHAMPIONNATS.keys())
+            lig = st.selectbox("🏟️ Championnat cible" if fr else "🏟️ Target League", opts, key="bench_lig")
+
+        c1, c2 = st.columns(2)
+        n_pop = c1.slider("👥 Population" if fr else "👥 Population", 20, 60, 35 if is_all else 45, step=5, key="bench_pop")
+        n_gen = c2.slider("🔄 Générations" if fr else "🔄 Generations", 15, 50, 25 if is_all else 35, step=5, key="bench_gen")
+
+        is_running = isinstance(job, dict) and job.get("status") == "running"
+        btn_lbl = "⏳ Tâche de fond en cours..." if is_running else ("🚀 Lancer le Benchmark en tâche de fond" if fr else "🚀 Run Background Benchmark")
+
+        if st.button(btn_lbl, type="primary", use_container_width=True, disabled=is_running):
+            new_job = {"status": "running", "pct": 2, "txt": "⏳ Initialisation du benchmark..." if fr else "⏳ Initializing benchmark...", "t0": time.time()}
+            jobs["genesis_ab_bench"] = new_job
+            meta_copy = dict(db.get("_v4_meta", {}))
+            t_bg = threading.Thread(
+                target=_run_bench_bg_worker,
+                            args=(new_job, "all" if is_all else "single", lig, cdf, n_pop, n_gen, meta_copy),
+                daemon=True,
+            )
+            t_bg.start()
+            st.rerun()
+
+    _render_bench_live_status(fr, jobs)
 
 def render_backtest(user=None):
     fr, db, jobs = (get_lang() == "fr"), load_db(), _bg_jobs()
