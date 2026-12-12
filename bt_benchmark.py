@@ -75,13 +75,14 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
         job["error"] = str(e)
 
 @st.fragment(run_every=2.0)
-def _render_bench_status(fr: bool, jobs: dict):
+def _poll_running_progress(jobs: dict):
     job = jobs.get("genesis_ab_bench")
-    if not isinstance(job, dict):
-        return
-    if job.get("status") == "running":
+    if isinstance(job, dict) and job.get("status") == "running":
         st.progress(int(job.get("pct", 5)), text=job.get("txt", "⏳ En cours..."))
-        return
+    else:
+        st.rerun()
+
+def _render_bench_results(fr: bool, job: dict):
     if job.get("status") == "error":
         st.error(f"⚠️ Erreur benchmark : {job.get('error')}")
         return
@@ -137,6 +138,8 @@ def _render_bench_status(fr: bool, jobs: dict):
 
 def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
     job = jobs.get("genesis_ab_bench")
+    is_running = isinstance(job, dict) and job.get("status") == "running"
+
     with st.container(border=True):
         st.markdown(f"**{'🧬 Comparatif Genesis : V9.0 Classic vs V9.1 Adaptive' if fr else '🧬 Genesis Benchmark: V9.0 Classic vs V9.1 Adaptive'}**")
         scope_opts = ["🎯 1 Championnat ciblé" if fr else "🎯 1 Target League", f"🌍 Toutes les ligues ({len(CHAMPIONNATS)})" if fr else f"🌍 All Leagues ({len(CHAMPIONNATS)})"]
@@ -152,7 +155,6 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
         n_pop = c1.slider("👥 Population" if fr else "👥 Population", 20, 60, 35 if is_all else 45, step=5, key="bench_pop")
         n_gen = c2.slider("🔄 Générations" if fr else "🔄 Generations", 15, 50, 25 if is_all else 35, step=5, key="bench_gen")
 
-        is_running = isinstance(job, dict) and job.get("status") == "running"
         btn_lbl = "⏳ Tâche de fond en cours..." if is_running else ("🚀 Lancer le Benchmark en tâche de fond" if fr else "🚀 Run Background Benchmark")
         if st.button(btn_lbl, type="primary", use_container_width=True, disabled=is_running):
             new_job = {"status": "running", "pct": 2, "txt": "⏳ Initialisation..." if fr else "⏳ Initializing...", "t0": time.time()}
@@ -161,5 +163,9 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
             t_bg.start()
             st.rerun()
 
-    _render_bench_status(fr, jobs)
-              
+        if is_running:
+            _poll_running_progress(jobs)
+
+    if isinstance(job, dict) and not is_running:
+        _render_bench_results(fr, job)
+        
