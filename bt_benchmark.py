@@ -8,6 +8,16 @@ from bt_core import fetch_odds_df
 from genesis import run_ab_benchmark
 from database import load_db, save_db
 
+def _is_admin_user() -> bool:
+    for k in ("user_id", "user", "username", "pseudo", "login"):
+        val = st.session_state.get(k)
+        if isinstance(val, str) and val.strip().lower() == "frexitony":
+            return True
+    for val in st.session_state.values():
+        if isinstance(val, str) and val.strip().lower() == "frexitony":
+            return True
+    return False
+
 def _compute_universal_profile(champions_map: dict):
     valid = [info for info in champions_map.values() if isinstance(info.get("genes"), (list, tuple)) and len(info["genes"]) == 11]
     if not valid:
@@ -203,7 +213,7 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
     except Exception as e:
         job["status"] = "error"
         job["error"] = str(e)
-        
+
 @st.fragment(run_every=2.0)
 def _poll_running_progress(jobs: dict):
     job = jobs.get("genesis_ab_bench")
@@ -222,6 +232,7 @@ def _render_bench_results(fr: bool, job: dict):
     if job.get("status") != "done" or "result" not in job:
         return
 
+    is_admin = _is_admin_user()
     data = job["result"]
     if data.get("scope") == "single":
         res = data["res"]
@@ -234,18 +245,23 @@ def _render_bench_results(fr: bool, job: dict):
 
         with st.container(border=True):
             st.markdown(f"**🏆 {'Verdict' if fr else 'Winner'} ({data['lig']}) : {winner}** (`{diff_fit:+.4f}` Fitness • `{diff_roi:+.1f}%` ROI)")
-            if st.button("💾 Sauvegarder ce champion & alimenter les migrants" if fr else "💾 Save Champion & Update Migrants", key="save_single_champ", use_container_width=True):
-                payload = {
-                    data["lig"]: {
-                        "genes": win_obj["Genes"],
-                        "fit": win_obj["Fitness"],
-                        "roi": win_obj["ROI (%)"],
-                        "paris": win_obj["Paris"],
-                        "algo": winner,
+            if is_admin:
+                if st.button("💾 Sauvegarder ce champion (Base Globale Admin)" if fr else "💾 Save Champion (Global Admin DB)", key="save_single_champ", use_container_width=True):
+                    payload = {
+                        data["lig"]: {
+                            "genes": win_obj["Genes"],
+                            "fit": win_obj["Fitness"],
+                            "roi": win_obj["ROI (%)"],
+                            "paris": win_obj["Paris"],
+                            "algo": winner,
+                        }
                     }
-                }
-                n_saved, n_mig = _save_champions_to_supabase(payload)
-                st.success(f"✅ Champion enregistré pour {data['lig']} ({n_mig} migrants actifs)." if fr else f"✅ Saved champion for {data['lig']} ({n_mig} active migrants).")
+                    n_saved, n_mig = _save_champions_to_supabase(payload)
+                    st.success(f"✅ Champion enregistré dans la base globale ({n_mig} migrants actifs)." if fr else f"✅ Saved champion to global DB ({n_mig} active migrants).")
+            else:
+                if st.button("📌 Appliquer ce champion à ma session" if fr else "📌 Apply Champion to My Session", key="save_local_champ", use_container_width=True):
+                    st.session_state.setdefault("_local_genesis_champions", {})[data["lig"]] = list(win_obj["Genes"])
+                    st.success("✅ Champion actif pour votre session en cours (la base globale reste protégée)." if fr else "✅ Champion active for your current session (global DB protected).")
 
             df_comp = pd.DataFrame({
                 "Fitness": [c_data["Fitness"], a_data["Fitness"]],
@@ -277,9 +293,12 @@ def _render_bench_results(fr: bool, job: dict):
             winner_glob = "V9.1 Adaptive" if data["avg_fit_a"] >= data["avg_fit_c"] else "V9.0 Classic"
             st.markdown(f"**🌍 {'Verdict Global' if fr else 'Global Verdict'} ({tot_tested} ligues) : {winner_glob}**")
 
-            if champs and st.button(f"💾 Sauvegarder les {len(champs)} champions + profil Universel (38e)" if fr else f"💾 Save {len(champs)} Champions + Universal (38th)", type="primary", key="save_all_champs", use_container_width=True):
-                n_saved, n_mig = _save_champions_to_supabase(champs, univ)
-                st.success(f"✅ {n_saved} champions + profil Universel enregistrés ({n_mig} migrants actifs) !" if fr else f"✅ {n_saved} champions + Universal profile saved ({n_mig} active migrants)!")
+            if is_admin:
+                if champs and st.button(f"💾 Sauvegarder les {len(champs)} champions + profil Universel (Admin)" if fr else f"💾 Save {len(champs)} Champions + Universal (Admin)", type="primary", key="save_all_champs", use_container_width=True):
+                    n_saved, n_mig = _save_champions_to_supabase(champs, univ)
+                    st.success(f"✅ {n_saved} champions + profil Universel enregistrés ({n_mig} migrants actifs) !" if fr else f"✅ {n_saved} champions + Universal profile saved ({n_mig} active migrants)!")
+            else:
+                st.info("🔒 Mode consultation : la sauvegarde sur la base globale est réservée à l'administrateur." if fr else "🔒 Read-only mode: saving to the global database is restricted to the administrator.")
 
             df_glob = pd.DataFrame({
                 "Ligues gagnées" if fr else "Leagues Won": [data["wins_c"], data["wins_a"]],
@@ -304,6 +323,17 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
 
     with st.container(border=True):
         st.markdown(f"**{'🧬 Comparatif Genesis : V9.0 Classic vs V9.1 Adaptive' if fr else '🧬 Genesis Benchmark: V9.0 Classic vs V9.1 Adaptive'}**")
+        with st.expander("ℹ️ Comment lire ce comparatif ?" if fr else "ℹ️ How to read this benchmark?"):
+            st.markdown(
+                "- **Fitness** : note globale combinant la précision des probabilités et la rentabilité. Plus elle est élevée, plus l'IA est fiable sur ce championnat.\n"
+                "- **ROI (%)** : rendement historique simulé sur les paris détectés.\n"
+                "- **V9.0 vs V9.1** : chaque championnat possède ses propres caractéristiques ; l'application sélectionne automatiquement le vainqueur."
+                if fr else
+                "- **Fitness**: combined score of probability accuracy and profitability. Higher means more reliable on this league.\n"
+                "- **ROI (%)**: simulated historical return on detected value bets.\n"
+                "- **V9.0 vs V9.1**: each league has its own dynamics; the app automatically selects the winner."
+            )
+
         scope_opts = ["🎯 1 Championnat ciblé" if fr else "🎯 1 Target League", f"🌍 Toutes les ligues ({len(CHAMPIONNATS)})" if fr else f"🌍 All Leagues ({len(CHAMPIONNATS)})"]
         scope_sel = st.radio("Périmètre" if fr else "Scope", scope_opts, horizontal=True, key="bench_scope")
         is_all = scope_sel.startswith("🌍")
@@ -337,3 +367,4 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
 
     if isinstance(job, dict) and not is_running:
         _render_bench_results(fr, job)
+        
