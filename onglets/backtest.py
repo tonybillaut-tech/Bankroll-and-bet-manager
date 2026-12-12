@@ -87,7 +87,7 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
     except Exception as e:
         job["status"] = "error"
         job["error"] = str(e)
-    def _render_genesis_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
+def _render_genesis_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
         job = jobs.get("genesis_ab_bench")
 
     with st.container(border=True):
