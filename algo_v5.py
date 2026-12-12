@@ -99,10 +99,11 @@ def run_evolution(df_sub, n_pop=40, n_gen=18, seed_genome=None):
                 pv, pn, pd_p, _, _ = predict_with_genome(ind, f)
                 p_map = {'H': pv / 100.0, 'D': pn / 100.0, 'A': pd_p / 100.0}
                 log_loss += math.log(max(0.05, p_map[t]))
-                if pv > 35.0 and ch > (100.0 / pv) * 1.10 and 1.85 <= ch <= 3.50:
+                top_p = max(pv, pd_p)
+                if pv == top_p and pv > 35.0 and ch > (100.0 / pv) * 1.10 and 1.85 <= ch <= 3.50:
                     bets += 1
                     profit += (ch - 1.0) if t == 'H' else (-1.0 if t == 'A' else 0.0)
-                elif pd_p > 35.0 and ca > (100.0 / pd_p) * 1.10 and 1.85 <= ca <= 3.50:
+                elif pd_p == top_p and pd_p > 35.0 and ca > (100.0 / pd_p) * 1.10 and 1.85 <= ca <= 3.50:
                     bets += 1
                     profit += (ca - 1.0) if t == 'A' else (-1.0 if t == 'H' else 0.0)
             roi_bonus = (profit / max(5, bets)) * 18.0 if bets >= 6 else -5.0
