@@ -88,7 +88,7 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
         job["status"] = "error"
         job["error"] = str(e)
     def _render_genesis_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
-    job = jobs.get("genesis_ab_bench")
+        job = jobs.get("genesis_ab_bench")
 
     with st.container(border=True):
         st.markdown(f"**{'🧬 Comparatif Genesis : V9.0 Classic vs V9.1 Adaptive' if fr else '🧬 Genesis Benchmark: V9.0 Classic vs V9.1 Adaptive'}**")
