@@ -227,7 +227,7 @@ def evolve_genesis(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35, s
         g, roi, p, _ = _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng)
         return g, roi, p
 
-def run_ab_benchmark(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35, seed=42):
+def run_ab_benchmark(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35, seed=42, progress_cb=None):
     df_sub = df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']).tail(220).reset_index(drop=True)
     rng = np.random.default_rng(seed)
     pop_init, feats, targets, odds = _build_initial_pop_and_dataset(df_sub, seed_genes, migrant_pool, n_pop, rng)
@@ -235,16 +235,19 @@ def run_ab_benchmark(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35,
     if len(feats) < 25:
         fb = tuple(float(x) for x in seed_genes) if (seed_genes and len(seed_genes) == 11) else _DEF_GENES
         return {
-            "Classic (V9.0)": {"Fitness": 0.0, "ROI (%)": 0.0, "Paris": 0, "Genes": fb},
-            "Adaptive (V9.1)": {"Fitness": 0.0, "ROI (%)": 0.0, "Paris": 0, "Genes": fb}
+            "Classic (V9.0)": {"Fitness": 0.0, "ROI (%)": 0.0, "Paris": 0, "Genes": fb, "hist_fit": [], "hist_roi": []},
+            "Adaptive (V9.1)": {"Fitness": 0.0, "ROI (%)": 0.0, "Paris": 0, "Genes": fb, "hist_fit": [], "hist_roi": []}
         }
 
-    g_c, roi_c, p_c, fit_c = _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng)
-    g_a, roi_a, p_a, fit_a = _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng)
+    cb_c = (lambda g, tot: progress_cb("V9.0 Classic", g, tot)) if progress_cb else None
+    cb_a = (lambda g, tot: progress_cb("V9.1 Adaptive", g, tot)) if progress_cb else None
+
+    g_c, roi_c, p_c, fit_c, hfit_c, hroi_c = _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=cb_c)
+    g_a, roi_a, p_a, fit_a, hfit_a, hroi_a = _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=cb_a)
 
     return {
-        "Classic (V9.0)": {"Fitness": round(fit_c, 4), "ROI (%)": roi_c, "Paris": p_c, "Genes": g_c},
-        "Adaptive (V9.1)": {"Fitness": round(fit_a, 4), "ROI (%)": roi_a, "Paris": p_a, "Genes": g_a}
+        "Classic (V9.0)": {"Fitness": round(fit_c, 4), "ROI (%)": roi_c, "Paris": p_c, "Genes": g_c, "hist_fit": hfit_c, "hist_roi": hroi_c},
+        "Adaptive (V9.1)": {"Fitness": round(fit_a, 4), "ROI (%)": roi_a, "Paris": p_a, "Genes": g_a, "hist_fit": hfit_a, "hist_roi": hroi_a}
     }
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -252,7 +255,7 @@ def _evolve_v9_cached(df_hash, df_sub, migrants_t):
     g, _, _ = evolve_genesis(df_sub, migrant_pool=list(migrants_t), n_pop=30, n_gen=20)
     return g
 
-def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=None, migrant_pool=None):
+def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=None, migrant_pool=None, pool_migrants=None):
     sub = df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']).tail(220).reset_index(drop=True)
     if len(sub) < 35:
         return {"p1": 0.40, "pn": 0.30, "p2": 0.30, "lam_h": 1.3, "lam_a": 1.1, "edge_gate": 1.12}
@@ -269,7 +272,8 @@ def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=No
     if genesis_genes and len(genesis_genes) == 11:
         g_use = tuple(float(x) for x in genesis_genes)
     else:
-        m_tup = tuple(tuple(float(y) for y in x) for x in (migrant_pool or []))
+        raw_pool = pool_migrants if pool_migrants is not None else migrant_pool
+        m_tup = tuple(tuple(float(y) for y in x) for x in (raw_pool or []))
         dh = f"v9_{len(sub)}_{sub.iloc[-1]['HomeTeam']}_{sub.iloc[-1]['AwayTeam']}"
         g_use = _evolve_v9_cached(dh, sub, m_tup)
 
