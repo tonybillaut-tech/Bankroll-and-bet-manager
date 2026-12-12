@@ -183,8 +183,7 @@ def _render_bench_results(fr: bool, job: dict):
                 df_all = pd.DataFrame(rows)
                 _draw_static_chart(df_all.set_index("Ligue")[["ROI V9.0 (%)", "ROI V9.1 (%)"]], "ROI (%)")
                 st.dataframe(df_all, use_container_width=True, hide_index=True)
-
-def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
+            def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
     job = jobs.get("genesis_ab_bench")
     is_running = isinstance(job, dict) and job.get("status") == "running"
 
@@ -197,8 +196,8 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
         if not is_all:
             c_opt = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
             opts = ([c_opt] if has_c else []) + list(CHAMPIONNATS.keys())
-            lig = st.selectbox("🏟️ Championnat cible" if fr else "🏟️ Target League", opts, key="bench_lig")
-            st.html("<style>div[data-baseweb='select'] input { pointer-events: none !important; caret-color: transparent !important; }</style>")
+            with st.expander("🏟️ Championnat cible" if fr else "🏟️ Target League", expanded=True):
+                lig = st.pills("🏟️ Championnat cible", opts, default=opts[0], selection_mode="single", label_visibility="collapsed", key="bench_lig") or opts[0]
 
         c1, c2 = st.columns(2)
         n_pop = c1.slider("👥 Population" if fr else "👥 Population", 20, 60, 35 if is_all else 45, step=5, key="bench_pop")
@@ -223,4 +222,4 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
 
     if isinstance(job, dict) and not is_running:
         _render_bench_results(fr, job)
-        
+            
