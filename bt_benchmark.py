@@ -183,7 +183,7 @@ def _render_bench_results(fr: bool, job: dict):
                 df_all = pd.DataFrame(rows)
                 _draw_static_chart(df_all.set_index("Ligue")[["ROI V9.0 (%)", "ROI V9.1 (%)"]], "ROI (%)")
                 st.dataframe(df_all, use_container_width=True, hide_index=True)
-            def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
+def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
     job = jobs.get("genesis_ab_bench")
     is_running = isinstance(job, dict) and job.get("status") == "running"
 
