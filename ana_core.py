@@ -39,7 +39,7 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     if eq1 not in teams_s or eq2 not in teams_s:
         df_s = df.reset_index(drop=True)
     if "V9" in algo:
-        gn = predict_v9_genesis(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, genesis_genes=v4c.get("genesis_genes"), pool_migrants=v4c.get("_v9_migrants"))
+        gn = predict_v9_genesis(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, genesis_genes=v4c.get("genesis_genes"), migrant_pool=v4c.get("_v9_migrants"))
         if gn:
             return _safe_probs((gn["p1"]*100.0, gn["pn"]*100.0, gn["p2"]*100.0, gn["lam_h"], gn["lam_a"], "🧬 Genesis • Évolution inter-ligues (11 gènes)"))
     if "V8" in algo:
@@ -76,10 +76,12 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
         t1, tn, t2, _, _, _ = eval_match(name_m, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c)
         tot = max(1.0, t1 + tn + t2)
         if dnb:
-            cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1*(cn-1)/cn), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2*(cn-1)/cn)]
+            cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1*(cn-1)/cn, t1), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2*(cn-1)/cn, t2)]
         else:
-            cands = [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1), ("Match Nul (N)", tot/max(1.0, tn), cn), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2)]
-        vbs = [(round(((cr / ct) - 1.0) * 100.0, 1), lbl, round(ct, 2), cr) for lbl, ct, cr in cands if ((cr / ct) - 1.0) * 100.0 >= 8.0 and cr >= 1.50]
-        out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": max(vbs, default=None)})
+            cands = [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1, t1), ("Match Nul (N)", tot/max(1.0, tn), cn, tn), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2, t2)]
+        top_lbl, top_ct, top_cr, _ = max(cands, key=lambda x: x[3])
+        edge_top = ((top_cr / top_ct) - 1.0) * 100.0
+        vb = (round(edge_top, 1), top_lbl, round(top_ct, 2), top_cr) if (edge_top >= 8.0 and top_cr >= 1.50) else None
+        out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": vb})
     return out
-                               
+    
