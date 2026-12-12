@@ -101,8 +101,12 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
     else:
         plist.append(entry)
 
-    save_db({uid: target})
-    st.session_state["flash_msg"] = msg
+    if save_db({uid: target}):
+        st.session_state["flash_msg"] = msg
+    else:
+        db_err = st.session_state.pop("last_db_err", "erreur inconnue")
+        st.session_state["flash_msg"] = f"⚠️ Échec sauvegarde ({db_err})"
+        
 
 def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool, pr_m: float = 0.0):
     r_pct = float(st.session_state.get("risque_max", (u or {}).get("risque_max") or 5.0))
