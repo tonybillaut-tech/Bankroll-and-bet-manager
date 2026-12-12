@@ -20,7 +20,7 @@ def _sb_headers():
 
 def load_db():
     try:
-        r = requests.get(f"{SUPABASE_URL}/rest/v1/smartstake_users?select=*", headers=_sb_headers(), timeout=8)
+        r = requests.get(f"{SUPABASE_URL}/rest/v1/smartstake_users?select=*", headers=_sb_headers(), timeout=10)
         if r.status_code == 200:
             db = {}
             for row in r.json():
@@ -42,16 +42,27 @@ def load_db():
     return {}
 
 def save_db(data):
+    if not isinstance(data, dict):
+        return False
+    only_meta = list(data.keys()) == ["_v4_meta"]
+    ok_all = True
     try:
         for uid, udata in data.items():
             if uid == "_v4_meta":
-                requests.post(
+                if not only_meta:
+                    continue
+                r = requests.post(
                     f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
                     headers=_sb_headers(),
                     json={"user_id": "_v4_meta", "v4_meta": udata},
-                    timeout=8
+                    timeout=12
                 )
+                if r.status_code not in (200, 201, 204):
+                    ok_all = False
+                    st.error(f"Erreur Supabase (_v4_meta {r.status_code}) : {r.text[:180]}")
             else:
+                if not isinstance(udata, dict):
+                    continue
                 p_list = udata.get("paris") if isinstance(udata.get("paris"), list) else []
                 body = {
                     "user_id": str(uid),
@@ -61,14 +72,19 @@ def save_db(data):
                     "essai": int(udata.get("essai") or 0),
                     "pin_hash": str(udata.get("pin_hash") or "")
                 }
-                requests.post(
+                r = requests.post(
                     f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
                     headers=_sb_headers(),
                     json=body,
-                    timeout=8
+                    timeout=12
                 )
+                if r.status_code not in (200, 201, 204):
+                    ok_all = False
+                    st.error(f"Erreur Supabase ({uid} {r.status_code}) : {r.text[:180]}")
     except Exception as e:
+        ok_all = False
         st.error(f"Erreur sauvegarde Supabase : {e}")
+    return ok_all
 
 def redeem_vip_code(code: str, user_id: str) -> bool:
     c_clean = code.strip().upper()
