@@ -96,8 +96,10 @@ def evolve_oracle(df, v4c=None, seed_oracle=None, n_iter=55):
             y = (1.0, 0.0, 0.0) if ftr == "H" else ((0.0, 1.0, 0.0) if ftr == "D" else (0.0, 0.0, 1.0))
             brier_s += (r["p1"] - y[0]) ** 2 + (r["pn"] - y[1]) ** 2 + (r["p2"] - y[2]) ** 2
             t3v, t3d = max(0.01, r["p1"]), max(0.01, r["p2"])
+            top_p = max(t3v, t3d)
             for side, ct, cr in [("H", 1.0 + t3d / t3v, c1_o * (cn_o - 1.0) / cn_o), ("A", 1.0 + t3v / t3d, c2_o * (cn_o - 1.0) / cn_o)]:
-                if cr > ct * 1.10 and 1.90 <= cr <= 3.50 and cap > 1.0:
+                p_side = t3v if side == "H" else t3d
+                if p_side == top_p and cr > ct * 1.10 and 1.90 <= cr <= 3.50 and cap > 1.0:
                     cr_safe = max(1.01, float(cr))
                     mise = min(cap, ((cap / 20.0) / (cr_safe - 1.0)) * (float(ct) / cr_safe))
                     paris += 1; mise_tot += mise
