@@ -77,7 +77,7 @@ def _save_champions_to_supabase(champions_map: dict):
     save_db({"_v4_meta": meta})
     st.cache_data.clear()
     return len(ranked), len(meta["_v9_migrants"])
-    
+
 def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, n_gen: int, meta: dict):
     try:
         migrants = meta.get("_v9_migrants", [])
@@ -160,17 +160,16 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
     except Exception as e:
         job["status"] = "error"
         job["error"] = str(e)
-
-@st.fragment(run_every=2.0)
+        @st.fragment(run_every=2.0)
 def _poll_running_progress(jobs: dict):
     job = jobs.get("genesis_ab_bench")
     if isinstance(job, dict) and job.get("status") == "running":
         st.progress(int(job.get("pct", 5)), text=job.get("txt", "⏳ En cours..."))
     else:
         st.rerun()
-        
- def _render_bench_results(fr: bool, job: dict):
-     if job.get("status") == "stopped":
+
+def _render_bench_results(fr: bool, job: dict):
+    if job.get("status") == "stopped":
         st.warning("🛑 Simulation arrêtée." if fr else "🛑 Simulation stopped.")
         return
     if job.get("status") == "error":
@@ -278,3 +277,4 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
 
     if isinstance(job, dict) and not is_running:
         _render_bench_results(fr, job)
+        
