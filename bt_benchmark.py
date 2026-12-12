@@ -160,7 +160,8 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
     except Exception as e:
         job["status"] = "error"
         job["error"] = str(e)
-        @st.fragment(run_every=2.0)
+        
+@st.fragment(run_every=2.0)
 def _poll_running_progress(jobs: dict):
     job = jobs.get("genesis_ab_bench")
     if isinstance(job, dict) and job.get("status") == "running":
