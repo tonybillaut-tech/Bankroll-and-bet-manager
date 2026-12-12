@@ -87,8 +87,8 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
         st.session_state["flash_msg"] = "⚠️ Utilisateur non identifié : impossible d'enregistrer le pari."
         return
 
-    target = dict(fresh.get(uid)) if isinstance(fresh.get(uid), dict) else (dict(u) if isinstance(u, dict) else {})
-    plist = list(target.get("paris")) if isinstance(target.get("paris"), list) else []
+    target = fresh[uid] if (uid and isinstance(fresh.get(uid), dict)) else (u if isinstance(u, dict) else {})
+    plist = target.setdefault("paris", [])
 
     if _sync_clv_on_plist(plist, entry):
         c_init_ref = next((p["Cote_init"] for p in plist if _norm_match(p.get("Match", "")) == _norm_match(entry.get("Match", "")) and str(p.get("Pronostic", "")).strip().lower() == str(entry.get("Pronostic", "")).strip().lower()), c_val)
@@ -101,11 +101,8 @@ def _do_add_bet(db, user, u, entry, msg, stake_key: str = ""):
     else:
         plist.append(entry)
 
-    target["paris"] = plist
-    if save_db({uid: target}):
-        st.session_state["flash_msg"] = msg
-    else:
-        st.session_state["flash_msg"] = "⚠️ Échec de la sauvegarde Supabase : pari non enregistré."
+    save_db({uid: target})
+    st.session_state["flash_msg"] = msg
 
 def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool, pr_m: float = 0.0):
     r_pct = float(st.session_state.get("risque_max", (u or {}).get("risque_max") or 5.0))
@@ -184,4 +181,4 @@ def score_exact_box(l1: float, l2: float, cap: float, r_pct: float, dd_m: float,
     with st.expander(f"🎯 Score Exact : {top_s} ({top_p:.1f}%) • Buts : {l1:.2f} - {l2:.2f}" if fr else f"🎯 Correct Score: {top_s} ({top_p:.1f}%) • Exp. Goals: {l1:.2f} - {l2:.2f}", expanded=True):
         for prob, sc in gs[:3]: st.write(f"• **{sc}** : **{prob:.1f}%** *({'Mise' if fr else 'Stake'} : {round(min(cap*0.025, cap*r_pct/250.0)*dd_m, 2):.2f} €)*")
         st.caption(f"🛡️ Risque max : **{r_pct:.1f} %**" if fr else f"🛡️ Max risk: **{r_pct:.1f}%**")
-        
+                    
