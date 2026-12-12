@@ -13,15 +13,28 @@ def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
-        fig, ax = plt.subplots(figsize=(6.5, 2.8), dpi=150)
+        fig, ax = plt.subplots(figsize=(6.5, 2.9), dpi=150)
         fig.patch.set_facecolor("#0f172a")
         ax.set_facecolor("#0f172a")
         colors = ["#60a5fa", "#34d399"]
+        x_pos = range(len(df_plot))
+
         for idx, col in enumerate(df_plot.columns):
-            ax.plot(df_plot.index, df_plot[col], label=col, linewidth=2.2, color=colors[idx % len(colors)])
+            ax.plot(x_pos, df_plot[col].values, label=col, linewidth=2.2, color=colors[idx % len(colors)])
+
         ax.tick_params(colors="#cbd5e1", labelsize=8)
-        if len(df_plot) > 12 and df_plot.index.dtype == "object":
-            ax.tick_params(axis="x", rotation=45, labelsize=6)
+        if df_plot.index.dtype == "object" and len(df_plot) > 10:
+            clean_lbls = [str(lbl).split(" ", 1)[-1][:12] for lbl in df_plot.index]
+            step = max(1, len(clean_lbls) // 9)
+            ticks = list(range(0, len(clean_lbls), step))
+            ax.set_xticks(ticks)
+            ax.set_xticklabels([clean_lbls[i] for i in ticks], rotation=35, ha="right", fontsize=7)
+        else:
+            step = max(1, len(df_plot) // 10)
+            ticks = list(range(0, len(df_plot), step))
+            ax.set_xticks(ticks)
+            ax.set_xticklabels([str(df_plot.index[i]) for i in ticks], fontsize=7.5)
+
         ax.grid(True, linestyle="--", alpha=0.25, color="#475569")
         for spine in ax.spines.values():
             spine.set_visible(False)
@@ -183,7 +196,7 @@ def _render_bench_results(fr: bool, job: dict):
                 df_all = pd.DataFrame(rows)
                 _draw_static_chart(df_all.set_index("Ligue")[["ROI V9.0 (%)", "ROI V9.1 (%)"]], "ROI (%)")
                 st.dataframe(df_all, use_container_width=True, hide_index=True)
-def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
+                def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
     job = jobs.get("genesis_ab_bench")
     is_running = isinstance(job, dict) and job.get("status") == "running"
 
@@ -222,4 +235,4 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
 
     if isinstance(job, dict) and not is_running:
         _render_bench_results(fr, job)
-            
+        
