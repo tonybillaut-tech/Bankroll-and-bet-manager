@@ -27,7 +27,7 @@ def _clean_json(obj):
 
 def load_db():
     try:
-        r = requests.get(f"{SUPABASE_URL}/rest/v1/smartstake_users?select=*", headers=_sb_headers(), timeout=10)
+        r = requests.get(f"{SUPABASE_URL}/rest/v1/smartstake_users?select=*", headers=_sb_headers(), timeout=15)
         if r.status_code == 200:
             db = {}
             for row in r.json():
@@ -62,11 +62,11 @@ def save_db(data):
                     f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
                     headers=_sb_headers(),
                     json=_clean_json({"user_id": "_v4_meta", "v4_meta": udata}),
-                    timeout=12
+                    timeout=15
                 )
                 if r.status_code not in (200, 201, 204):
                     ok_all = False
-                    st.error(f"Erreur Supabase (_v4_meta {r.status_code}) : {r.text[:180]}")
+                    st.session_state["last_db_err"] = f"Supabase _v4_meta ({r.status_code}): {r.text[:140]}"
             else:
                 if not isinstance(udata, dict):
                     continue
@@ -79,18 +79,25 @@ def save_db(data):
                     "essai": int(udata.get("essai") or 0),
                     "pin_hash": str(udata.get("pin_hash") or "")
                 })
-                r = requests.post(
-                    f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
-                    headers=_sb_headers(),
+                r = requests.patch(
+                    f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq.{uid}",
+                    headers={**_sb_headers(), "Prefer": "return=representation"},
                     json=body,
-                    timeout=12
+                    timeout=15
                 )
+                if r.status_code in (200, 204) and isinstance(r.json(), list) and len(r.json()) == 0:
+                    r = requests.post(
+                        f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
+                        headers=_sb_headers(),
+                        json=body,
+                        timeout=15
+                    )
                 if r.status_code not in (200, 201, 204):
                     ok_all = False
-                    st.error(f"Erreur Supabase ({uid} {r.status_code}) : {r.text[:180]}")
+                    st.session_state["last_db_err"] = f"Supabase {uid} ({r.status_code}): {r.text[:140]}"
     except Exception as e:
         ok_all = False
-        st.error(f"Erreur sauvegarde Supabase : {e}")
+        st.session_state["last_db_err"] = f"Exception Supabase: {e}"
     return ok_all
 
 def redeem_vip_code(code: str, user_id: str) -> bool:
@@ -112,4 +119,4 @@ def redeem_vip_code(code: str, user_id: str) -> bool:
     except Exception as e:
         st.warning(f"Détail : {e}")
     return False
-    
+                
