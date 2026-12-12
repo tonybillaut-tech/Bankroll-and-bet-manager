@@ -14,10 +14,15 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
             job["txt"] = f"⏳ Chargement des cotes ({lig})..."
             is_c = lig.startswith("📂")
             df_target = cdf.copy() if is_c else fetch_odds_df(CHAMPIONNATS[lig])
+            if job.get("stop"):
+                job["status"] = "stopped"
+                return
             meta_key = "CUSTOM_CSV" if is_c else lig
             seed_g = meta.get(meta_key, {}).get("genesis_genes")
 
             def _cb(algo_name, g, tot):
+                if job.get("stop"):
+                    raise InterruptedError("stopped")
                 base = 10 if "V9.0" in algo_name else 55
                 job["pct"] = min(98, base + int((g / max(1, tot)) * 42))
                 job["txt"] = f"⏳ {algo_name} • Génération {g}/{tot} ({lig})..."
@@ -31,6 +36,9 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
             wins_a = wins_c = 0
 
             for idx, (l_name, l_code) in enumerate(ligues_list, 1):
+                if job.get("stop"):
+                    job["status"] = "stopped"
+                    return
                 job["pct"] = max(2, int(((idx - 1) / tot_l) * 96))
                 job["txt"] = f"⏳ [{idx}/{tot_l}] Benchmark {l_name}..."
                 df_l = fetch_odds_df(l_code)
@@ -70,6 +78,8 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
         job["pct"] = 100
         job["txt"] = "✅ Terminé !"
         job["status"] = "done"
+    except InterruptedError:
+        job["status"] = "stopped"
     except Exception as e:
         job["status"] = "error"
         job["error"] = str(e)
@@ -83,6 +93,9 @@ def _poll_running_progress(jobs: dict):
         st.rerun()
 
 def _render_bench_results(fr: bool, job: dict):
+    if job.get("status") == "stopped":
+        st.warning("🛑 Simulation arrêtée." if fr else "🛑 Simulation stopped.")
+        return
     if job.get("status") == "error":
         st.error(f"⚠️ Erreur benchmark : {job.get('error')}")
         return
@@ -155,17 +168,23 @@ def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
         n_pop = c1.slider("👥 Population" if fr else "👥 Population", 20, 60, 35 if is_all else 45, step=5, key="bench_pop")
         n_gen = c2.slider("🔄 Générations" if fr else "🔄 Generations", 15, 50, 25 if is_all else 35, step=5, key="bench_gen")
 
-        btn_lbl = "⏳ Tâche de fond en cours..." if is_running else ("🚀 Lancer le Benchmark en tâche de fond" if fr else "🚀 Run Background Benchmark")
-        if st.button(btn_lbl, type="primary", use_container_width=True, disabled=is_running):
-            new_job = {"status": "running", "pct": 2, "txt": "⏳ Initialisation..." if fr else "⏳ Initializing...", "t0": time.time()}
-            jobs["genesis_ab_bench"] = new_job
-            t_bg = threading.Thread(target=_run_bench_bg_worker, args=(new_job, "all" if is_all else "single", lig, cdf, n_pop, n_gen, dict(db.get("_v4_meta", {}))), daemon=True)
-            t_bg.start()
-            st.rerun()
-
-        if is_running:
+        if not is_running:
+            btn_lbl = "🚀 Lancer le Benchmark en tâche de fond" if fr else "🚀 Run Background Benchmark"
+            if st.button(btn_lbl, type="primary", use_container_width=True):
+                new_job = {"status": "running", "stop": False, "pct": 2, "txt": "⏳ Initialisation..." if fr else "⏳ Initializing...", "t0": time.time()}
+                jobs["genesis_ab_bench"] = new_job
+                t_bg = threading.Thread(target=_run_bench_bg_worker, args=(new_job, "all" if is_all else "single", lig, cdf, n_pop, n_gen, dict(db.get("_v4_meta", {}))), daemon=True)
+                t_bg.start()
+                st.rerun()
+        else:
+            b1, b2 = st.columns([2, 1])
+            b1.button("⏳ Tâche en cours..." if fr else "⏳ Running...", disabled=True, use_container_width=True)
+            if b2.button("🛑 Arrêter" if fr else "🛑 Stop", type="secondary", use_container_width=True):
+                job["stop"] = True
+                job["status"] = "stopped"
+                st.rerun()
             _poll_running_progress(jobs)
 
     if isinstance(job, dict) and not is_running:
         _render_bench_results(fr, job)
-        
+                
