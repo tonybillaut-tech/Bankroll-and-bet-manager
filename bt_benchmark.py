@@ -170,7 +170,7 @@ def _poll_running_progress(jobs: dict):
         st.rerun()
         
  def _render_bench_results(fr: bool, job: dict):
-    if job.get("status") == "stopped":
+     if job.get("status") == "stopped":
         st.warning("🛑 Simulation arrêtée." if fr else "🛑 Simulation stopped.")
         return
     if job.get("status") == "error":
