@@ -20,10 +20,17 @@ def _dd_factor(u):
 def render_analyse(*args):
     fr, db = (get_lang() == "fr"), load_db()
     user, is_pro_f, cap_arg = "", False, None
+    if len(args) >= 2 and isinstance(args[1], str) and args[1].strip():
+        user = args[1].strip()
     if isinstance(db, dict):
         vu = {k.lower(): k for k in db if k != "_v4_meta"}
-        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")] + list(st.session_state.values()):
-            if isinstance(v, str) and v.strip().lower() in vu: user = vu[v.strip().lower()]; break
+        if user and user.lower() in vu:
+            user = vu[user.lower()]
+        elif not user:
+            for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")] + list(st.session_state.values()):
+                if isinstance(v, str) and v.strip().lower() in vu:
+                    user = vu[v.strip().lower()]
+                    break
     for a in args:
         if a is True or (isinstance(a, dict) and a.get("is_pro")): is_pro_f = True
         elif isinstance(a, (int, float)) and not isinstance(a, bool): cap_arg = float(a)
@@ -129,6 +136,5 @@ def render_analyse(*args):
 
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
-        
+    
