@@ -1,103 +1,158 @@
-import json, requests, hashlib
+import json
+import math
+import time
+import hashlib
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 import streamlit as st
 
 SUPABASE_ID = "tnvjjzyssyeyvipqltws"
 SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRudmpqenlzc3lleXZpcHFsdHdzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1Njk4NTYsImV4cCI6MjExMTE0NTg1Nn0.9VXz2mIHj-jcBfZvZWoTBIF0zSsVb3aDXoKP2P0Q7F8"
 SUPABASE_URL = "".join(["ht", "tps:", "//", SUPABASE_ID, ".supa", "base.", "co"])
 
+def _get_http_session() -> requests.Session:
+    sess = requests.Session()
+    retry = Retry(
+        total=3,
+        backoff_factor=0.6,
+        status_forcelist=(408, 429, 500, 502, 503, 504),
+        allowed_methods=("GET", "POST", "PATCH"),
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    sess.mount("https://", adapter)
+    sess.mount("http://", adapter)
+    return sess
+
+_HTTP = _get_http_session()
+
 def hash_pin(pin: str) -> str:
     if not pin:
         return ""
     return hashlib.sha256(f"smartstake_salt_{pin.strip()}".encode("utf-8")).hexdigest()
 
-def _sb_headers():
+def _sb_headers(prefer: str = "resolution=merge-duplicates,return=minimal"):
     return {
         "apikey": SUPABASE_KEY,
         "Authorization": f"Bearer {SUPABASE_KEY}",
         "Content-Type": "application/json",
-        "Prefer": "resolution=merge-duplicates"
+        "Prefer": prefer,
     }
 
+def _sanitize_value(v):
+    if hasattr(v, "item"):
+        v = v.item()
+    if isinstance(v, float):
+        if math.isnan(v) or math.isinf(v):
+            return 0.0
+        return v
+    if isinstance(v, dict):
+        return {str(k): _sanitize_value(val) for k, val in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_sanitize_value(x) for x in v]
+    if v is None or isinstance(v, (str, int, bool)):
+        return v
+    return str(v)
+
 def _clean_json(obj):
-    def _conv(x):
-        if hasattr(x, "item"):
-            return x.item()
-        return str(x)
-    return json.loads(json.dumps(obj, default=_conv))
+    return json.loads(json.dumps(_sanitize_value(obj)))
 
 def load_db():
     try:
-        r = requests.get(f"{SUPABASE_URL}/rest/v1/smartstake_users?select=*", headers=_sb_headers(), timeout=15)
+        r = _HTTP.get(
+            f"{SUPABASE_URL}/rest/v1/smartstake_users?select=*",
+            headers=_sb_headers(prefer="return=representation"),
+            timeout=15,
+        )
         if r.status_code == 200:
             db = {}
             for row in r.json():
-                uid = row["user_id"]
+                uid = row.get("user_id")
+                if not uid:
+                    continue
                 if uid == "_v4_meta":
                     db["_v4_meta"] = row.get("v4_meta") or {}
                 else:
                     p_raw = row.get("paris")
                     db[uid] = {
-                        "capital_depart": row.get("capital_depart", 20.0),
+                        "capital_depart": float(row.get("capital_depart") or 20.0),
                         "paris": p_raw if isinstance(p_raw, list) else [],
                         "is_pro": bool(row.get("is_pro", False)),
                         "essai": int(row.get("essai") or 0),
-                        "pin_hash": row.get("pin_hash", "")
+                        "pin_hash": str(row.get("pin_hash") or ""),
                     }
+            st.session_state["last_db_err"] = ""
             return db
-    except Exception:
-        pass
+        st.session_state["last_db_err"] = f"Lecture Supabase ({r.status_code}): {r.text[:140]}"
+    except Exception as e:
+        st.session_state["last_db_err"] = f"Erreur lecture Supabase: {e}"
     return {}
 
+def _upsert_row(payload: dict) -> tuple[bool, str]:
+    url = f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id"
+    clean_payload = _clean_json(payload)
+    last_err = ""
+    for attempt in range(3):
+        try:
+            r = _HTTP.post(url, headers=_sb_headers(), json=clean_payload, timeout=15)
+            if r.status_code in (200, 201, 204):
+                return True, ""
+            last_err = f"HTTP {r.status_code}: {r.text[:160]}"
+        except Exception as e:
+            last_err = f"{type(e).__name__}: {e}"
+        if attempt < 2:
+            time.sleep(0.5 * (attempt + 1))
+    return False, last_err
+
 def save_db(data):
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or not data:
+        st.session_state["last_db_err"] = "Données de sauvegarde vides ou invalides."
         return False
+
     only_meta = list(data.keys()) == ["_v4_meta"]
+    active_uid = None
+    for k in ("user_id", "user", "username", "pseudo", "login"):
+        val = st.session_state.get(k)
+        if isinstance(val, str) and val.strip():
+            active_uid = val.strip()
+            break
+
     ok_all = True
-    try:
-        for uid, udata in data.items():
-            if uid == "_v4_meta":
-                if not only_meta:
-                    continue
-                r = requests.post(
-                    f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
-                    headers=_sb_headers(),
-                    json=_clean_json({"user_id": "_v4_meta", "v4_meta": udata}),
-                    timeout=15
-                )
-                if r.status_code not in (200, 201, 204):
-                    ok_all = False
-                    st.session_state["last_db_err"] = f"Supabase _v4_meta ({r.status_code}): {r.text[:140]}"
-            else:
-                if not isinstance(udata, dict):
-                    continue
-                p_list = udata.get("paris") if isinstance(udata.get("paris"), list) else []
-                body = _clean_json({
-                    "user_id": str(uid),
-                    "capital_depart": float(udata.get("capital_depart") or 20.0),
-                    "paris": p_list,
-                    "is_pro": bool(udata.get("is_pro", False)),
-                    "essai": int(udata.get("essai") or 0),
-                    "pin_hash": str(udata.get("pin_hash") or "")
-                })
-                r = requests.patch(
-                    f"{SUPABASE_URL}/rest/v1/smartstake_users?user_id=eq.{uid}",
-                    headers={**_sb_headers(), "Prefer": "return=representation"},
-                    json=body,
-                    timeout=15
-                )
-                if r.status_code in (200, 204) and isinstance(r.json(), list) and len(r.json()) == 0:
-                    r = requests.post(
-                        f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
-                        headers=_sb_headers(),
-                        json=body,
-                        timeout=15
-                    )
-                if r.status_code not in (200, 201, 204):
-                    ok_all = False
-                    st.session_state["last_db_err"] = f"Supabase {uid} ({r.status_code}): {r.text[:140]}"
-    except Exception as e:
-        ok_all = False
-        st.session_state["last_db_err"] = f"Exception Supabase: {e}"
+    errors = []
+
+    for uid, udata in data.items():
+        if uid == "_v4_meta":
+            if not only_meta:
+                continue
+            ok, err = _upsert_row({"user_id": "_v4_meta", "v4_meta": udata})
+            if not ok:
+                ok_all = False
+                errors.append(f"_v4_meta -> {err}")
+        else:
+            if not isinstance(udata, dict):
+                continue
+            # Si un utilisateur est connecté et qu'on sauvegarde tout le dict global,
+            # on cible en priorité l'utilisateur actif pour éviter de réécrire toute la table
+            if active_uid and len(data) > 2 and str(uid).lower() != active_uid.lower():
+                continue
+            p_list = udata.get("paris") if isinstance(udata.get("paris"), list) else []
+            body = {
+                "user_id": str(uid),
+                "capital_depart": float(udata.get("capital_depart") or 20.0),
+                "paris": p_list,
+                "is_pro": bool(udata.get("is_pro", False)),
+                "essai": int(udata.get("essai") or 0),
+                "pin_hash": str(udata.get("pin_hash") or ""),
+            }
+            ok, err = _upsert_row(body)
+            if not ok:
+                ok_all = False
+                errors.append(f"{uid} -> {err}")
+
+    if ok_all:
+        st.session_state["last_db_err"] = ""
+    else:
+        st.session_state["last_db_err"] = " | ".join(errors) if errors else "Échec inconnu lors de l'envoi."
     return ok_all
 
 def redeem_vip_code(code: str, user_id: str) -> bool:
@@ -106,11 +161,20 @@ def redeem_vip_code(code: str, user_id: str) -> bool:
         return False
     sb_base = f"{SUPABASE_URL}/rest/v1/vip_codes"
     try:
-        r = requests.get(f"{sb_base}?code=eq.{c_clean}&select=*", headers=_sb_headers(), timeout=8)
+        r = _HTTP.get(
+            f"{sb_base}?code=eq.{c_clean}&select=*",
+            headers=_sb_headers(prefer="return=representation"),
+            timeout=10,
+        )
         if r.status_code == 200:
             item = next(iter(r.json()), None)
             if item and not item.get("is_used", False):
-                up = requests.patch(f"{sb_base}?code=eq.{c_clean}", headers=_sb_headers(), json={"is_used": True, "used_by": user_id}, timeout=8)
+                up = _HTTP.patch(
+                    f"{sb_base}?code=eq.{c_clean}",
+                    headers=_sb_headers(),
+                    json={"is_used": True, "used_by": user_id},
+                    timeout=10,
+                )
                 return up.status_code in (200, 204)
             elif item and item.get("is_used", False):
                 st.warning("Ce code a déjà été utilisé.")
@@ -119,4 +183,3 @@ def redeem_vip_code(code: str, user_id: str) -> bool:
     except Exception as e:
         st.warning(f"Détail : {e}")
     return False
-                
