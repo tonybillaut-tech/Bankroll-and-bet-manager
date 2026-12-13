@@ -81,6 +81,7 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
             if a == "TONY":
                 tv = calc_tony_v1(df_w.iloc[:i], h, aw, c1=c1_o, cn=cn_o, c2=c2_o, capital=caps[a])
                 t3v, t3n, t3d = max(0.01, tv["p1"] * 100.0), max(0.01, tv["pn"] * 100.0), max(0.01, tv["p2"] * 100.0)
+                p_min_a = 50.01
             elif a == "V9":
                 gn = predict_v9_genesis(sub_s, h, aw, c1=c1_o, cn=cn_o, c2=c2_o, genesis_genes=cfg.get("genesis_genes"), migrant_pool=cfg.get("_v9_migrants"))
                 t3v, t3n, t3d = (max(0.01, gn["p1"]*100), max(0.01, gn["pn"]*100), max(0.01, gn["p2"]*100)) if gn else p5[:3]
