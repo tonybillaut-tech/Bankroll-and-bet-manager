@@ -4,6 +4,7 @@ import pandas as pd
 from moteur import CHAMPIONNATS, fetch_matches
 from ana_core import eval_match
 from tony_v1 import calc_tony_v1
+from tony_v2 import calc_tony_v2
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX, EDGE_MIN_PCT
 
 _CODE_TO_FD = {str(next(iter(v))): v for v in CHAMPIONNATS.values() if v}
@@ -16,7 +17,6 @@ def _parse_match_teams(match_str: str) -> tuple[str, str]:
     return "", ""
 
 def _deduce_actual_outcome(p: dict, eq1: str, eq2: str, df_league: pd.DataFrame) -> str:
-    # 1. Cherche le score réel dans les matchs terminés du championnat
     if isinstance(df_league, pd.DataFrame) and not df_league.empty:
         sub = df_league[(df_league["HomeTeam"] == eq1) & (df_league["AwayTeam"] == eq2)]
         if not sub.empty:
@@ -24,7 +24,6 @@ def _deduce_actual_outcome(p: dict, eq1: str, eq2: str, df_league: pd.DataFrame)
             if ftr in ("H", "D", "A"):
                 return ftr
 
-    # 2. Sinon déduit l'issue à partir du statut du pari (Gagné / Perdu sur 1, N ou 2)
     st_p = str(p.get("Statut", ""))
     won = ("✅" in st_p or "Gagné" in st_p)
     prono = str(p.get("Pronostic", ""))
@@ -40,9 +39,9 @@ def _deduce_actual_outcome(p: dict, eq1: str, eq2: str, df_league: pd.DataFrame)
 def render_bankroll_replay(db: dict, user: str, fr: bool):
     st.markdown(f"**{'📋 Banc d\'essai sur ton Historique Bankroll' if fr else '📋 Bankroll History Replay'}**")
     st.caption(
-        "Soumet tous tes moteurs (V2 à V9 + Tony v1) aux matchs déjà joués de ton compte avec tes vraies cotes saisies."
+        "Soumet tous tes moteurs (V2 à V9 + Tony v1/v2) aux matchs déjà joués de ton compte avec tes vraies cotes saisies."
         if fr else
-        "Tests all engines (V2 to V9 + Tony v1) on your account's settled matches using your real recorded odds."
+        "Tests all engines (V2 to V9 + Tony v1/v2) on your account's settled matches using your real recorded odds."
     )
 
     vu = {k.lower(): k for k in db if k != "_v4_meta"} if isinstance(db, dict) else {}
@@ -72,7 +71,7 @@ def render_bankroll_replay(db: dict, user: str, fr: bool):
     use_sizing = c1.toggle(f"🛡️ Règles sizing.py (>{PROB_MIN_PCT:.0f}%)" if fr else f"🛡️ sizing.py rules (>{PROB_MIN_PCT:.0f}%)", value=True, key="bk_rep_rules")
     cap_sim = c2.number_input("💰 Capital départ (€)" if fr else "💰 Starting Bankroll (€)", 10.0, 10000.0, float(u_data.get("capital_depart") or 20.0), step=10.0, key="bk_rep_cap")
 
-    if not st.button(f"🚀 {'Tester les 9 moteurs sur mes' if fr else 'Test all 9 engines on my'} {len(settled)} {'matchs' if fr else 'matches'}", type="primary", use_container_width=True):
+    if not st.button(f"🚀 {'Tester les 10 moteurs sur mes' if fr else 'Test all 10 engines on my'} {len(settled)} {'matchs' if fr else 'matches'}", type="primary", use_container_width=True):
         return
 
     algos = [
@@ -84,6 +83,7 @@ def render_bankroll_replay(db: dict, user: str, fr: bool):
         ("🤖 V4 Méta-IA", "V4"),
         ("🧬 V3 Dixon", "V3"),
         ("⚡ V2 Poisson", "V2"),
+        ("🧬 Tony (v2)", "TONY2"),
         ("📐 Tony (v1)", "TONY"),
     ]
 
@@ -114,7 +114,6 @@ def render_bankroll_replay(db: dict, user: str, fr: bool):
         if actual not in ("H", "D", "A"):
             continue
 
-        # Coupe l'historique juste avant ce match pour éviter toute fuite du futur
         cut_idx = len(df_l)
         m_hist = df_l[(df_l["HomeTeam"] == eq1) & (df_l["AwayTeam"] == eq2)]
         if not m_hist.empty:
@@ -124,7 +123,6 @@ def render_bankroll_replay(db: dict, user: str, fr: bool):
         c1_o, cn_o, c2_o = float(p["Cotes3"][0]), float(p["Cotes3"][1]), float(p["Cotes3"][2])
         valid_count += 1
 
-        # Bilan réel de l'utilisateur sur ce match
         st_p = str(p.get("Statut", ""))
         m_u = float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0)
         c_u = float(p.get("Cote", 1.0) or 1.0)
@@ -141,7 +139,10 @@ def render_bankroll_replay(db: dict, user: str, fr: bool):
         dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
 
         for lbl, code_a in algos:
-            if code_a == "TONY":
+            if code_a == "TONY2":
+                tv2 = calc_tony_v2(df_before, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=stats[lbl]["caps"], tony_params=v4c.get("tony_v2_params"))
+                t1, tn, t2 = tv2["p1"] * 100.0, tv2["pn"] * 100.0, tv2["p2"] * 100.0
+            elif code_a == "TONY":
                 tv = calc_tony_v1(df_before, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=stats[lbl]["caps"])
                 t1, tn, t2 = tv["p1"] * 100.0, tv["pn"] * 100.0, tv["p2"] * 100.0
             else:
@@ -157,12 +158,12 @@ def render_bankroll_replay(db: dict, user: str, fr: bool):
             edge = ((c_re / c_th) - 1.0) * 100.0
 
             p_req = PROB_MIN_PCT if use_sizing else 0.0
-            c_min_req = COTE_MIN if use_sizing else 1.20
-            c_max_req = COTE_MAX if use_sizing else 6.00
+            c_min_req = COTE_MIN if use_sizing else 1.01
+            c_max_req = COTE_MAX if use_sizing else 50.0
 
             if top_p >= p_req and edge >= EDGE_MIN_PCT and c_min_req <= c_re <= c_max_req and stats[lbl]["caps"] > 1.0:
                 cr_safe = max(1.01, c_re)
-                mkt_ratio = min(1.0, c_th / cr_safe)
+                mkt_ratio = float(c_th) / cr_safe
                 mise = min(stats[lbl]["caps"], ((stats[lbl]["caps"] / 20.0) / (cr_safe - 1.0)) * mkt_ratio)
                 stats[lbl]["paris"] += 1
                 stats[lbl]["mise"] += mise
@@ -201,4 +202,4 @@ def render_bankroll_replay(db: dict, user: str, fr: bool):
     df_res = pd.DataFrame(rows).sort_values(by="Gain (€)" if fr else "Profit (€)", ascending=False)
     st.success(f"✅ **Analyse terminée sur {valid_count} matchs réels de ta bankroll**" if fr else f"✅ **Completed on {valid_count} real bankroll matches**")
     st.dataframe(df_res, use_container_width=True, hide_index=True)
-  
+                
