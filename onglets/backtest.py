@@ -7,6 +7,7 @@ from bt_core import LIGUES_EU
 import bt_top10
 from bt_arena import render_arena
 from bt_benchmark import render_benchmark
+from bt_bankroll import render_bankroll_replay
 from i18n import get_lang
 
 @st.cache_resource
@@ -25,45 +26,52 @@ def render_backtest(user=None):
     m_tour = "🏟️ Tournoi" if fr else "🏟️ Tournament"
     m_top = "🏆 Top 10"
     m_bench = "🧬 Benchmark"
+    m_hist = "📋 Historique" if fr else "📋 History"
     m_csv = "🧠 Données" if fr else "🧠 CSV"
 
-    bt_modes = [m_duel, m_tour, m_top, m_bench] + ([m_csv] if has_c else [])
+    bt_modes = [m_duel, m_tour, m_top, m_bench, m_hist] + ([m_csv] if has_c else [])
     st.session_state.setdefault("bt_mode", m_duel)
     cur_mode = st.session_state.get("bt_mode", m_duel)
     if cur_mode not in bt_modes:
         cur_mode = m_duel
         st.session_state["bt_mode"] = cur_mode
 
-    c1, c2 = st.columns(2)
+    c1, c2, c3 = st.columns(3)
     if c1.button(m_duel, type="primary" if cur_mode == m_duel else "secondary", use_container_width=True, key="btn_bt_duel"):
         st.session_state["bt_mode"] = m_duel
         st.rerun()
     if c2.button(m_tour, type="primary" if cur_mode == m_tour else "secondary", use_container_width=True, key="btn_bt_tour"):
         st.session_state["bt_mode"] = m_tour
         st.rerun()
+    if c3.button(m_hist, type="primary" if cur_mode == m_hist else "secondary", use_container_width=True, key="btn_bt_hist"):
+        st.session_state["bt_mode"] = m_hist
+        st.rerun()
 
     if has_c:
-        c3, c4, c5 = st.columns(3)
-        if c3.button(m_top, type="primary" if cur_mode == m_top else "secondary", use_container_width=True, key="btn_bt_top"):
+        c4, c5, c6 = st.columns(3)
+        if c4.button(m_top, type="primary" if cur_mode == m_top else "secondary", use_container_width=True, key="btn_bt_top"):
             st.session_state["bt_mode"] = m_top
             st.rerun()
-        if c4.button(m_bench, type="primary" if cur_mode == m_bench else "secondary", use_container_width=True, key="btn_bt_bench"):
+        if c5.button(m_bench, type="primary" if cur_mode == m_bench else "secondary", use_container_width=True, key="btn_bt_bench"):
             st.session_state["bt_mode"] = m_bench
             st.rerun()
-        if c5.button(m_csv, type="primary" if cur_mode == m_csv else "secondary", use_container_width=True, key="btn_bt_csv"):
+        if c6.button(m_csv, type="primary" if cur_mode == m_csv else "secondary", use_container_width=True, key="btn_bt_csv"):
             st.session_state["bt_mode"] = m_csv
             st.rerun()
     else:
-        c3, c4 = st.columns(2)
-        if c3.button(m_top, type="primary" if cur_mode == m_top else "secondary", use_container_width=True, key="btn_bt_top"):
+        c4, c5 = st.columns(2)
+        if c4.button(m_top, type="primary" if cur_mode == m_top else "secondary", use_container_width=True, key="btn_bt_top"):
             st.session_state["bt_mode"] = m_top
             st.rerun()
-        if c4.button(m_bench, type="primary" if cur_mode == m_bench else "secondary", use_container_width=True, key="btn_bt_bench"):
+        if c5.button(m_bench, type="primary" if cur_mode == m_bench else "secondary", use_container_width=True, key="btn_bt_bench"):
             st.session_state["bt_mode"] = m_bench
             st.rerun()
 
     mode = st.session_state.get("bt_mode", m_duel)
 
+    if mode == m_hist:
+        render_bankroll_replay(db, user, fr)
+        return
     if mode == m_top:
         importlib.reload(bt_top10)
         bt_top10.render_top10(db, fr)
