@@ -16,7 +16,17 @@ def _pick(t, opts, k):
     return st.session_state[k]
 
 def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, fr: bool):
-    algos = {"🧬 V9 Genesis": "V9", "🌌 V8 Oracle": "V8", "👑 V7 Apex": "V7", "⚛️ V6 Quant": "V6", "🦖 V5 Darwin": "V5", "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI": "V4", "🧬 V3 Dixon": "V3", "⚡ V2 Poisson": "V2"}
+    algos = {
+        "🧬 V9 Genesis": "V9",
+        "🌌 V8 Oracle": "V8",
+        "👑 V7 Apex": "V7",
+        "⚛️ V6 Quant": "V6",
+        "🦖 V5 Darwin": "V5",
+        "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI": "V4",
+        "🧬 V3 Dixon": "V3",
+        "⚡ V2 Poisson": "V2",
+        "📐 Tony (v1)": "TONY",
+    }
     with st.container(border=True):
         st.markdown(f"**{'⚙️ Configuration de la simulation' if fr else '⚙️ Simulation Setup'}**")
         c_opt, eu_opt = ("📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"), ("🌍 Portefeuille EU (Top 8 ligues)" if fr else "🌍 EU Portfolio (Top 8 leagues)")
@@ -37,9 +47,9 @@ def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, 
 
         noms_ia = list(algos.keys())
         fc1, fc2 = st.columns(2)
-        lbl_a = fc1.selectbox("🥊 IA 1" if fr else "🥊 AI 1", noms_ia, index=4, key="du_ia_1")
+        lbl_a = fc1.selectbox("🥊 IA 1" if fr else "🥊 AI 1", noms_ia, index=8, key="du_ia_1")
         lbl_b = fc2.selectbox("🥊 IA 2" if fr else "🥊 AI 2", noms_ia, index=0, key="du_ia_2")
-        code_a, code_b = algos.get(lbl_a, "V5"), algos.get(lbl_b, "V9")
+        code_a, code_b = algos.get(lbl_a, "TONY"), algos.get(lbl_b, "V9")
 
         cur_j = jobs.get("active_duel")
         if isinstance(cur_j, dict) and cur_j.get("run"):
@@ -64,4 +74,4 @@ def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, 
             st.markdown(f"**🥊 Verdict ({du['lig']}) — {win_txt}**")
             st.markdown(f"• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']} {unit_p})\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']} {unit_p})")
             if isinstance(du.get("chart"), dict) and du["chart"]: render_duel_svg(du["chart"])
-        
+            
