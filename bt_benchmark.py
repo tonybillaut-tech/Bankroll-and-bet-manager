@@ -217,7 +217,7 @@ def _run_bench_bg_worker(job: dict, mode_scope: str, lig: str, cdf, n_pop: int, 
             univ_profile = _compute_universal_profile(champions)
             job["result"] = {
                 "scope": "all",
-                   "rows": rows,
+                            "rows": rows,
                 "champions": champions,
                 "universal": univ_profile,
                 "wins_c": wins_c,
@@ -300,4 +300,116 @@ def _render_bench_results(fr: bool, job: dict):
                 "Paris" if fr else "Bets": [c_data["Paris"], a_data["Paris"], v3_data["Paris"]],
             }, index=["Classic (V9.0)", "Adaptive (V9.1)", "Genesis V3 (DE+DC)"])
             st.dataframe(df_comp, use_container_width=True)
+                        if c_data.get("hist_fit") and a_data.get("hist_fit") and v3_data.get("hist_fit"):
+                st.caption("📈 Fitness par génération" if fr else "📈 Fitness per Generation")
+                df_cf = pd.DataFrame({
+                    "Classic (V9.0)": c_data["hist_fit"],
+                    "Adaptive (V9.1)": a_data["hist_fit"],
+                    "Genesis V3 (DE+DC)": v3_data["hist_fit"],
+                })
+                df_cf.index = range(1, len(df_cf) + 1)
+                _draw_static_chart(df_cf, "Fitness")
+
+                st.caption("💰 ROI (%) par génération" if fr else "💰 ROI (%) per Generation")
+                df_cr = pd.DataFrame({
+                    "Classic (V9.0)": c_data["hist_roi"],
+                    "Adaptive (V9.1)": a_data["hist_roi"],
+                    "Genesis V3 (DE+DC)": v3_data["hist_roi"],
+                })
+                df_cr.index = range(1, len(df_cr) + 1)
+                _draw_static_chart(df_cr, "ROI (%)")
+
+            with st.expander("🧬 Voir les gènes optimisés (11 / 12 gènes)" if fr else "🧬 View optimized genes (11 / 12 genes)"):
+                st.write("**Classic (V9.0) :**", c_data["Genes"])
+                st.write("**Adaptive (V9.1) :**", a_data["Genes"])
+                st.write("**Genesis V3 (DE+DC) :**", v3_data["Genes"])
+    else:
+        rows = data.get("rows", [])
+        champs = data.get("champions", {})
+        univ = data.get("universal")
+        with st.container(border=True):
+            tot_tested = data["wins_c"] + data["wins_a"] + data.get("wins_3", 0)
+            glob_contenders = [
+                ("V9.0 Classic", data["avg_fit_c"]),
+                ("V9.1 Adaptive", data["avg_fit_a"]),
+                ("Genesis V3 (DE+DC)", data.get("avg_fit_3", -999.0)),
+            ]
+            winner_glob = max(glob_contenders, key=lambda x: x[1])[0]
+            st.markdown(f"**🌍 {'Verdict Global' if fr else 'Global Verdict'} ({tot_tested} ligues • {data.get('n_migrants', 0)} migrants) : {winner_glob}**")
+
+            if is_admin:
+                if champs and st.button(f"💾 Sauvegarder les {len(champs)} champions + profil Universel (Admin)" if fr else f"💾 Save {len(champs)} Champions + Universal (Admin)", type="primary", key="save_all_champs", use_container_width=True):
+                    n_saved, n_mig = _save_champions_to_supabase(champs, univ)
+                    st.success(f"✅ {n_saved} champions + profil Universel enregistrés ({n_mig} migrants actifs) !" if fr else f"✅ {n_saved} champions + Universal profile saved ({n_mig} active migrants)!")
+            else:
+                st.info("🔒 Mode consultation : la sauvegarde sur la base globale est réservée à l'administrateur." if fr else "🔒 Read-only mode: saving to the global database is restricted to the administrator.")
+
+            df_glob = pd.DataFrame({
+                "Ligues gagnées" if fr else "Leagues Won": [data["wins_c"], data["wins_a"], data.get("wins_3", 0)],
+                "Fitness Moyenne" if fr else "Avg Fitness": [data["avg_fit_c"], data["avg_fit_a"], data.get("avg_fit_3", 0.0)],
+                "ROI Moyen (%)" if fr else "Avg ROI (%)": [data["avg_roi_c"], data["avg_roi_a"], data.get("avg_roi_3", 0.0)],
+            }, index=["Classic (V9.0)", "Adaptive (V9.1)", "Genesis V3 (DE+DC)"])
+            st.dataframe(df_glob, use_container_width=True)
+
+            if isinstance(univ, dict):
+                with st.expander("🌐 38e Profil : Génome Global / Universel (CSV & nouvelles ligues)" if fr else "🌐 38th Profile: Global / Universal Genome (CSV & new leagues)"):
+                    st.caption(f"Synthèse pondérée sur {univ['n_ligues']} ligues • Fitness moy: `{univ['fit']}` • ROI moy: `{univ['roi']}%`")
+                    st.write(univ["genes"])
+
+            if rows:
+                df_all = pd.DataFrame(rows)
+                cols_plot = [c for c in ["ROI V9.0 (%)", "ROI V9.1 (%)", "ROI V3 (%)"] if c in df_all.columns]
+                _draw_static_chart(df_all.set_index("Ligue")[cols_plot], "ROI (%)")
+                st.dataframe(df_all, use_container_width=True, hide_index=True)
+
+def render_benchmark(db: dict, cdf, has_c: bool, fr: bool, jobs: dict):
+    job = jobs.get("genesis_ab_bench")
+    is_running = isinstance(job, dict) and job.get("status") == "running"
+
+    with st.container(border=True):
+        st.markdown(f"**{'🧬 Comparatif Genesis : V9.0 vs V9.1 vs V3 (DE+DC)' if fr else '🧬 Genesis Benchmark: V9.0 vs V9.1 vs V3 (DE+DC)'}**")
+        with st.expander("ℹ️ Comment lire ce comparatif ?" if fr else "ℹ️ How to read this benchmark?"):
+            st.markdown(
+                "- **Fitness** : note globale combinant la précision des probabilités et la rentabilité (avec pénalité drawdown sur V3).\n"
+                "- **ROI (%)** : rendement historique simulé sur les paris détectés.\n"
+                "- **V9.0 vs V9.1 vs V3** : chaque championnat possède ses propres caractéristiques ; l'application sélectionne automatiquement le vainqueur."
+                if fr else
+                "- **Fitness**: combined score of probability accuracy and profitability (with drawdown penalty on V3).\n"
+                "- **ROI (%)**: simulated historical return on detected value bets.\n"
+                "- **V9.0 vs V9.1 vs V3**: each league has its own dynamics; the app automatically selects the winner."
+            )
+
+        scope_opts = ["🎯 1 Championnat ciblé" if fr else "🎯 1 Target League", f"🌍 Toutes les ligues ({len(CHAMPIONNATS)})" if fr else f"🌍 All Leagues ({len(CHAMPIONNATS)})"]
+        scope_sel = st.radio("Périmètre" if fr else "Scope", scope_opts, horizontal=True, key="bench_scope")
+        is_all = scope_sel.startswith("🌍")
+        lig = ""
+        if not is_all:
+            c_opt = "📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)"
+            opts = ([c_opt] if has_c else []) + list(CHAMPIONNATS.keys())
+            with st.expander("🏟️ Championnat cible" if fr else "🏟️ Target League", expanded=True):
+                lig = st.pills("🏟️ Championnat cible", opts, default=opts[0], selection_mode="single", label_visibility="collapsed", key="bench_lig") or opts[0]
+
+        c1, c2 = st.columns(2)
+        n_pop = c1.slider("👥 Population" if fr else "👥 Population", 20, 60, 35 if is_all else 45, step=5, key="bench_pop")
+        n_gen = c2.slider("🔄 Générations" if fr else "🔄 Generations", 15, 50, 25 if is_all else 35, step=5, key="bench_gen")
+
+        if not is_running:
+            btn_lbl = "🚀 Lancer le Benchmark en tâche de fond" if fr else "🚀 Run Background Benchmark"
+            if st.button(btn_lbl, type="primary", use_container_width=True):
+                new_job = {"status": "running", "stop": False, "pct": 2, "txt": "⏳ Initialisation..." if fr else "⏳ Initializing...", "t0": time.time()}
+                jobs["genesis_ab_bench"] = new_job
+                t_bg = threading.Thread(target=_run_bench_bg_worker, args=(new_job, "all" if is_all else "single", lig, cdf, n_pop, n_gen, dict(db.get("_v4_meta", {}))), daemon=True)
+                t_bg.start()
+                st.rerun()
+        else:
+            b1, b2 = st.columns([2, 1])
+            b1.button("⏳ Tâche en cours..." if fr else "⏳ Running...", disabled=True, use_container_width=True)
+            if b2.button("🛑 Arrêter" if fr else "🛑 Stop", type="secondary", use_container_width=True):
+                job["stop"] = True
+                job["status"] = "stopped"
+                st.rerun()
+            _poll_running_progress(jobs)
+
+    if isinstance(job, dict) and not is_running:
+        _render_bench_results(fr, job)
             
