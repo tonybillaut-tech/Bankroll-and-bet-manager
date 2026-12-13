@@ -113,7 +113,7 @@ def _tony_v2_raw(sub: pd.DataFrame, eq1: str, eq2: str, params) -> tuple:
         "total_3": (round(t3_v, 2), round(t3_n, 2), round(t3_d, 2)),
     }
     return p1, pn, p2, det
- def _eval_v2_candidate(df_sub: pd.DataFrame, start_idx: int, end_idx: int, params, has_odds: bool, real_matches: list = None) -> tuple:
+def _eval_v2_candidate(df_sub: pd.DataFrame, start_idx: int, end_idx: int, params, has_odds: bool, real_matches: list = None) -> tuple:
     cap, mise_tot, paris, gagnes = 100.0, 0.0, 0, 0
     for i in range(start_idx, end_idx):
         row = df_sub.iloc[i]
