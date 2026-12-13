@@ -10,7 +10,7 @@ from apex import predict_v7_apex
 from oracle import predict_v8_oracle
 from genesis import predict_v9_genesis
 from tony_v1 import calc_tony_v1
-from tony_v2 import calc_tony_v2, evolve_tony_v2, _DEF_TONY_V2
+from tony_v2 import calc_tony_v2, _DEF_TONY_V2
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX, EDGE_MIN_PCT
 
 _CODE_TO_FD = {str(next(iter(v))): v for v in CHAMPIONNATS.values() if v}
@@ -90,6 +90,7 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
                 cut_idx = int(m_hist.index[-1])
             df_before = df_l.iloc[:max(15, cut_idx)].reset_index(drop=True)
             df_s = df_before.tail(120).reset_index(drop=True)
+            df_fast = df_s.tail(50).reset_index(drop=True)
 
             c1_o, cn_o, c2_o = float(p["Cotes3"][0]), float(p["Cotes3"][1]), float(p["Cotes3"][2])
             valid_count += 1
@@ -111,20 +112,15 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
 
             if code not in tony_params_cache:
                 saved_tp = v4c.get("tony_v2_params")
-                if isinstance(saved_tp, (list, tuple)) and len(saved_tp) >= 4:
-                    tony_params_cache[code] = saved_tp
-                elif len(df_before) >= 55:
-                    tony_params_cache[code], _, _ = evolve_tony_v2(df_before, n_iter=16, n_gen_evo=6)
-                else:
-                    tony_params_cache[code] = _DEF_TONY_V2
+                tony_params_cache[code] = saved_tp if (isinstance(saved_tp, (list, tuple)) and len(saved_tp) >= 4) else _DEF_TONY_V2
 
             p2_r = calc_v2(df_s, eq1, eq2)[:3]
             p3_r = calc_v3_dixon_coles(df_s, eq1, eq2)[:3]
             p4_r = calc_v4_meta(df_s, eq1, eq2, C_val=v4c.get("C", 0.5), alpha=v4c.get("alpha", 0.8))[:3]
             p5_r = calc_v5_darwin(df_s, eq1, eq2, cloud_genome=dg)[:3]
-            q6_r = predict_v6_quant(df_s, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, cloud_params=qc)
+            q6_r = predict_v6_quant(df_fast, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, cloud_params=qc)
             p6_r = (q6_r["p1"] * 100.0, q6_r["pn"] * 100.0, q6_r["p2"] * 100.0) if q6_r else p5_r
-            ax7_r = predict_v7_apex(df_s, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac, pre_v5=p5_r, pre_v6=q6_r)
+            ax7_r = predict_v7_apex(df_fast, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac, pre_v5=p5_r, pre_v6=q6_r)
             p7_r = (ax7_r["p1"] * 100.0, ax7_r["pn"] * 100.0, ax7_r["p2"] * 100.0) if ax7_r else p5_r
 
             s4, s5 = max(1.0, sum(p4_r)), max(1.0, sum(p5_r))
@@ -132,10 +128,10 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
             v5_t = (p5_r[0]/s5, p5_r[1]/s5, p5_r[2]/s5, 1.3, 1.1)
             v6_t = (q6_r["p1"], q6_r["pn"], q6_r["p2"], q6_r["lam_h"], q6_r["lam_a"]) if q6_r else v5_t
             v7_t = (ax7_r["p1"], ax7_r["pn"], ax7_r["p2"], ax7_r["lam_h"], ax7_r["lam_a"]) if ax7_r else v5_t
-            oc8_r = predict_v8_oracle(df_s, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, v4c=v4c, pre=(v4_t, v5_t, v6_t, v7_t))
+            oc8_r = predict_v8_oracle(df_fast, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, v4c=v4c, pre=(v4_t, v5_t, v6_t, v7_t))
             p8_r = (oc8_r["p1"] * 100.0, oc8_r["pn"] * 100.0, oc8_r["p2"] * 100.0) if oc8_r else p5_r
 
-            gn9_r = predict_v9_genesis(df_s, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, genesis_genes=v4c.get("genesis_genes"), migrant_pool=migrants)
+            gn9_r = predict_v9_genesis(df_fast, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, genesis_genes=v4c.get("genesis_genes"), migrant_pool=migrants)
             p9_r = (gn9_r["p1"] * 100.0, gn9_r["pn"] * 100.0, gn9_r["p2"] * 100.0) if gn9_r else p5_r
 
             tv2_r = calc_tony_v2(df_before, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=stats["🧬 Tony (v2)"]["caps"], tony_params=tony_params_cache[code])
