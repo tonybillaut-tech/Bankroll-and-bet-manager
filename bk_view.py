@@ -9,9 +9,15 @@ _CODE_TO_FLAG = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.i
 _TECH_COLS = ("Cote_init", "Cote_close", "clv_percent", "Cotes3", "Legs", "Codes", "Sources", "CupCfg", "HorsCadre")
 
 def _resolve_uid_bk(fresh: dict, fallback: str = "") -> str:
-    if fallback and fallback in fresh and fallback != "_v4_meta":
+    if not isinstance(fresh, dict):
         return fallback
     vu = {k.lower(): k for k in fresh if k != "_v4_meta"}
+    if fallback and fallback.strip().lower() in vu:
+        return vu[fallback.strip().lower()]
+    for k in ("user_id", "user", "username", "pseudo", "login"):
+        val = st.session_state.get(k)
+        if isinstance(val, str) and val.strip().lower() in vu:
+            return vu[val.strip().lower()]
     for val in st.session_state.values():
         if isinstance(val, str):
             s = val.strip().lower()
@@ -57,7 +63,41 @@ def _find_bet_index(p_list: list, idx_hint: int, bet_obj: dict) -> int:
     for i, cand in enumerate(p_list):
         if isinstance(cand, dict) and cand.get("Match") == bet_obj.get("Match") and str(cand.get("Kickoff", "")) == str(bet_obj.get("Kickoff", "")) and ("⏳" in str(cand.get("Statut", "")) or "cours" in str(cand.get("Statut", ""))):
             return i
+    for i, cand in enumerate(p_list):
+        if isinstance(cand, dict) and cand.get("Match") == bet_obj.get("Match") and ("⏳" in str(cand.get("Statut", "")) or "cours" in str(cand.get("Statut", ""))):
+            return i
     return idx_hint if 0 <= idx_hint < len(p_list) else -1
+
+def _apply_bet_action(fresh_db, uid, u_fresh, paris, idx_p, bet_obj, new_status, is_delete, msg_ok, fr):
+    latest_db = load_db() or fresh_db or {}
+    real_uid = _resolve_uid_bk(latest_db, uid)
+    target_u = dict(latest_db.get(real_uid)) if (real_uid and isinstance(latest_db.get(real_uid), dict)) else dict(u_fresh or {})
+    p_list = list(target_u.get("paris")) if isinstance(target_u.get("paris"), list) else list(paris)
+    real_idx = _find_bet_index(p_list, idx_p, bet_obj)
+
+    if real_idx != -1:
+        if is_delete:
+            p_list.pop(real_idx)
+        else:
+            updated_bet = dict(p_list[real_idx])
+            updated_bet["Statut"] = new_status
+            p_list[real_idx] = updated_bet
+
+    target_u["paris"] = p_list
+    if real_uid:
+        latest_db[real_uid] = target_u
+        ok = save_db({real_uid: target_u})
+        if isinstance(st.session_state.get("db"), dict):
+            st.session_state["db"][real_uid] = target_u
+        if not ok:
+            err_d = st.session_state.get("last_db_err", "")
+            st.session_state["flash_msg"] = f"⚠️ {'Échec sauvegarde' if fr else 'Save failed'} : {err_d}"
+            return
+    try:
+        st.cache_data.clear()
+    except Exception:
+        pass
+    st.session_state["flash_msg"] = msg_ok
 
 def render_bk_table(fresh_db, uid, u_fresh, paris):
     fr = (get_lang() == "fr")
@@ -162,39 +202,18 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
                     ((b1, "✅ Won", "✅ Gagné"), (b2, "❌ Lost", "❌ Perdu"), (b3, "🔄 Void", "🔄 Remboursé"))
                 )
                 for btn, lbl, st_val in btns:
-                    if btn.button(lbl, key=f"st_{st_val}_{idx_p}_{m_lbl}", use_container_width=True):
-                        latest_db = load_db() or fresh_db or {}
-                        real_uid = _resolve_uid_bk(latest_db, uid)
-                        target_u = latest_db.get(real_uid) if (real_uid and isinstance(latest_db.get(real_uid), dict)) else u_fresh
-                        p_list = target_u.get("paris") if isinstance(target_u.get("paris"), list) else paris
-                        real_idx = _find_bet_index(p_list, idx_p, p)
-                        if real_idx != -1:
-                            p_list[real_idx]["Statut"] = st_val
-                        p["Statut"] = st_val
-                        target_u["paris"] = p_list
-                        if real_uid:
-                            save_db({real_uid: target_u})
-                        try:
-                            load_db.clear()
-                        except Exception:
-                            pass
-                        st.session_state["flash_msg"] = f"📌 {'Pari validé' if fr else 'Bet settled'}: {m_lbl} → {lbl}"
-                        st.rerun()
-                if b4.button("🗑️ Suppr." if fr else "🗑️ Del.", key=f"del_{idx_p}_{m_lbl}", use_container_width=True):
-                    latest_db = load_db() or fresh_db or {}
-                    real_uid = _resolve_uid_bk(latest_db, uid)
-                    target_u = latest_db.get(real_uid) if (real_uid and isinstance(latest_db.get(real_uid), dict)) else u_fresh
-                    p_list = target_u.get("paris") if isinstance(target_u.get("paris"), list) else paris
-                    real_idx = _find_bet_index(p_list, idx_p, p)
-                    if real_idx != -1:
-                        p_list.pop(real_idx)
-                    target_u["paris"] = p_list
-                    if real_uid:
-                        save_db({real_uid: target_u})
-                    try:
-                        load_db.clear()
-                    except Exception:
-                        pass
-                    st.session_state["flash_msg"] = f"🗑️ {'Pari supprimé' if fr else 'Bet deleted'}: {m_lbl}"
-                    st.rerun()
-                    
+                    btn.button(
+                        lbl,
+                        key=f"st_{st_val}_{idx_p}_{m_lbl}",
+                        use_container_width=True,
+                        on_click=_apply_bet_action,
+                        args=(fresh_db, uid, u_fresh, paris, idx_p, p, st_val, False, f"📌 {'Pari validé' if fr else 'Bet settled'}: {m_lbl} → {lbl}", fr),
+                    )
+                b4.button(
+                    "🗑️ Suppr." if fr else "🗑️ Del.",
+                    key=f"del_{idx_p}_{m_lbl}",
+                    use_container_width=True,
+                    on_click=_apply_bet_action,
+                    args=(fresh_db, uid, u_fresh, paris, idx_p, p, "", True, f"🗑️ {'Pari supprimé' if fr else 'Bet deleted'}: {m_lbl}", fr),
+        )
+    
