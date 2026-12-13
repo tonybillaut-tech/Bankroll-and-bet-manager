@@ -240,7 +240,7 @@ def evolve_genesis_v3(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35
     best_roi, best_p, _ = full_stats[0]
     return best_g, round(float(best_roi), 1), int(best_p)
 
-  def predict_v9_genesis_v3(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=None, migrant_pool=None):
+def predict_v9_genesis_v3(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=None, migrant_pool=None):
     sub = df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']).tail(240).reset_index(drop=True)
     if len(sub) < 35:
         return {"p1": 0.40, "pn": 0.30, "p2": 0.30, "lam_h": 1.3, "lam_a": 1.1, "edge_gate": 1.12}
