@@ -74,8 +74,8 @@ def _process_league(fd, df, old, migrant_pool):
     if "oracle_roi" in old and round(forr - float(old["oracle_roi"]), 1) != 0:
         deltas["v8"] = (round(forr - float(old["oracle_roi"]), 1), fd, int(forp) - int(old.get("oracle_paris", forp)))
 
-    bgn, rgn_tr, pgn_tr = evolve_genesis(df_train, seed_genes=old.get("genesis_genes"), migrant_pool=migrant_pool, n_pop=45, n_gen=30, mode="v3_genesis")
-    _, rgn, pgn = evolve_genesis(df_oos, seed_genes=bgn, migrant_pool=[bgn], n_pop=4, n_gen=1, mode="v3_genesis")
+    bgn, rgn_tr, pgn_tr = evolve_genesis(df_train, seed_genes=old.get("genesis_genes"), migrant_pool=migrant_pool, n_pop=45, n_gen=30, mode="ab_test")
+    _, rgn, pgn = evolve_genesis(df_oos, seed_genes=bgn, migrant_pool=[bgn], n_pop=4, n_gen=1, mode="v9_adaptive")
     if pgn < 4:
         rgn, pgn = rgn_tr, pgn_tr
     if old.get("genesis_genes") and not is_better(rgn, pgn, old.get("genesis_roi"), old.get("genesis_paris"), True):
@@ -179,7 +179,6 @@ def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migran
     hist.insert(0, {"date": now_utc.strftime("%d/%m/%Y"), "duree": f"{dur_min} min", "heure": now_utc.strftime("%H:%M UTC")})
     db["_v4_meta"]["_train_history"] = hist[:30]
     return dur_min, rapport
-
 def main():
     t0, db = time.time(), load_db()
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
@@ -246,4 +245,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-            
+    
