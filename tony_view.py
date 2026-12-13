@@ -17,8 +17,9 @@ def render_tony_v1_box(db, user, u, cap, dd_m, df, eq1, eq2, c1_b, cn_b, c2_b, c
     t_lbl_db, t_lbl_fr, t_lbl_en, t_prob, t_ct, t_cre, t_mise, t_obj = best_t
     t_disp = t_lbl_fr if fr else t_lbl_en
     converge = (t_lbl_db == top_ia_lbl)
+    over_50 = (t_prob > 50.0)
 
-    with st.expander(f"📐 Tony (v1) • {p1_t:.0f}% / {pn_t:.0f}% / {p2_t:.0f}%" + (" • ✅ Accord IA" if converge else ""), expanded=True):
+    with st.expander(f"📐 Tony (v1) • {p1_t:.0f}% / {pn_t:.0f}% / {p2_t:.0f}%" + (" • 🔥 >50%" if over_50 else "") + (" • ✅ Accord IA" if converge else ""), expanded=True):
         tc1, tcn, tc2 = st.columns(3)
         tc1.metric(f"1 ({eq1[:10]})", f"{p1_t:.1f}%", f"Th. {ct1:.2f}")
         tcn.metric("Nul" if fr else "Draw", f"{pn_t:.1f}%", f"Th. {ctn:.2f}")
@@ -27,19 +28,21 @@ def render_tony_v1_box(db, user, u, cap, dd_m, df, eq1, eq2, c1_b, cn_b, c2_b, c
         if converge:
             st.success(f"🤝 **Convergence IA + Tony (v1)** sur **{t_disp}** !" if fr else f"🤝 **AI + Tony (v1) Agreement** on **{t_disp}**!")
 
-        if t_mise > 0 and t_cre > t_ct:
+        if over_50 and t_mise > 0 and t_cre > t_ct:
             t_edge = ((t_cre / t_ct) - 1.0) * 100.0
             st.caption(
-                f"🎯 **Signal Tony (v1) :** {t_disp} • Cote **{t_cre:.2f}** (théorique **{t_ct:.2f}**, **+{t_edge:.1f}%**) • Objectif **{t_obj:.2f} €** • Mise : **{t_mise:.2f} €**"
+                f"🎯 **Signal Tony (v1) (>50%) :** {t_disp} (**{t_prob:.1f}%**) • Cote **{t_cre:.2f}** (théorique **{t_ct:.2f}**, **+{t_edge:.1f}%**) • Objectif **{t_obj:.2f} €** • Mise : **{t_mise:.2f} €**"
                 if fr else
-                f"🎯 **Tony (v1) Signal:** {t_disp} • Odds **{t_cre:.2f}** (fair **{t_ct:.2f}**, **+{t_edge:.1f}%**) • Target **{t_obj:.2f} €** • Stake: **{t_mise:.2f} €**"
+                f"🎯 **Tony (v1) Signal (>50%):** {t_disp} (**{t_prob:.1f}%**) • Odds **{t_cre:.2f}** (fair **{t_ct:.2f}**, **+{t_edge:.1f}%**) • Target **{t_obj:.2f} €** • Stake: **{t_mise:.2f} €**"
             )
             tb1, tb2 = st.columns(2)
             base_t = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": "📐 Tony (v1)", "Match": m_lbl, "Pronostic": t_lbl_db, "Cote": round(t_cre, 2), "Cote_init": round(t_cre, 2), "Cotes3": c3, "Proba": round(t_prob, 1), "Edge": round(t_edge, 1), "Mise (€)": t_mise, **extra}
             tb1.button("🛒 Panier Tony" if fr else "🛒 Tony Slip", key=f"t_pan_{code_val}_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, {**base_t, "Statut": "🛒 Panier"}, f"🛒 Panier Tony (v1) : {t_disp}"))
             tb2.button(f"📥 Valider ({t_mise:.2f} €)" if fr else f"📥 Bet ({t_mise:.2f} €)", key=f"t_val_{code_val}_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, {**base_t, "Statut": "⏳ En cours"}, f"✅ Validé Tony (v1) : {t_disp}"))
+        elif not over_50:
+            st.caption(f"🛡️ **Aucun signal Tony (v1)** : probabilité max à **{t_prob:.1f}%** (seuil requis > 50%)." if fr else f"🛡️ **No Tony (v1) signal**: max probability at **{t_prob:.1f}%** (requires > 50%).")
         else:
-            st.caption(f"ℹ️ Favori Tony (v1) : **{t_disp}** ({t_prob:.1f}% • cote th. **{t_ct:.2f}** vs réelle **{t_cre:.2f}** — pas d'écart positif)." if fr else f"ℹ️ Tony (v1) top pick: **{t_disp}** ({t_prob:.1f}% • fair **{t_ct:.2f}** vs odds **{t_cre:.2f}** — no positive edge).")
+            st.caption(f"ℹ️ **Condition >50% OK ({t_disp} à {t_prob:.1f}%)**, mais cote réelle **{t_cre:.2f}** ≤ théorique **{t_ct:.2f}**." if fr else f"ℹ️ **>50% condition met ({t_disp} at {t_prob:.1f}%)**, but odds **{t_cre:.2f}** ≤ fair **{t_ct:.2f}**.")
 
         det = tv1.get("detail") or {}
         if det:
@@ -49,4 +52,4 @@ def render_tony_v1_box(db, user, u, cap, dd_m, df, eq1, eq2, c1_b, cn_b, c2_b, c
                 "D": [det["general_1"][2], det["general_2"][2], det["domicile_1"][2], det["exterieur_2"][2], det["total_1"][2], det["total_2"][2], det["total_3"][2]],
             }, index=["Général 1 (11m)", "Général 2 (11m)", "Domicile 1 (6m)", "Extérieur 2 (6m)", "Total 1", "Total 2", "Total 3 (Bilan)"])
             st.dataframe(df_t, use_container_width=True)
-          
+            
