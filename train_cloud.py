@@ -12,7 +12,7 @@ from sim_utils import MIN_BETS_OOS, reliable_score, is_better, simuler_v4, eval_
 
 GRILLE_V4 = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
 
-def _process_league(fd, df, old, migrant_pool):
+def _process_league(fd, df, old, migrant_pool, db=None):
     split_idx = max(65, int(len(df) * 0.70))
     df_train = df.iloc[:split_idx].reset_index(drop=True)
     df_oos = df.iloc[max(0, split_idx - 60):].reset_index(drop=True)
@@ -87,8 +87,8 @@ def _process_league(fd, df, old, migrant_pool):
     if "genesis_roi" in old and round(fgnr - float(old["genesis_roi"]), 1) != 0:
         deltas["v9"] = (round(fgnr - float(old["genesis_roi"]), 1), fd, int(fgnp) - int(old.get("genesis_paris", fgnp)))
 
-    btv2, rtv2_tr, ptv2_tr = evolve_tony_v2(df_train, seed_params=old.get("tony_v2_params"), n_iter=28, n_gen_evo=12)
-    _, rtv2, ptv2 = evolve_tony_v2(df_oos, seed_params=btv2, n_iter=1, n_gen_evo=1)
+    btv2, rtv2_tr, ptv2_tr = evolve_tony_v2(df_train, seed_params=old.get("tony_v2_params"), n_iter=28, n_gen_evo=12, db=db, league_code=fd)
+    _, rtv2, ptv2 = evolve_tony_v2(df_oos, seed_params=btv2, n_iter=1, n_gen_evo=1, db=db, league_code=fd)
     if ptv2 < 3:
         rtv2, ptv2 = rtv2_tr, ptv2_tr
     if old.get("tony_v2_params") and not is_better(rtv2, ptv2, old.get("tony_v2_roi"), old.get("tony_v2_paris"), True):
@@ -113,8 +113,7 @@ def _process_league(fd, df, old, migrant_pool):
     paris = int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp) + int(ftv2p)
     champ = (reliable_score(fgnr, fgnp), fgn) if fgnp >= MIN_BETS_OOS else None
     return meta_entry, rois, paris, rec_inc, deltas, champ
-
-def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt):
+    def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt):
     dur_min = round((time.time() - t0) / 60.0, 1)
     now_utc = datetime.now(timezone.utc)
     m4, m5, m6, m7, m8, m9, mtv2 = [round(sum(rois_all[k]) / max(1, len(rois_all[k])), 1) for k in ("v4", "v5", "v6", "v7", "v8", "v9", "tv2")]
@@ -220,7 +219,7 @@ def main():
         if len(df) >= 95:
             ligues_ok += 1
             old = db["_v4_meta"].get(fd, {})
-            meta_entry, rois, paris, rec_inc, deltas, champ = _process_league(fd, df, old, migrant_pool)
+            meta_entry, rois, paris, rec_inc, deltas, champ = _process_league(fd, df, old, migrant_pool, db=db)
 
             for k in rec_m:
                 rec_m[k] += rec_inc[k]
@@ -262,4 +261,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
+                               
