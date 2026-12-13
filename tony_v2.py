@@ -101,13 +101,12 @@ def _eval_tony_candidate(df_sub: pd.DataFrame, start_idx: int, end_idx: int, par
         return -15.0, 0.0, paris
     roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0
     wr = (gagnes / paris) * 100.0
-    # Score équilibré : ROI + régularité de réussite - pénalité d'écart aux gènes neutres
     reg_pen = abs(params[2] - 1.0) * 8.0 + abs(params[3] - 1.0) * 6.0
     score = roi + (wr - 50.0) * 0.4 - reg_pen
     return score, round(roi, 1), paris
 
-def evolve_tony_v2(df: pd.DataFrame, seed_params=None, n_iter: int = 28, seed: int = 42) -> tuple[tuple, float, int]:
-    sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(200).reset_index(drop=True)
+def evolve_tony_v2(df: pd.DataFrame, seed_params=None, n_iter: int = 24, n_gen_evo: int = 10, seed: int = 42) -> tuple[tuple, float, int]:
+    sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(220).reset_index(drop=True)
     if len(sub) < 55:
         fb = tuple(seed_params) if (seed_params and len(seed_params) == 4) else _DEF_TONY_V2
         return fb, 0.0, 0
@@ -115,33 +114,63 @@ def evolve_tony_v2(df: pd.DataFrame, seed_params=None, n_iter: int = 28, seed: i
     has_odds = {"B365H", "B365D", "B365A"}.issubset(sub.columns)
     rng = np.random.default_rng(seed)
 
-    # Construction des candidats : base v1 + graine précédente + mutations régularisées
-    candidates = [list(_DEF_TONY_V2)]
+    # Population initiale : base v1 + gènes sauvegardés Supabase + mutations
+    pop = [list(_DEF_TONY_V2)]
     if seed_params and len(seed_params) == 4:
-        candidates.append([int(round(seed_params[0])), int(round(seed_params[1])), float(seed_params[2]), float(seed_params[3])])
+        pop.append([int(round(seed_params[0])), int(round(seed_params[1])), float(seed_params[2]), float(seed_params[3])])
 
-    for _ in range(n_iter):
+    pop_size = max(12, int(n_iter))
+    while len(pop) < pop_size:
         ng = int(rng.integers(8, 17))
         nl = int(rng.integers(4, 9))
         wt = float(np.clip(rng.normal(1.0, 0.16), 0.50, 1.30))
         wn = float(np.clip(rng.normal(1.0, 0.10), 0.80, 1.25))
-        candidates.append([ng, nl, round(wt, 3), round(wn, 3)])
+        pop.append([ng, nl, round(wt, 3), round(wn, 3)])
 
-    # Découpage Walk-Forward : 70 % entraînement, 30 % validation jamais vue
     start_tr = 35
     split_idx = start_tr + int((len(sub) - start_tr) * 0.70)
+    cache_scores = {}
 
-    scored_tr = []
-    for c in candidates:
-        sc_tr, _, _ = _eval_tony_candidate(sub, start_tr, split_idx, c, has_odds)
-        scored_tr.append((sc_tr, c))
-    scored_tr.sort(key=lambda x: x[0], reverse=True)
+    def _get_tr_score(ind):
+        key = (int(ind[0]), int(ind[1]), round(float(ind[2]), 3), round(float(ind[3]), 3))
+        if key not in cache_scores:
+            cache_scores[key] = _eval_tony_candidate(sub, start_tr, split_idx, key, has_odds)[0]
+        return cache_scores[key]
 
-    # Validation finale sur les 30 % de matchs récents jamais vus (top 5 + base v1)
-    top_pool = [c for _, c in scored_tr[:5]]
+    # Évolution générationnelle (sélection des élites + croisement + mutation)
+    for _ in range(max(1, int(n_gen_evo))):
+        scored = sorted([( _get_tr_score(ind), ind) for ind in pop], key=lambda x: x[0], reverse=True)
+        elites = [list(ind) for _, ind in scored[:4]]
+        next_pop = [list(e) for e in elites]
+        if list(_DEF_TONY_V2) not in next_pop:
+            next_pop.append(list(_DEF_TONY_V2))
+
+        while len(next_pop) < pop_size:
+            p1_e = elites[int(rng.integers(0, len(elites)))]
+            p2_e = elites[int(rng.integers(0, len(elites)))]
+            child = [
+                p1_e[0] if rng.random() < 0.5 else p2_e[0],
+                p1_e[1] if rng.random() < 0.5 else p2_e[1],
+                p1_e[2] if rng.random() < 0.5 else p2_e[2],
+                p1_e[3] if rng.random() < 0.5 else p2_e[3],
+            ]
+            if rng.random() < 0.45:
+                child[0] = int(np.clip(child[0] + int(rng.choice([-2, -1, 1, 2])), 8, 16))
+            if rng.random() < 0.45:
+                child[1] = int(np.clip(child[1] + int(rng.choice([-1, 1])), 4, 8))
+            if rng.random() < 0.65:
+                child[2] = round(float(np.clip(child[2] + rng.normal(0.0, 0.06), 0.50, 1.30)), 3)
+            if rng.random() < 0.65:
+                child[3] = round(float(np.clip(child[3] + rng.normal(0.0, 0.05), 0.80, 1.25)), 3)
+            next_pop.append(child)
+        pop = next_pop
+
+    scored_final = sorted([(_get_tr_score(ind), ind) for ind in pop], key=lambda x: x[0], reverse=True)
+    top_pool = [ind for _, ind in scored_final[:5]]
     if list(_DEF_TONY_V2) not in top_pool:
         top_pool.append(list(_DEF_TONY_V2))
 
+    # Validation finale out-of-sample (30 % de matchs récents jamais vus)
     best_c = list(_DEF_TONY_V2)
     best_val_score = -999.0
     best_roi = 0.0
@@ -160,7 +189,7 @@ def evolve_tony_v2(df: pd.DataFrame, seed_params=None, n_iter: int = 28, seed: i
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def _evolve_tony_cached(df_hash: str, sub: pd.DataFrame):
-    g, _, _ = evolve_tony_v2(sub, n_iter=26)
+    g, _, _ = evolve_tony_v2(sub, n_iter=20, n_gen_evo=8)
     return g
 
 def calc_tony_v2(df: pd.DataFrame, eq1: str, eq2: str, c1: float = 2.25, cn: float = 3.30, c2: float = 3.10, capital: float = 20.0, tony_params=None) -> dict:
@@ -203,5 +232,5 @@ def calc_tony_v2(df: pd.DataFrame, eq1: str, eq2: str, c1: float = 2.25, cn: flo
         "ct1": ct1, "ctn": ctn, "ct2": ct2,
         "obj_1": obj1, "mise_1": m1, "obj_n": objn, "mise_n": mn, "obj_2": obj2, "mise_2": m2,
         "detail": det,
-  }
-  
+    }
+    
