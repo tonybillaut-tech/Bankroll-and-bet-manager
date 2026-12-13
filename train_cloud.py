@@ -5,6 +5,7 @@ from quant import evolve_quant
 from apex import evolve_apex
 from oracle import evolve_oracle
 from genesis import evolve_genesis
+from tony_v2 import evolve_tony_v2
 from database import load_db
 from cloud_io import LIGUES, fetch_data, push_sb
 from sim_utils import MIN_BETS_OOS, reliable_score, is_better, simuler_v4, eval_darwin
@@ -15,7 +16,7 @@ def _process_league(fd, df, old, migrant_pool):
     split_idx = max(65, int(len(df) * 0.70))
     df_train = df.iloc[:split_idx].reset_index(drop=True)
     df_oos = df.iloc[max(0, split_idx - 60):].reset_index(drop=True)
-    rec_inc = {"v4": 0, "v5": 0, "v6": 0, "v7": 0, "v8": 0, "v9": 0}
+    rec_inc = {"v4": 0, "v5": 0, "v6": 0, "v7": 0, "v8": 0, "v9": 0, "tv2": 0}
     deltas = {}
 
     best_sc, best_r = -9999.0, None
@@ -86,6 +87,18 @@ def _process_league(fd, df, old, migrant_pool):
     if "genesis_roi" in old and round(fgnr - float(old["genesis_roi"]), 1) != 0:
         deltas["v9"] = (round(fgnr - float(old["genesis_roi"]), 1), fd, int(fgnp) - int(old.get("genesis_paris", fgnp)))
 
+    btv2, rtv2_tr, ptv2_tr = evolve_tony_v2(df_train, seed_params=old.get("tony_v2_params"), n_iter=28, n_gen_evo=12)
+    _, rtv2, ptv2 = evolve_tony_v2(df_oos, seed_params=btv2, n_iter=1, n_gen_evo=1)
+    if ptv2 < 3:
+        rtv2, ptv2 = rtv2_tr, ptv2_tr
+    if old.get("tony_v2_params") and not is_better(rtv2, ptv2, old.get("tony_v2_roi"), old.get("tony_v2_paris"), True):
+        ftv2, ftv2r, ftv2p = old["tony_v2_params"], float(old.get("tony_v2_roi", rtv2)), old.get("tony_v2_paris", ptv2)
+    else:
+        ftv2, ftv2r, ftv2p = list(btv2), round(float(rtv2), 1), int(ptv2)
+        rec_inc["tv2"] = 1
+    if "tony_v2_roi" in old and round(ftv2r - float(old["tony_v2_roi"]), 1) != 0:
+        deltas["tv2"] = (round(ftv2r - float(old["tony_v2_roi"]), 1), fd, int(ftv2p) - int(old.get("tony_v2_paris", ftv2p)))
+
     meta_entry = {
         "C": float(bc), "alpha": round(float(ba), 2), "trained": True,
         "roi_bt": round(float(broi), 1), "paris_bt": int(bp),
@@ -94,16 +107,17 @@ def _process_league(fd, df, old, migrant_pool):
         "apex_params": fax, "apex_roi": faxr, "apex_paris": faxp,
         "oracle_params": for_, "oracle_roi": forr, "oracle_paris": forp,
         "genesis_genes": fgn, "genesis_roi": fgnr, "genesis_paris": fgnp,
+        "tony_v2_params": ftv2, "tony_v2_roi": ftv2r, "tony_v2_paris": ftv2p,
     }
-    rois = {"v4": round(float(broi), 1), "v5": fv5, "v6": fqr, "v7": faxr, "v8": forr, "v9": fgnr}
-    paris = int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp)
+    rois = {"v4": round(float(broi), 1), "v5": fv5, "v6": fqr, "v7": faxr, "v8": forr, "v9": fgnr, "tv2": ftv2r}
+    paris = int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp) + int(ftv2p)
     champ = (reliable_score(fgnr, fgnp), fgn) if fgnp >= MIN_BETS_OOS else None
     return meta_entry, rois, paris, rec_inc, deltas, champ
 
 def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt):
     dur_min = round((time.time() - t0) / 60.0, 1)
     now_utc = datetime.now(timezone.utc)
-    m4, m5, m6, m7, m8, m9 = [round(sum(rois_all[k]) / max(1, len(rois_all[k])), 1) for k in ("v4", "v5", "v6", "v7", "v8", "v9")]
+    m4, m5, m6, m7, m8, m9, mtv2 = [round(sum(rois_all[k]) / max(1, len(rois_all[k])), 1) for k in ("v4", "v5", "v6", "v7", "v8", "v9", "tv2")]
     top_ligues.sort(key=lambda x: x[0], reverse=True)
     top3_str = " • ".join(lbl for _, lbl in top_ligues[:3]) if top_ligues else top_txt
 
@@ -124,6 +138,7 @@ def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migran
         ("⚛️ V6", m6, rec_m["v6"], "v6"),
         ("🦖 V5", m5, rec_m["v5"], "v5"),
         ("🤖 V4", m4, rec_m["v4"], "v4"),
+        ("📐 Tony v2", mtv2, rec_m["tv2"], "tv2"),
     ]
     moteurs_all.sort(key=lambda x: x[1], reverse=True)
 
@@ -153,6 +168,7 @@ def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migran
         f"📋 {now_utc.strftime('%d/%m/%Y • %H:%M UTC')} — {ligues_ok}/{len(LIGUES)} ligues • {records} records • {total_paris} paris OOS\n"
         f"🤖 V4: {m4:+.1f}% ({rec_m['v4']} rec) | 🦖 V5: {m5:+.1f}% ({rec_m['v5']} rec) | ⚛️ V6: {m6:+.1f}% ({rec_m['v6']} rec)\n"
         f"👑 V7: {m7:+.1f}% ({rec_m['v7']} rec) | 🌌 V8: {m8:+.1f}% ({rec_m['v8']} rec) | 🧬 V9: {m9:+.1f}% ({rec_m['v9']} rec, {n_migrants} migrants)\n"
+        f"📐 Tony v2: {mtv2:+.1f}% ({rec_m['tv2']} rec)\n"
         f"🏆 Podium : {top3_str}"
         f"{bloc_transp}"
     )
@@ -168,7 +184,7 @@ def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migran
         "migrants": n_migrants,
         "rec_m": rec_m,
         "deltas": top_deltas,
-        "v4": m4, "v5": m5, "v6": m6, "v7": m7, "v8": m8, "v9": m9,
+        "v4": m4, "v5": m5, "v6": m6, "v7": m7, "v8": m8, "v9": m9, "tv2": mtv2,
         "top": top_txt,
         "top3": top3_str,
     }
@@ -179,6 +195,7 @@ def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migran
     hist.insert(0, {"date": now_utc.strftime("%d/%m/%Y"), "duree": f"{dur_min} min", "heure": now_utc.strftime("%H:%M UTC")})
     db["_v4_meta"]["_train_history"] = hist[:30]
     return dur_min, rapport
+
 def main():
     t0, db = time.time(), load_db()
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
@@ -191,9 +208,9 @@ def main():
 
     migrant_pool = db["_v4_meta"].get("_v9_migrants") if isinstance(db["_v4_meta"].get("_v9_migrants"), list) else []
     records = ligues_ok = total_paris = 0
-    rec_m = {"v4": 0, "v5": 0, "v6": 0, "v7": 0, "v8": 0, "v9": 0}
-    rois_all = {"v4": [], "v5": [], "v6": [], "v7": [], "v8": [], "v9": []}
-    deltas_ligues = {"v4": [], "v5": [], "v6": [], "v7": [], "v8": [], "v9": []}
+    rec_m = {"v4": 0, "v5": 0, "v6": 0, "v7": 0, "v8": 0, "v9": 0, "tv2": 0}
+    rois_all = {"v4": [], "v5": [], "v6": [], "v7": [], "v8": [], "v9": [], "tv2": []}
+    deltas_ligues = {"v4": [], "v5": [], "v6": [], "v7": [], "v8": [], "v9": [], "tv2": []}
     v9_champs, top_ligues = [], []
     top_txt, top_roi = "—", -999.0
 
@@ -216,13 +233,13 @@ def main():
                 v9_champs.append(champ)
 
             total_paris += paris
-            ts, tn = max([(rois["v4"], "🤖 V4"), (rois["v5"], "🦖 V5"), (rois["v6"], "⚛️ V6"), (rois["v7"], "👑 V7"), (rois["v8"], "🌌 V8"), (rois["v9"], "🧬 V9")])
+            ts, tn = max([(rois["v4"], "🤖 V4"), (rois["v5"], "🦖 V5"), (rois["v6"], "⚛️ V6"), (rois["v7"], "👑 V7"), (rois["v8"], "🌌 V8"), (rois["v9"], "🧬 V9"), (rois["tv2"], "📐 Tony v2")])
             top_ligues.append((ts, f"{fd} ({tn} {ts:+.1f}%)"))
             if ts > top_roi:
                 top_roi, top_txt = ts, f"{fd} ({tn} {ts:+.1f}%)"
 
             db["_v4_meta"][fd] = meta_entry
-            print(f"✅ [{idx_l}/{len(LIGUES)}] {fd}: V5={rois['v5']}% | V6={rois['v6']}% | V7={rois['v7']}% | V8={rois['v8']}% | V9={rois['v9']}%", flush=True)
+            print(f"✅ [{idx_l}/{len(LIGUES)}] {fd}: V5={rois['v5']}% | V6={rois['v6']}% | V7={rois['v7']}% | V8={rois['v8']}% | V9={rois['v9']}% | TonyV2={rois['tv2']}%", flush=True)
             if idx_l % 4 == 0:
                 push_sb(db["_v4_meta"])
         if not real:
