@@ -60,8 +60,7 @@ def fetch_odds_df(codes):
 def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
     df_w = prepare_quant_df(df.tail(180).reset_index(drop=True))
     has_odds = {'B365H', 'B365D', 'B365A'}.issubset(df_w.columns)
-    mult = 1.0 + (marge_pct / 100.0)
-    cmin, cmax = (1.40, 2.35) if dnb else (COTE_MIN, COTE_MAX)
+    cmin, cmax = COTE_MIN, COTE_MAX
     caps, mises, paris, hists = {a: float(cap_init) for a in algos}, {a: 0.0 for a in algos}, {a: 0 for a in algos}, {a: [] for a in algos}
     need_v4, need_v5 = any(a in algos for a in ("V4", "V8")), any(a in algos for a in ("V5", "V7", "V8", "V9"))
     need_v6, need_v7 = any(a in algos for a in ("V6", "V7", "V8")), any(a in algos for a in ("V7", "V8"))
@@ -79,7 +78,6 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
         ax7 = predict_v7_apex(sub_s, h, aw, darwin_genes=cfg.get("darwin_genes"), quant_params=cfg.get("quant_params"), apex_params=cfg.get("apex_params"), pre_v5=p5, pre_v6=q6) if need_v7 else None
 
         for a in algos:
-            mult_a = mult
             p_min_a = PROB_MIN_PCT
             if a == "TONY":
                 tv = calc_tony_v1(df_w.iloc[:i], h, aw, c1=c1_o, cn=cn_o, c2=c2_o, capital=caps[a])
@@ -87,8 +85,6 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
             elif a == "V9":
                 gn = predict_v9_genesis(sub_s, h, aw, c1=c1_o, cn=cn_o, c2=c2_o, genesis_genes=cfg.get("genesis_genes"), migrant_pool=cfg.get("_v9_migrants"))
                 t3v, t3n, t3d = (max(0.01, gn["p1"]*100), max(0.01, gn["pn"]*100), max(0.01, gn["p2"]*100)) if gn else p5[:3]
-                if gn:
-                    mult_a = max(mult, gn.get("edge_gate", 1.12))
             elif a == "V8":
                 s4, s5 = max(1.0, sum(p4[:3])), max(1.0, sum(p5[:3]))
                 v4_t, v5_t = (p4[0]/s4, p4[1]/s4, p4[2]/s4, float(p4[3]), float(p4[4])), (p5[0]/s5, p5[1]/s5, p5[2]/s5, float(p5[3]), float(p5[4]))
@@ -108,13 +104,10 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
             cands = [("H", (1 + t3d / t3v) if dnb else tot / t3v, (c1_o * (cn_o - 1) / cn_o) if dnb else c1_o), ("A", (1 + t3v / t3d) if dnb else tot / t3d, (c2_o * (cn_o - 1) / cn_o) if dnb else c2_o)]
             for side, ct, cr in cands:
                 p_side = t3v if side == "H" else t3d
-                if p_side == top_p and p_side >= p_min_a and cr > (ct * mult_a) and cmin <= cr <= cmax and caps[a] > 1.0:
+                if p_side == top_p and p_side >= p_min_a and cmin <= cr <= cmax and caps[a] > 1.0:
                     cr_safe = max(1.01, float(cr))
-                    if a == "TONY":
-                        obj_t = (caps[a] / 20.0) * (cr_safe / 2.0)
-                        m = min(caps[a], obj_t / (cr_safe - 1.0))
-                    else:
-                        m = min(caps[a], ((caps[a] / 20.0) / (cr_safe - 1.0)) * (float(ct) / cr_safe))
+                    mkt_ratio = float(ct) / cr_safe
+                    m = min(caps[a], ((caps[a] / 20.0) / (cr_safe - 1.0)) * mkt_ratio)
                     paris[a] += 1; mises[a] += m
                     caps[a] += m * (cr - 1.0) if ftr == side else (0.0 if (dnb and ftr == "D") else -m)
                     break
