@@ -150,10 +150,19 @@ def _evaluate_population(pop, feats, targets, odds):
         stats_gen.append((roi, bets))
     return np.array(fitness), stats_gen
 
-def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng):
+def _notify_progress(progress_cb, step, total):
+    if progress_cb is None:
+        return
+    try:
+        progress_cb(step, total)
+    except TypeError:
+        progress_cb(step / max(1, total))
+
+def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=None):
     pop = pop_init[:, :11].copy()
     best_g, best_roi, best_p, best_fit = _DEF_GENES_11, 0.0, 0, -999.0
     for gen_i in range(n_gen):
+        _notify_progress(progress_cb, gen_i + 1, n_gen)
         fitness, stats_gen = _evaluate_population(pop, feats, targets, odds)
         order = np.argsort(fitness)
         elites = pop[order[-8:]]
@@ -173,7 +182,7 @@ def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng):
         pop = np.array(next_pop)
     return best_g, best_roi, best_p, best_fit
 
-def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, use_12_genes=False):
+def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, use_12_genes=False, progress_cb=None):
     n_g = 12 if (use_12_genes and pop_init.shape[1] >= 12) else 11
     pop = pop_init[:, :n_g].copy()
     def_g = _DEF_GENES_12 if n_g == 12 else _DEF_GENES_11
@@ -188,6 +197,7 @@ def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, use_12_g
         return pop[idx[np.argmax(fit_arr[idx])]]
 
     for gen_i in range(n_gen):
+        _notify_progress(progress_cb, gen_i + 1, n_gen)
         fitness, stats_gen = _evaluate_population(pop, feats, targets, odds)
         order = np.argsort(fitness)
         top_idx = order[-1]
@@ -229,6 +239,7 @@ def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, use_12_g
         pop = np.array(next_pop)
 
     return best_g, best_roi, best_p, best_fit
+
 def evolve_genesis(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35, seed=42, mode=None):
     active_mode = mode or EVOLUTION_MODE
     use_12 = (active_mode == "v3_genesis") or (seed_genes is not None and len(seed_genes) == 12)
@@ -318,4 +329,4 @@ def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=No
     e_gate = max(1.05, min(1.22, 1.08 + float(g_use[10])))
     k_mult = float(np.clip(g_use[11], 0.05, 0.40)) if len(g_use) >= 12 else 0.20
     return {"p1": pv / 100.0, "pn": pn / 100.0, "p2": pd_p / 100.0, "lam_h": l1, "lam_a": l2, "edge_gate": e_gate, "kelly_mult": k_mult}
-    
+
