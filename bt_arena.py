@@ -33,6 +33,7 @@ def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, 
         "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI": "V4",
         "🧬 V3 Dixon": "V3",
         "⚡ V2 Poisson": "V2",
+        "🧬 Tony (v2)": "TONY2",
         "📐 Tony (v1)": "TONY",
     }
     with st.container(border=True):
@@ -56,8 +57,8 @@ def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, 
         noms_ia = list(algos.keys())
         fc1, fc2 = st.columns(2)
         lbl_a = fc1.selectbox("🥊 IA 1" if fr else "🥊 AI 1", noms_ia, index=8, key="du_ia_1")
-        lbl_b = fc2.selectbox("🥊 IA 2" if fr else "🥊 AI 2", noms_ia, index=0, key="du_ia_2")
-        code_a, code_b = algos.get(lbl_a, "TONY"), algos.get(lbl_b, "V9")
+        lbl_b = fc2.selectbox("🥊 IA 2" if fr else "🥊 AI 2", noms_ia, index=9, key="du_ia_2")
+        code_a, code_b = algos.get(lbl_a, "TONY2"), algos.get(lbl_b, "TONY")
 
         cur_j = jobs.get("active_duel")
         if isinstance(cur_j, dict) and cur_j.get("run"):
