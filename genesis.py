@@ -2,7 +2,7 @@ import math
 import numpy as np
 import streamlit as st
 
-EVOLUTION_MODE = "ab_test"  # Options: "v9_classic", "v9_adaptive", "ab_test"
+EVOLUTION_MODE = "v9_adaptive"  # Options: "v9_classic", "v9_adaptive", "ab_test"
 
 _DEF_GENES = (1.35, 0.35, 1.35, 0.35, 1.25, 0.25, 0.25, 1.00, 0.45, 0.45, 0.04)
 _GENE_SCALES = np.array([0.12, 0.06, 0.12, 0.06, 0.12, 0.06, 0.06, 0.12, 0.08, 0.08, 0.02])
@@ -111,7 +111,7 @@ def _evaluate_population(pop, feats, targets, odds):
             pv, pn, pd_p, _, _ = _predict_v9_raw(ind, f)
             p_map = {'H': pv / 100.0, 'D': pn / 100.0, 'A': pd_p / 100.0}
             log_loss += math.log(max(0.05, p_map[t]))
-            top_p = max(pv, pn, pd_p)
+            top_p = max(pv, pd_p)
             ct_h, ct_a = 100.0 / max(1.0, pv), 100.0 / max(1.0, pd_p)
             if pv == top_p and pv > 32.0 and ch > ct_h * e_gate and 1.75 <= ch <= 3.80 and cap > 1.0:
                 ch_safe = max(1.01, ch)
@@ -129,14 +129,13 @@ def _evaluate_population(pop, feats, targets, odds):
         fitness.append((log_loss / len(feats)) + (roi / 100.0) * 1.4)
         stats_gen.append((roi, bets))
     return np.array(fitness), stats_gen
-
-def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=None):
+    def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=None, return_hist=False):
     pop = pop_init.copy()
     best_g, best_roi, best_p, best_fit = _DEF_GENES, 0.0, 0, -999.0
     hist_fit, hist_roi = [], []
     for gen_i in range(n_gen):
         if progress_cb:
-            progress_cb("Classic (V9.0)", gen_i + 1, n_gen)
+            progress_cb("V9.0 Classic", gen_i + 1, n_gen)
         fitness, stats_gen = _evaluate_population(pop, feats, targets, odds)
         order = np.argsort(fitness)
         idx_top = order[-1]
@@ -156,9 +155,11 @@ def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_
                 child += rng.normal(0.0, 0.14, size=11)
             next_pop.append(child)
         pop = np.array(next_pop)
-    return best_g, best_roi, best_p, best_fit, hist_fit, hist_roi
+    if return_hist:
+        return best_g, best_roi, best_p, best_fit, hist_fit, hist_roi
+    return best_g, best_roi, best_p, best_fit
 
-def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=None):
+def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=None, return_hist=False):
     pop = pop_init.copy()
     best_g, best_roi, best_p, best_fit = _DEF_GENES, 0.0, 0, -999.0
     hist_fit, hist_roi = [], []
@@ -171,7 +172,7 @@ def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress
 
     for gen_i in range(n_gen):
         if progress_cb:
-            progress_cb("Adaptive (V9.1)", gen_i + 1, n_gen)
+            progress_cb("V9.1 Adaptive", gen_i + 1, n_gen)
         fitness, stats_gen = _evaluate_population(pop, feats, targets, odds)
         order = np.argsort(fitness)
         top_idx = order[-1]
@@ -213,7 +214,9 @@ def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress
             next_pop.append(child)
         pop = np.array(next_pop)
 
-    return best_g, best_roi, best_p, best_fit, hist_fit, hist_roi
+    if return_hist:
+        return best_g, best_roi, best_p, best_fit, hist_fit, hist_roi
+    return best_g, best_roi, best_p, best_fit
 
 def evolve_genesis(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35, seed=42, mode=None):
     active_mode = mode or EVOLUTION_MODE
@@ -226,17 +229,18 @@ def evolve_genesis(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35, s
         return fb, 0.0, 0
 
     if active_mode == "v9_classic":
-        g, roi, p, _, _, _ = _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng)
+        g, roi, p, _ = _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng)
         return g, roi, p
+
     elif active_mode == "ab_test":
-        g_c, roi_c, p_c, fit_c, _, _ = _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng)
-        g_a, roi_a, p_a, fit_a, _, _ = _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng)
+        g_c, roi_c, p_c, fit_c = _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng)
+        g_a, roi_a, p_a, fit_a = _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng)
         winner = "V9.1 Adaptive" if fit_a >= fit_c else "V9.0 Classic"
         print(f"[GENESIS A/B] Classic: Fit={fit_c:.4f} (ROI {roi_c}%, {p_c}p) | Adaptive: Fit={fit_a:.4f} (ROI {roi_a}%, {p_a}p) -> Winner: {winner}")
         return (g_a, roi_a, p_a) if fit_a >= fit_c else (g_c, roi_c, p_c)
 
     else:
-        g, roi, p, _, _, _ = _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng)
+        g, roi, p, _ = _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng)
         return g, roi, p
 
 def run_ab_benchmark(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35, seed=42, progress_cb=None):
@@ -251,12 +255,12 @@ def run_ab_benchmark(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35,
             "Adaptive (V9.1)": {"Fitness": 0.0, "ROI (%)": 0.0, "Paris": 0, "Genes": fb, "hist_fit": [], "hist_roi": []}
         }
 
-    g_c, roi_c, p_c, fit_c, hf_c, hr_c = _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=progress_cb)
-    g_a, roi_a, p_a, fit_a, hf_a, hr_a = _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=progress_cb)
+    g_c, roi_c, p_c, fit_c, h_fc, h_rc = _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=progress_cb, return_hist=True)
+    g_a, roi_a, p_a, fit_a, h_fa, h_ra = _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=progress_cb, return_hist=True)
 
     return {
-        "Classic (V9.0)": {"Fitness": round(fit_c, 4), "ROI (%)": roi_c, "Paris": p_c, "Genes": g_c, "hist_fit": hf_c, "hist_roi": hr_c},
-        "Adaptive (V9.1)": {"Fitness": round(fit_a, 4), "ROI (%)": roi_a, "Paris": p_a, "Genes": g_a, "hist_fit": hf_a, "hist_roi": hr_a}
+        "Classic (V9.0)": {"Fitness": round(fit_c, 4), "ROI (%)": roi_c, "Paris": p_c, "Genes": g_c, "hist_fit": h_fc, "hist_roi": h_rc},
+        "Adaptive (V9.1)": {"Fitness": round(fit_a, 4), "ROI (%)": roi_a, "Paris": p_a, "Genes": g_a, "hist_fit": h_fa, "hist_roi": h_ra}
     }
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -289,4 +293,4 @@ def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=No
     pv, pn, pd_p, l1, l2 = _predict_v9_raw(g_use, feat)
     e_gate = max(1.05, min(1.22, 1.08 + float(g_use[10])))
     return {"p1": pv / 100.0, "pn": pn / 100.0, "p2": pd_p / 100.0, "lam_h": l1, "lam_a": l2, "edge_gate": e_gate}
-    
+        
