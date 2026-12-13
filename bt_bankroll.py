@@ -116,16 +116,19 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
 
             p2_r = calc_v2(df_s, eq1, eq2)[:3]
             p3_r = calc_v3_dixon_coles(df_s, eq1, eq2)[:3]
-            p4_r = calc_v4_meta(df_s, eq1, eq2, C_val=v4c.get("C", 0.5), alpha=v4c.get("alpha", 0.8))[:3]
-            p5_r = calc_v5_darwin(df_s, eq1, eq2, cloud_genome=dg)[:3]
+            p4_full = calc_v4_meta(df_s, eq1, eq2, C_val=v4c.get("C", 0.5), alpha=v4c.get("alpha", 0.8))
+            p5_full = calc_v5_darwin(df_s, eq1, eq2, cloud_genome=dg)
+            p4_r, p5_r = p4_full[:3], p5_full[:3]
+
             q6_r = predict_v6_quant(df_fast, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, cloud_params=qc)
             p6_r = (q6_r["p1"] * 100.0, q6_r["pn"] * 100.0, q6_r["p2"] * 100.0) if q6_r else p5_r
-            ax7_r = predict_v7_apex(df_fast, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac, pre_v5=p5_r, pre_v6=q6_r)
+
+            ax7_r = predict_v7_apex(df_fast, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac, pre_v5=p5_full, pre_v6=q6_r)
             p7_r = (ax7_r["p1"] * 100.0, ax7_r["pn"] * 100.0, ax7_r["p2"] * 100.0) if ax7_r else p5_r
 
             s4, s5 = max(1.0, sum(p4_r)), max(1.0, sum(p5_r))
-            v4_t = (p4_r[0]/s4, p4_r[1]/s4, p4_r[2]/s4, 1.3, 1.1)
-            v5_t = (p5_r[0]/s5, p5_r[1]/s5, p5_r[2]/s5, 1.3, 1.1)
+            v4_t = (p4_r[0]/s4, p4_r[1]/s4, p4_r[2]/s4, float(p4_full[3]) if len(p4_full) > 3 else 1.3, float(p4_full[4]) if len(p4_full) > 4 else 1.1)
+            v5_t = (p5_r[0]/s5, p5_r[1]/s5, p5_r[2]/s5, float(p5_full[3]) if len(p5_full) > 3 else 1.3, float(p5_full[4]) if len(p5_full) > 4 else 1.1)
             v6_t = (q6_r["p1"], q6_r["pn"], q6_r["p2"], q6_r["lam_h"], q6_r["lam_a"]) if q6_r else v5_t
             v7_t = (ax7_r["p1"], ax7_r["pn"], ax7_r["p2"], ax7_r["lam_h"], ax7_r["lam_a"]) if ax7_r else v5_t
             oc8_r = predict_v8_oracle(df_fast, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, v4c=v4c, pre=(v4_t, v5_t, v6_t, v7_t))
@@ -313,4 +316,4 @@ def render_bankroll_replay(db: dict, user: str, fr: bool, jobs: dict = None):
         ts_str = f" • 🕒 {saved_res['ts']}" if saved_res.get("ts") else ""
         st.success(f"✅ **Analyse sur {saved_res['valid_count']} matchs réels** ({tag_rules}){ts_str} • ☁️ Supabase" if fr else f"✅ **Completed on {saved_res['valid_count']} real matches**{ts_str}")
         st.dataframe(df_res, use_container_width=True, hide_index=True)
-    
+                
