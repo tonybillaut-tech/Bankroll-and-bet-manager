@@ -28,6 +28,7 @@ def render_backtest(user=None):
     m_csv = "🧠 Données" if fr else "🧠 CSV"
 
     bt_modes = [m_duel, m_tour, m_top, m_bench] + ([m_csv] if has_c else [])
+    st.session_state.setdefault("bt_mode", m_duel)
     cur_mode = st.session_state.get("bt_mode", m_duel)
     if cur_mode not in bt_modes:
         cur_mode = m_duel
@@ -61,7 +62,7 @@ def render_backtest(user=None):
             st.session_state["bt_mode"] = m_bench
             st.rerun()
 
-    mode = st.session_state["bt_mode"]
+    mode = st.session_state.get("bt_mode", m_duel)
 
     if mode == m_top:
         importlib.reload(bt_top10)
