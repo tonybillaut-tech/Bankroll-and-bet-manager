@@ -5,7 +5,7 @@ import pandas as pd
 from moteur import CHAMPIONNATS, fetch_matches
 from ana_core import eval_match
 from tony_v1 import calc_tony_v1
-from tony_v2 import calc_tony_v2
+from tony_v2 import calc_tony_v2, evolve_tony_v2, _DEF_TONY_V2
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX, EDGE_MIN_PCT
 
 _CODE_TO_FD = {str(next(iter(v))): v for v in CHAMPIONNATS.values() if v}
@@ -54,6 +54,7 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
         stats = {lbl: {"caps": float(cap_sim), "mise": 0.0, "paris": 0, "gagnes": 0} for lbl, _ in algos}
         user_st = {"caps": float(cap_sim), "mise": 0.0, "paris": 0, "gagnes": 0}
         league_cache = {}
+        tony_params_cache = {}
         migrants = meta.get("_v9_migrants", []) if isinstance(meta, dict) else []
         valid_count = 0
         tot_n = max(1, len(settled))
@@ -105,9 +106,18 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
             v4c["_v9_migrants"] = migrants
             dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
 
+            if code not in tony_params_cache:
+                saved_tp = v4c.get("tony_v2_params")
+                if isinstance(saved_tp, (list, tuple)) and len(saved_tp) >= 4:
+                    tony_params_cache[code] = saved_tp
+                elif len(df_before) >= 55:
+                    tony_params_cache[code], _, _ = evolve_tony_v2(df_before, n_iter=16, n_gen_evo=6)
+                else:
+                    tony_params_cache[code] = _DEF_TONY_V2
+
             for lbl, code_a in algos:
                 if code_a == "TONY2":
-                    tv2 = calc_tony_v2(df_before, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=stats[lbl]["caps"], tony_params=v4c.get("tony_v2_params"))
+                    tv2 = calc_tony_v2(df_before, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=stats[lbl]["caps"], tony_params=tony_params_cache[code])
                     t1, tn, t2 = tv2["p1"] * 100.0, tv2["pn"] * 100.0, tv2["p2"] * 100.0
                 elif code_a == "TONY":
                     tv = calc_tony_v1(df_before, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=stats[lbl]["caps"])
