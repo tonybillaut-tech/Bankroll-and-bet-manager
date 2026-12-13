@@ -6,9 +6,13 @@ from ana_core import pick_opt
 from ana_cup_view import render_cup_result
 from ana_cup_helpers import TIER, cup_adj, scan_cup_teams, find_cup_exact_then_fuzzy
 from ana_cup_engine import compute_cup_consensus, load_v4_pair, pick_cup_algo, short_algo
+from quotas import get_daily_quota_status, consume_daily_quota
+from i18n import get_lang
 
 
 def render_cup(db, user, u, cap, is_pro, essai, dd_m):
+    fr = (get_lang() == "fr")
+    tier, _, q_limit, _ = get_daily_quota_status(u)
     r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     all_l = list(CHAMPIONNATS.keys())
 
@@ -86,8 +90,8 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     if gap != 0:
         st.info(f"⚖️ **Écart hiérarchique (D{TIER.get(c1_f, 1)} vs D{TIER.get(c2_f, 1)})** : ajustement actif.")
 
-    algo_home = pick_cup_algo(v4c_1, is_pro)
-    algo_away = algo_home if same_league else pick_cup_algo(v4c_2, is_pro)
+    algo_home = pick_cup_algo(v4c_1, True)
+    algo_away = algo_home if same_league else pick_cup_algo(v4c_2, True)
     moteur_label = short_algo(algo_home) if algo_home == algo_away else f"{short_algo(algo_home)} ↔ {short_algo(algo_away)}"
     st.session_state["_ana_last_lig"] = f"cup:{c1_f}:{c2_f}"
     st.session_state["ana_moteur"] = moteur_label
@@ -116,15 +120,15 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
         if not (c1_b and cn_b and c2_b):
             st.warning("⚠️ Saisis les 3 cotes.")
             return
+        if not consume_daily_quota(db, user, u):
+            st.error(
+                f"🔒 **Quota quotidien atteint ({q_limit}/{q_limit} analyses utilisées aujourd'hui en offre {tier}).** Reviens demain à minuit ou passe à l'offre supérieure dans l'onglet **👑 VIP** !"
+                if fr else
+                f"🔒 **Daily quota reached ({q_limit}/{q_limit} analyses used today on {tier} plan).** Come back tomorrow at midnight or upgrade in the **👑 VIP** tab!"
+            )
+            return
         c1_val, cn_val, c2_val = float(c1_b), float(cn_b), float(c2_b)
         st.session_state["_keep_cotes"] = (c1_val, cn_val, c2_val)
-        if not is_pro and essai >= 10:
-            st.error("🔒 10 analyses gratuites épuisées.")
-            return
-        if not is_pro and user:
-            u["essai"] = essai + 1
-            db[user] = u
-            save_db(db)
 
         p_home, p_away, t1, tn, t2, l1, l2, spread, ratio, q_info = compute_cup_consensus(
             algo_home, algo_away, v4c_1, v4c_2, same_league, df, eq1, eq2, c1_val, cn_val, c2_val, c1_f, c2_f, gap
@@ -157,5 +161,5 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             )
             if spread_val >= 8.0:
                 st.warning("⚠️ Désaccord fort entre les deux référentiels : à lire comme un indicateur, pas comme une mise.")
-        render_cup_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, res)
-        
+        render_cup_result(db, user, u, cap, True, r_pct, dd_m, df, v4c, res)
+                
