@@ -18,10 +18,11 @@ def check_files_and_modules(fr: bool) -> list:
         ("onglets/stats.py", ("render_hall_of_fame(", "render_stats_perso(")),
         ("onglets/panier.py", ("render_panier_best(", "kickoff_sort_key(", "c3_saved", "st.rerun()")),
         ("onglets/infos.py", ("show_fr", "show_en", "render_guide")),
-        ("bk_view.py", ("en_cours", "st.rerun()")),
+        ("bk_view.py", ("en_cours", "_apply_bet_action")),
         ("hof_view.py", ("def render_hall_of_fame", "qualifying")),
         ("stats_perso.py", ("def render_stats_perso", "_render_block")),
         ("panier_clean.py", ("def render_panier_best", "def kickoff_sort_key", "st.dataframe")),
+        ("tony_v2.py", ("def evolve_tony_v2", "def calc_tony_v2")),
     ]
     broken, loaded = [], 0
     for _, mn, _ in pkgutil.iter_modules(["onglets"]):
@@ -32,7 +33,7 @@ def check_files_and_modules(fr: bool) -> list:
             if any(k.startswith("render_") for k, _ in inspect.getmembers(mod, inspect.isfunction)): loaded += 1
             else: broken.append(f"{mn} (sans render_)")
         except Exception as e: broken.append(f"{mn}: {e}")
-    for em in ("hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "bk_view", "i18n"):
+    for em in ("hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "bk_view", "tony_v2", "i18n"):
         try: importlib.reload(importlib.import_module(em))
         except Exception as e: broken.append(f"{em}: {e}")
 
@@ -44,7 +45,7 @@ def check_files_and_modules(fr: bool) -> list:
         if miss: issues.append(f"{path} coupé ({', '.join(miss)})")
 
     return [
-        ("🧩 Onglets & Modules" if fr else "🧩 Tabs & Modules", not broken, f"{loaded} onglets + 8 modules OK" if not broken else ", ".join(broken)),
+        ("🧩 Onglets & Modules" if fr else "🧩 Tabs & Modules", not broken, f"{loaded} onglets + 9 modules OK" if not broken else ", ".join(broken)),
         ("✂️ Intégrité des fichiers" if fr else "✂️ File Integrity", not issues, f"{len(rules)} fichiers complets" if not issues else " | ".join(issues)),
     ]
 
@@ -81,13 +82,13 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
         eqs = sorted(set(df_t["HomeTeam"]).union(df_t["AwayTeam"]))
         dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
         tested = []
-        for eng in ("⚡ V2 Classique", "🧬 V3 Dixon-Coles", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant", "👑 V7 Apex", "🌌 V8 Oracle", "🧬 V9 Genesis"):
+        for eng in ("⚡ V2 Classique", "🧬 V3 Dixon-Coles", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant", "👑 V7 Apex", "🌌 V8 Oracle", "🧬 V9 Genesis", "📐 Tony v2"):
             t1, tn, t2, l1, l2, _ = eval_match(eng, df_t, eqs[0], eqs[1], 2.10, 3.30, 3.40, dg, qc, ac, v4c)
             if not (95.0 <= (t1 + tn + t2) <= 105.0): raise ValueError(f"{eng}: proba invalide")
             tested.append(eng.split()[1])
         sl1, sl2 = _sync_lambdas(50.0, 25.0, l1, l2)
         _, r_tag = get_refine_factor({"eq1": eqs[0], "eq2": eqs[1], "t1": 50.0, "tn": 25.0, "t2": 25.0, "l1": sl1, "l2": sl2, "c1": 2.10, "cn": 3.30, "c2": 3.40}, False, target_lbl=f"Victoire {eqs[0]} (1)")
-        out.append(("🧠 8 IA & Affinage Top 3" if fr else "🧠 8 AIs & Top 3 Refine", isinstance(r_tag, str), f"OK ({', '.join(tested)}) • Buts {sl1}-{sl2}"))
+        out.append(("🧠 9 IA & Affinage Top 3" if fr else "🧠 9 AIs & Top 3 Refine", isinstance(r_tag, str), f"OK ({', '.join(tested)}) • Buts {sl1}-{sl2}"))
 
     m1, m2 = match_teams_in_league("Paris SG", "Marseille", ["Paris SG", "Marseille", "Lyon"])
     has_gem = bool(str(st.secrets.get("GEMINI_API_KEY", "")).strip())
