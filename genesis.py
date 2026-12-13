@@ -129,12 +129,13 @@ def _evaluate_population(pop, feats, targets, odds):
         fitness.append((log_loss / len(feats)) + (roi / 100.0) * 1.4)
         stats_gen.append((roi, bets))
     return np.array(fitness), stats_gen
+    
     def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=None, return_hist=False):
-    pop = pop_init.copy()
-    best_g, best_roi, best_p, best_fit = _DEF_GENES, 0.0, 0, -999.0
-    hist_fit, hist_roi = [], []
-    for gen_i in range(n_gen):
-        if progress_cb:
+        pop = pop_init.copy()
+        best_g, best_roi, best_p, best_fit = _DEF_GENES, 0.0, 0, -999.0
+        hist_fit, hist_roi = [], []
+        for gen_i in range(n_gen):
+            if progress_cb:
             progress_cb("V9.0 Classic", gen_i + 1, n_gen)
         fitness, stats_gen = _evaluate_population(pop, feats, targets, odds)
         order = np.argsort(fitness)
