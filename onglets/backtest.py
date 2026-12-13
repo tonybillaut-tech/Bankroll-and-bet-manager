@@ -31,19 +31,37 @@ def render_backtest(user=None):
     cur_mode = st.session_state.get("bt_mode", m_duel)
     if cur_mode not in bt_modes:
         cur_mode = m_duel
+        st.session_state["bt_mode"] = cur_mode
 
-    r1 = st.segmented_control("Row1", [m_duel, m_tour], default=cur_mode if cur_mode in (m_duel, m_tour) else None, label_visibility="collapsed", selection_mode="single", width="stretch", key="bt_seg_1")
-    if r1 and r1 != cur_mode:
-        st.session_state["bt_mode"] = r1
+    c1, c2 = st.columns(2)
+    if c1.button(m_duel, type="primary" if cur_mode == m_duel else "secondary", use_container_width=True, key="btn_bt_duel"):
+        st.session_state["bt_mode"] = m_duel
+        st.rerun()
+    if c2.button(m_tour, type="primary" if cur_mode == m_tour else "secondary", use_container_width=True, key="btn_bt_tour"):
+        st.session_state["bt_mode"] = m_tour
         st.rerun()
 
-    row2_opts = [m_top, m_bench] + ([m_csv] if has_c else [])
-    r2 = st.segmented_control("Row2", row2_opts, default=cur_mode if cur_mode in row2_opts else None, label_visibility="collapsed", selection_mode="single", width="stretch", key="bt_seg_2")
-    if r2 and r2 != cur_mode:
-        st.session_state["bt_mode"] = r2
-        st.rerun()
+    if has_c:
+        c3, c4, c5 = st.columns(3)
+        if c3.button(m_top, type="primary" if cur_mode == m_top else "secondary", use_container_width=True, key="btn_bt_top"):
+            st.session_state["bt_mode"] = m_top
+            st.rerun()
+        if c4.button(m_bench, type="primary" if cur_mode == m_bench else "secondary", use_container_width=True, key="btn_bt_bench"):
+            st.session_state["bt_mode"] = m_bench
+            st.rerun()
+        if c5.button(m_csv, type="primary" if cur_mode == m_csv else "secondary", use_container_width=True, key="btn_bt_csv"):
+            st.session_state["bt_mode"] = m_csv
+            st.rerun()
+    else:
+        c3, c4 = st.columns(2)
+        if c3.button(m_top, type="primary" if cur_mode == m_top else "secondary", use_container_width=True, key="btn_bt_top"):
+            st.session_state["bt_mode"] = m_top
+            st.rerun()
+        if c4.button(m_bench, type="primary" if cur_mode == m_bench else "secondary", use_container_width=True, key="btn_bt_bench"):
+            st.session_state["bt_mode"] = m_bench
+            st.rerun()
 
-    mode = st.session_state.get("bt_mode", m_duel)
+    mode = st.session_state["bt_mode"]
 
     if mode == m_top:
         importlib.reload(bt_top10)
