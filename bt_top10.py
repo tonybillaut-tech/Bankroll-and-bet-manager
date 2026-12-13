@@ -19,14 +19,14 @@ def render_top10(db: dict, fr: bool):
     for n, c in CHAMPIONNATS.items():
         p = get_v4_params(db, c)
         v4 = round(float(p.get("roi_bt", 0)), 1)
-        v5, v6, v7, v8, v9 = p.get("darwin_roi"), p.get("quant_roi"), p.get("apex_roi"), p.get("oracle_roi"), p.get("genesis_roi")
-        _, lead = max([(v4, "🤖 V4")] + [(float(x), lb) for x, lb in ((v5, "🦖 V5"), (v6, "⚛️ V6"), (v7, "👑 V7"), (v8, "🌌 V8"), (v9, "🧬 V9")) if x is not None])
-        rows.append({col_lig: n, "Leader": lead, "🤖 V4": v4, "🦖 V5": v5, "⚛️ V6": v6, "👑 V7": v7, "🌌 V8": v8, "🧬 V9": v9})
+        v5, v6, v7, v8, v9, tv2 = p.get("darwin_roi"), p.get("quant_roi"), p.get("apex_roi"), p.get("oracle_roi"), p.get("genesis_roi"), p.get("tony_v2_roi")
+        _, lead = max([(v4, "🤖 V4")] + [(float(x), lb) for x, lb in ((v5, "🦖 V5"), (v6, "⚛️ V6"), (v7, "👑 V7"), (v8, "🌌 V8"), (v9, "🧬 V9"), (tv2, "📐 Tony v2")) if x is not None])
+        rows.append({col_lig: n, "Leader": lead, "🤖 V4": v4, "🦖 V5": v5, "⚛️ V6": v6, "👑 V7": v7, "🌌 V8": v8, "🧬 V9": v9, "📐 Tony v2": tv2})
     df_top = pd.DataFrame(rows).sort_values("🧬 V9", ascending=False, na_position="last")
 
     meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
     trained_items = [v for k, v in meta.items() if not str(k).startswith("_") and isinstance(v, dict) and v.get("trained")]
-    key_map = [("🤖 V4", "roi_bt"), ("🦖 V5", "darwin_roi"), ("⚛️ V6", "quant_roi"), ("👑 V7", "apex_roi"), ("🌌 V8", "oracle_roi"), ("🧬 V9", "genesis_roi")]
+    key_map = [("🤖 V4", "roi_bt"), ("🦖 V5", "darwin_roi"), ("⚛️ V6", "quant_roi"), ("👑 V7", "apex_roi"), ("🌌 V8", "oracle_roi"), ("🧬 V9", "genesis_roi"), ("📐 Tony v2", "tony_v2_roi")]
 
     if trained_items:
         podium_scores = []
@@ -95,9 +95,11 @@ def render_top10(db: dict, fr: bool):
                 st.divider()
                 st.markdown(f"**🔍 {'Transparence (vs cycle précédent)' if fr else 'Transparency (vs previous cycle)'}**")
                 d_oos = int(cur.get("paris_oos", 0)) - int(prev.get("paris_oos", 0))
-                all_m = [("🧬 V9", "v9"), ("🌌 V8", "v8"), ("👑 V7", "v7"), ("⚛️ V6", "v6"), ("🦖 V5", "v5"), ("🤖 V4", "v4")]
+                all_m = [("🧬 V9", "v9"), ("🌌 V8", "v8"), ("👑 V7", "v7"), ("⚛️ V6", "v6"), ("🦖 V5", "v5"), ("🤖 V4", "v4"), ("📐 Tony v2", "tv2")]
                 all_m.sort(key=lambda x: float(cur.get(x[1], 0)), reverse=True)
                 for lbl_m, k_m in all_m:
+                    if cur.get(k_m) is None:
+                        continue
                     v_now = float(cur.get(k_m, 0))
                     v_old = float(prev.get(k_m, v_now))
                     diff = round(v_now - v_old, 1)
