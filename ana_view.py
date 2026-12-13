@@ -126,5 +126,15 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
             f"🛡️ **Aucune cote avantageuse sur le favori ({disp} à {pr_c:.1f}%)** — cote **{c_re:.2f}** vs juste **{c_th:.2f}** ({edge:+.1f}% < +5%)."
             if fr else
             f"🛡️ **No Value Bet on top probability ({disp} at {pr_c:.1f}%)** — odds **{c_re:.2f}** vs fair **{c_th:.2f}** ({edge:+.1f}% < +5%)."
-                      )
-        
+        )
+        ew = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": res.get("moteur", "🤖 IA"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(float(c_re), 2), "Cote_init": round(float(c_re), 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": 0.0, "Statut": "🛒 Panier", **extra}
+            st.button(f"🛒 {'Ajouter au panier IA' if fr else 'Add to AI slip'} ({disp} @{c_re:.2f})", key=f"bw_{code_val}_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ew, f"🛒 Panier IA : {disp}"))
+
+    if not cross_league and isinstance(df, pd.DataFrame) and len(df) >= 10:
+        _render_tony_v1_box(db, user, u, cap, dd_m, df, eq1, eq2, c1_b, cn_b, c2_b, code_val, m_lbl, ko, c3, dt_now, extra, lbl_db, fr)
+
+    manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_val, ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)))
+    if is_pro:
+        render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
+    score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
+    
