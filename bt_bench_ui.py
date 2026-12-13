@@ -1,7 +1,6 @@
 import io
 import streamlit as st
 import pandas as pd
-from moteur import CHAMPIONNATS
 from bt_bench_worker import _save_champions_to_supabase
 
 def _is_admin_user() -> bool:
@@ -14,38 +13,26 @@ def _is_admin_user() -> bool:
             return True
     return False
 
-def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
+def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = "", prefix: str = ""):
     try:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
-        fig, ax = plt.subplots(figsize=(6.5, 3.1), dpi=150)
+        fig, ax = plt.subplots(figsize=(6.5, 2.9), dpi=150)
         fig.patch.set_facecolor("#0f172a")
         ax.set_facecolor("#0f172a")
         colors = ["#60a5fa", "#34d399", "#f59e0b"]
-        x_pos = range(len(df_plot))
+        x_pos = list(range(len(df_plot)))
 
         for idx, col in enumerate(df_plot.columns):
             ax.plot(x_pos, df_plot[col].values, label=col, linewidth=2.2, color=colors[idx % len(colors)])
 
         ax.tick_params(colors="#cbd5e1", labelsize=8)
-        if len(df_plot) > 10 and not isinstance(df_plot.index, pd.RangeIndex):
-            clean_lbls = []
-            for lbl in df_plot.index:
-                txt = str(lbl).strip()
-                parts = txt.split(" ", 1)
-                name = parts[1] if (len(parts) > 1 and not parts[0][0].isalnum()) else txt
-                clean_lbls.append(name[:8])
-            step = max(1, len(clean_lbls) // 8)
-            ticks = list(range(0, len(clean_lbls), step))
-            ax.set_xticks(ticks)
-            ax.set_xticklabels([clean_lbls[i] for i in ticks], rotation=35, ha="right", fontsize=7.5)
-        else:
-            step = max(1, len(df_plot) // 8)
-            ticks = list(range(0, len(df_plot), step))
-            ax.set_xticks(ticks)
-            ax.set_xticklabels([str(df_plot.index[i]) for i in ticks], fontsize=7.5)
+        step = max(1, len(df_plot) // 7)
+        ticks = list(range(0, len(df_plot), step))
+        ax.set_xticks(ticks)
+        ax.set_xticklabels([f"{prefix}{df_plot.index[i]}" for i in ticks], fontsize=8)
 
         ax.grid(True, linestyle="--", alpha=0.25, color="#475569")
         for spine in ax.spines.values():
@@ -126,7 +113,7 @@ def _render_bench_results(fr: bool, job: dict):
                     "Genesis V3 (DE+DC)": v3_data["hist_fit"],
                 })
                 df_cf.index = range(1, len(df_cf) + 1)
-                _draw_static_chart(df_cf, "Fitness")
+                _draw_static_chart(df_cf, "Fitness", prefix="Gen ")
 
                 st.caption("💰 ROI (%) par génération" if fr else "💰 ROI (%) per Generation")
                 df_cr = pd.DataFrame({
@@ -135,7 +122,7 @@ def _render_bench_results(fr: bool, job: dict):
                     "Genesis V3 (DE+DC)": v3_data["hist_roi"],
                 })
                 df_cr.index = range(1, len(df_cr) + 1)
-                _draw_static_chart(df_cr, "ROI (%)")
+                _draw_static_chart(df_cr, "ROI (%)", prefix="Gen ")
 
             with st.expander("🧬 Voir les gènes optimisés (11 / 12 gènes)" if fr else "🧬 View optimized genes (11 / 12 genes)"):
                 st.write("**Classic (V9.0) :**", c_data["Genes"])
@@ -176,7 +163,9 @@ def _render_bench_results(fr: bool, job: dict):
 
             if rows:
                 df_all = pd.DataFrame(rows)
+                df_all.insert(0, "#", range(1, len(df_all) + 1))
                 cols_plot = [c for c in ["ROI V9.0 (%)", "ROI V9.1 (%)", "ROI V3 (%)"] if c in df_all.columns]
-                _draw_static_chart(df_all.set_index("Ligue")[cols_plot], "ROI (%)")
+                df_num = df_all.set_index("#")[cols_plot]
+                _draw_static_chart(df_num, "ROI (%)", prefix="Ligue #")
                 st.dataframe(df_all, use_container_width=True, hide_index=True)
-        
+            
