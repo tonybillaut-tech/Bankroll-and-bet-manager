@@ -30,20 +30,13 @@ def _draw_static_chart(df_plot: pd.DataFrame, ylabel: str = ""):
             ax.plot(x_pos, df_plot[col].values, label=col, linewidth=2.2, color=colors[idx % len(colors)])
 
         ax.tick_params(colors="#cbd5e1", labelsize=8)
-        if df_plot.index.dtype == "object" and len(df_plot) > 10:
+        if len(df_plot) > 10 and not isinstance(df_plot.index, pd.RangeIndex):
             clean_lbls = []
             for lbl in df_plot.index:
-                val = CHAMPIONNATS.get(lbl, "")
-                if isinstance(val, dict):
-                    code = str(val.get("code") or val.get("fd") or val.get("id") or "")
-                elif isinstance(val, (list, tuple, set)):
-                    code = str(next(iter(val), ""))
-                else:
-                    code = str(val)
-                if not code or len(code) > 8:
-                    parts = str(lbl).split(" ", 1)
-                    code = parts[-1][:6] if len(parts) > 1 else str(lbl)[:6]
-                clean_lbls.append(code)
+                txt = str(lbl).strip()
+                parts = txt.split(" ", 1)
+                name = parts[1] if (len(parts) > 1 and not parts[0][0].isalnum()) else txt
+                clean_lbls.append(name[:8])
             step = max(1, len(clean_lbls) // 8)
             ticks = list(range(0, len(clean_lbls), step))
             ax.set_xticks(ticks)
