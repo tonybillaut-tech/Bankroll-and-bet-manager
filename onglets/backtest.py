@@ -28,8 +28,22 @@ def render_backtest(user=None):
     m_csv = "🧠 Données" if fr else "🧠 CSV"
 
     bt_modes = [m_duel, m_tour, m_top, m_bench] + ([m_csv] if has_c else [])
-    mode = st.segmented_control("Mode", bt_modes, default=st.session_state.get("bt_mode", m_duel) if st.session_state.get("bt_mode") in bt_modes else m_duel, label_visibility="collapsed", selection_mode="single", width="stretch", key="bt_mode_seg") or m_duel
-    st.session_state["bt_mode"] = mode
+    cur_mode = st.session_state.get("bt_mode", m_duel)
+    if cur_mode not in bt_modes:
+        cur_mode = m_duel
+
+    r1 = st.segmented_control("Row1", [m_duel, m_tour], default=cur_mode if cur_mode in (m_duel, m_tour) else None, label_visibility="collapsed", selection_mode="single", width="stretch", key="bt_seg_1")
+    if r1 and r1 != cur_mode:
+        st.session_state["bt_mode"] = r1
+        st.rerun()
+
+    row2_opts = [m_top, m_bench] + ([m_csv] if has_c else [])
+    r2 = st.segmented_control("Row2", row2_opts, default=cur_mode if cur_mode in row2_opts else None, label_visibility="collapsed", selection_mode="single", width="stretch", key="bt_seg_2")
+    if r2 and r2 != cur_mode:
+        st.session_state["bt_mode"] = r2
+        st.rerun()
+
+    mode = st.session_state.get("bt_mode", m_duel)
 
     if mode == m_top:
         importlib.reload(bt_top10)
