@@ -1,4 +1,3 @@
-import time
 import streamlit as st
 from moteur import CHAMPIONNATS
 from bt_duel import launch_duel_job
@@ -14,6 +13,15 @@ def _pick(t, opts, k):
                 st.session_state[k] = op
                 st.rerun()
     return st.session_state[k]
+
+@st.fragment(run_every=1.5)
+def _poll_duel_progress(jobs: dict, fr: bool):
+    cur_j = jobs.get("active_duel")
+    if isinstance(cur_j, dict) and cur_j.get("run"):
+        pct = max(5, int(cur_j.get("pct", 5)))
+        st.progress(pct, text=f"⏳ {'Calcul en cours' if fr else 'Running'} • {pct}% • {cur_j.get('msg', '')}")
+    else:
+        st.rerun()
 
 def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, fr: bool):
     algos = {
@@ -53,14 +61,18 @@ def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, 
 
         cur_j = jobs.get("active_duel")
         if isinstance(cur_j, dict) and cur_j.get("run"):
-            pct = max(5, int(cur_j.get("pct", 5)))
-            st.progress(pct, text=f"⏳ {'Calcul en cours' if fr else 'Running'} • {pct}% • {cur_j.get('msg', '')}")
-            if st.button("⏹️ Arrêter" if fr else "⏹️ Stop", use_container_width=True): cur_j["stop"] = True; cur_j["run"] = False; st.rerun()
-            time.sleep(1.5); st.rerun()
-
-        if st.button(f"⚔️ {'Lancer le Duel' if fr else 'Start Duel'} ({lbl_a} vs {lbl_b})", type="primary", use_container_width=True):
-            if code_a == code_b: st.warning("Choisis deux IA différentes." if fr else "Pick two different AI models."); return
-            launch_duel_job(db, jobs, cdf, lig, is_all, is_c, cap_i, marge, dnb, code_a, code_b, lbl_a, lbl_b, fr)
+            _poll_duel_progress(jobs, fr)
+            if st.button("⏹️ Arrêter" if fr else "⏹️ Stop", use_container_width=True):
+                cur_j["stop"] = True
+                cur_j["run"] = False
+                st.rerun()
+        else:
+            if st.button(f"⚔️ {'Lancer le Duel' if fr else 'Start Duel'} ({lbl_a} vs {lbl_b})", type="primary", use_container_width=True):
+                if code_a == code_b:
+                    st.warning("Choisis deux IA différentes." if fr else "Pick two different AI models.")
+                    return
+                launch_duel_job(db, jobs, cdf, lig, is_all, is_c, cap_i, marge, dnb, code_a, code_b, lbl_a, lbl_b, fr)
+                st.rerun()
 
     if isinstance(cur_j, dict) and cur_j.get("err"): st.error(f"⚠️ {'Erreur Duel' if fr else 'Duel Error'} : {cur_j['err']}")
     if isinstance(cur_j, dict) and isinstance(cur_j.get("res"), dict): st.session_state["last_duel_res"] = cur_j["res"]
@@ -74,4 +86,4 @@ def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, 
             st.markdown(f"**🥊 Verdict ({du['lig']}) — {win_txt}**")
             st.markdown(f"• **{du['la']} :** **{du['ca']:.2f} €** (`{du['ra']:+.1f}%` • {du['pa']} {unit_p})\n• **{du['lb']} :** **{du['cb']:.2f} €** (`{du['rb']:+.1f}%` • {du['pb']} {unit_p})")
             if isinstance(du.get("chart"), dict) and du["chart"]: render_duel_svg(du["chart"])
-            
+                
