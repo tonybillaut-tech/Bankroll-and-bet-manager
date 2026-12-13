@@ -1,7 +1,9 @@
 import re
 import threading
+from datetime import datetime
 import streamlit as st
 import pandas as pd
+from database import save_db
 from moteur import CHAMPIONNATS, fetch_matches
 from ana_core import eval_match
 from tony_v1 import calc_tony_v1
@@ -37,7 +39,7 @@ def _deduce_actual_outcome(p: dict, eq1: str, eq2: str, df_league: pd.DataFrame)
             return "D"
     return ""
 
-def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float, use_sizing: bool, fr: bool):
+def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float, use_sizing: bool, fr: bool, pre_leagues: dict, ukey: str, u_snapshot: dict):
     try:
         algos = [
             ("🧬 V9 Genesis", "V9"),
@@ -53,7 +55,7 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
         ]
         stats = {lbl: {"caps": float(cap_sim), "mise": 0.0, "paris": 0, "gagnes": 0} for lbl, _ in algos}
         user_st = {"caps": float(cap_sim), "mise": 0.0, "paris": 0, "gagnes": 0}
-        league_cache = {}
+        league_cache = dict(pre_leagues or {})
         tony_params_cache = {}
         migrants = meta.get("_v9_migrants", []) if isinstance(meta, dict) else []
         valid_count = 0
@@ -63,17 +65,14 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
             if job.get("stop"):
                 job["status"] = "stopped"
                 return
-            job["pct"] = max(2, int(((idx + 1) / tot_n) * 95))
+            job["pct"] = max(5, int(((idx + 1) / tot_n) * 95))
             job["txt"] = f"⏳ Match {idx + 1}/{tot_n} : {p.get('Match', '')}"
 
             eq1, eq2 = _parse_match_teams(p.get("Match", ""))
             code = str(p.get("Code", ""))
-            if not eq1 or not eq2 or code not in _CODE_TO_FD:
+            if not eq1 or not eq2 or code not in league_cache:
                 continue
 
-            if code not in league_cache:
-                df_l, _ = fetch_matches(_CODE_TO_FD[code])
-                league_cache[code] = df_l
             df_l = league_cache[code]
             if df_l is None or len(df_l) < 15:
                 continue
@@ -176,9 +175,22 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
                 "Gain (€)" if fr else "Profit (€)": round(s["caps"] - cap_sim, 2),
             })
 
+        res_payload = {
+            "valid_count": valid_count,
+            "rows": rows,
+            "use_sizing": use_sizing,
+            "ts": datetime.now().strftime("%d/%m/%Y %H:%M"),
+        }
+
+        # Sauvegarde persistante dans Supabase sur le profil utilisateur
+        if ukey and isinstance(u_snapshot, dict):
+            u_to_save = dict(u_snapshot)
+            u_to_save["last_bankroll_replay"] = res_payload
+            save_db({ukey: u_to_save})
+
         job["pct"] = 100
         job["status"] = "done"
-        job["result"] = {"valid_count": valid_count, "rows": rows, "use_sizing": use_sizing}
+        job["result"] = res_payload
     except Exception as exc:
         job["status"] = "error"
         job["error"] = str(exc)
@@ -198,23 +210,24 @@ def render_bankroll_replay(db: dict, user: str, fr: bool, jobs: dict = None):
     job = jobs.get("bankroll_replay_job")
     is_running = isinstance(job, dict) and job.get("status") == "running"
 
+    vu = {k.lower(): k for k in db if k != "_v4_meta"} if isinstance(db, dict) else {}
+    ukey = vu.get(str(user or "").strip().lower())
+    if not ukey:
+        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")]:
+            if isinstance(v, str) and v.strip().lower() in vu:
+                ukey = vu[v.strip().lower()]
+                break
+
+    u_data = db.get(ukey, {}) if ukey else {}
+
     with st.container(border=True):
         st.markdown(f"**{'📋 Banc d\'essai sur ton Historique Bankroll' if fr else '📋 Bankroll History Replay'}**")
         st.caption(
-            "Soumet tous tes moteurs (V2 à V9 + Tony v1/v2) aux matchs déjà joués de ton compte avec tes vraies cotes saisies."
+            "Soumet tous tes moteurs (V2 à V9 + Tony v1/v2) aux matchs déjà joués de ton compte et sauvegarde le résultat dans Supabase."
             if fr else
-            "Tests all engines (V2 to V9 + Tony v1/v2) on your account's settled matches using your real recorded odds."
+            "Tests all engines (V2 to V9 + Tony v1/v2) on your settled matches and saves the result to Supabase."
         )
 
-        vu = {k.lower(): k for k in db if k != "_v4_meta"} if isinstance(db, dict) else {}
-        ukey = vu.get(str(user or "").strip().lower())
-        if not ukey:
-            for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")]:
-                if isinstance(v, str) and v.strip().lower() in vu:
-                    ukey = vu[v.strip().lower()]
-                    break
-
-        u_data = db.get(ukey, {}) if ukey else {}
         paris_raw = u_data.get("paris") or []
         settled = [
             p for p in paris_raw
@@ -234,12 +247,20 @@ def render_bankroll_replay(db: dict, user: str, fr: bool, jobs: dict = None):
         cap_sim = c2.number_input("💰 Capital départ (€)" if fr else "💰 Starting Bankroll (€)", 10.0, 10000.0, float(u_data.get("capital_depart") or 20.0), step=10.0, key="bk_rep_cap")
 
         if not is_running:
-            btn_lbl = f"🚀 {'Lancer en tâche de fond sur mes' if fr else 'Run in background on my'} {len(settled)} {'matchs' if fr else 'matches'}"
+            btn_lbl = f"🚀 {'Lancer & sauvegarder sur mes' if fr else 'Run & save on my'} {len(settled)} {'matchs' if fr else 'matches'}"
             if st.button(btn_lbl, type="primary", use_container_width=True):
-                new_job = {"status": "running", "stop": False, "pct": 2, "txt": "⏳ Initialisation..." if fr else "⏳ Initializing..."}
+                with st.spinner("Chargement des championnats..." if fr else "Loading leagues..."):
+                    pre_leagues = {}
+                    for p_it in settled:
+                        cd_it = str(p_it.get("Code", ""))
+                        if cd_it in _CODE_TO_FD and cd_it not in pre_leagues:
+                            df_tmp, _ = fetch_matches(_CODE_TO_FD[cd_it])
+                            pre_leagues[cd_it] = df_tmp
+
+                new_job = {"status": "running", "stop": False, "pct": 5, "txt": "⏳ Initialisation..." if fr else "⏳ Initializing..."}
                 jobs["bankroll_replay_job"] = new_job
                 meta_copy = dict(db.get("_v4_meta", {})) if isinstance(db, dict) else {}
-                t_bg = threading.Thread(target=_run_bankroll_bg_worker, args=(new_job, list(settled), meta_copy, float(cap_sim), bool(use_sizing), fr), daemon=True)
+                t_bg = threading.Thread(target=_run_bankroll_bg_worker, args=(new_job, list(settled), meta_copy, float(cap_sim), bool(use_sizing), fr, pre_leagues, ukey, dict(u_data)), daemon=True)
                 t_bg.start()
                 st.rerun()
         else:
@@ -251,6 +272,7 @@ def render_bankroll_replay(db: dict, user: str, fr: bool, jobs: dict = None):
                 st.rerun()
             _poll_bankroll_progress(jobs)
 
+    saved_res = None
     if isinstance(job, dict) and not is_running:
         st_j = job.get("status")
         if st_j == "stopped":
@@ -258,10 +280,16 @@ def render_bankroll_replay(db: dict, user: str, fr: bool, jobs: dict = None):
         elif st_j == "error":
             st.error(f"⚠️ {job.get('error', 'Erreur')}")
         elif st_j == "done" and isinstance(job.get("result"), dict):
-            res = job["result"]
-            col_gain = "Gain (€)" if fr else "Profit (€)"
-            df_res = pd.DataFrame(res["rows"]).sort_values(by=col_gain, ascending=False)
-            tag_rules = "avec règles sizing.py" if res.get("use_sizing") else "sans filtre >50%"
-            st.success(f"✅ **Analyse terminée sur {res['valid_count']} matchs réels** ({tag_rules})" if fr else f"✅ **Completed on {res['valid_count']} real matches**")
-            st.dataframe(df_res, use_container_width=True, hide_index=True)
-        
+            saved_res = job["result"]
+
+    if saved_res is None and isinstance(u_data.get("last_bankroll_replay"), dict):
+        saved_res = u_data["last_bankroll_replay"]
+
+    if isinstance(saved_res, dict) and saved_res.get("rows"):
+        col_gain = "Gain (€)" if fr else "Profit (€)"
+        df_res = pd.DataFrame(saved_res["rows"]).sort_values(by=col_gain, ascending=False)
+        tag_rules = "avec règles sizing.py" if saved_res.get("use_sizing") else "sans filtre >50%"
+        ts_str = f" • 🕒 {saved_res['ts']}" if saved_res.get("ts") else ""
+        st.success(f"✅ **Analyse sur {saved_res['valid_count']} matchs réels** ({tag_rules}){ts_str} • ☁️ Supabase" if fr else f"✅ **Completed on {saved_res['valid_count']} real matches**{ts_str}")
+        st.dataframe(df_res, use_container_width=True, hide_index=True)
+    
