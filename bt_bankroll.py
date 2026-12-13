@@ -4,8 +4,11 @@ from datetime import datetime
 import streamlit as st
 import pandas as pd
 from database import save_db
-from moteur import CHAMPIONNATS, fetch_matches
-from ana_core import eval_match
+from moteur import CHAMPIONNATS, fetch_matches, calc_v2, calc_v3_dixon_coles, calc_v4_meta, calc_v5_darwin
+from quant import predict_v6_quant
+from apex import predict_v7_apex
+from oracle import predict_v8_oracle
+from genesis import predict_v9_genesis
 from tony_v1 import calc_tony_v1
 from tony_v2 import calc_tony_v2, evolve_tony_v2, _DEF_TONY_V2
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX, EDGE_MIN_PCT
@@ -66,7 +69,7 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
                 job["status"] = "stopped"
                 return
             job["pct"] = max(5, int(((idx + 1) / tot_n) * 95))
-            job["txt"] = f"⏳ Match {idx + 1}/{tot_n} : {p.get('Match', '')}"
+            job["txt"] = f"⚡ Match {idx + 1}/{tot_n} : {p.get('Match', '')}"
 
             eq1, eq2 = _parse_match_teams(p.get("Match", ""))
             code = str(p.get("Code", ""))
@@ -86,6 +89,7 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
             if not m_hist.empty:
                 cut_idx = int(m_hist.index[-1])
             df_before = df_l.iloc[:max(15, cut_idx)].reset_index(drop=True)
+            df_s = df_before.tail(120).reset_index(drop=True)
 
             c1_o, cn_o, c2_o = float(p["Cotes3"][0]), float(p["Cotes3"][1]), float(p["Cotes3"][2])
             valid_count += 1
@@ -114,16 +118,38 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
                 else:
                     tony_params_cache[code] = _DEF_TONY_V2
 
-            for lbl, code_a in algos:
-                if code_a == "TONY2":
-                    tv2 = calc_tony_v2(df_before, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=stats[lbl]["caps"], tony_params=tony_params_cache[code])
-                    t1, tn, t2 = tv2["p1"] * 100.0, tv2["pn"] * 100.0, tv2["p2"] * 100.0
-                elif code_a == "TONY":
-                    tv = calc_tony_v1(df_before, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=stats[lbl]["caps"])
-                    t1, tn, t2 = tv["p1"] * 100.0, tv["pn"] * 100.0, tv["p2"] * 100.0
-                else:
-                    t1, tn, t2, _, _, _ = eval_match(code_a, df_before, eq1, eq2, c1_o, cn_o, c2_o, dg, qc, ac, v4c)
+            p2_r = calc_v2(df_s, eq1, eq2)[:3]
+            p3_r = calc_v3_dixon_coles(df_s, eq1, eq2)[:3]
+            p4_r = calc_v4_meta(df_s, eq1, eq2, C_val=v4c.get("C", 0.5), alpha=v4c.get("alpha", 0.8))[:3]
+            p5_r = calc_v5_darwin(df_s, eq1, eq2, cloud_genome=dg)[:3]
+            q6_r = predict_v6_quant(df_s, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, cloud_params=qc)
+            p6_r = (q6_r["p1"] * 100.0, q6_r["pn"] * 100.0, q6_r["p2"] * 100.0) if q6_r else p5_r
+            ax7_r = predict_v7_apex(df_s, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac, pre_v5=p5_r, pre_v6=q6_r)
+            p7_r = (ax7_r["p1"] * 100.0, ax7_r["pn"] * 100.0, ax7_r["p2"] * 100.0) if ax7_r else p5_r
 
+            s4, s5 = max(1.0, sum(p4_r)), max(1.0, sum(p5_r))
+            v4_t = (p4_r[0]/s4, p4_r[1]/s4, p4_r[2]/s4, 1.3, 1.1)
+            v5_t = (p5_r[0]/s5, p5_r[1]/s5, p5_r[2]/s5, 1.3, 1.1)
+            v6_t = (q6_r["p1"], q6_r["pn"], q6_r["p2"], q6_r["lam_h"], q6_r["lam_a"]) if q6_r else v5_t
+            v7_t = (ax7_r["p1"], ax7_r["pn"], ax7_r["p2"], ax7_r["lam_h"], ax7_r["lam_a"]) if ax7_r else v5_t
+            oc8_r = predict_v8_oracle(df_s, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, v4c=v4c, pre=(v4_t, v5_t, v6_t, v7_t))
+            p8_r = (oc8_r["p1"] * 100.0, oc8_r["pn"] * 100.0, oc8_r["p2"] * 100.0) if oc8_r else p5_r
+
+            gn9_r = predict_v9_genesis(df_s, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, genesis_genes=v4c.get("genesis_genes"), migrant_pool=migrants)
+            p9_r = (gn9_r["p1"] * 100.0, gn9_r["pn"] * 100.0, gn9_r["p2"] * 100.0) if gn9_r else p5_r
+
+            tv2_r = calc_tony_v2(df_before, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=stats["🧬 Tony (v2)"]["caps"], tony_params=tony_params_cache[code])
+            tv1_r = calc_tony_v1(df_before, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=stats["📐 Tony (v1)"]["caps"])
+
+            preds_map = {
+                "V2": p2_r, "V3": p3_r, "V4": p4_r, "V5": p5_r,
+                "V6": p6_r, "V7": p7_r, "V8": p8_r, "V9": p9_r,
+                "TONY2": (tv2_r["p1"] * 100.0, tv2_r["pn"] * 100.0, tv2_r["p2"] * 100.0),
+                "TONY": (tv1_r["p1"] * 100.0, tv1_r["pn"] * 100.0, tv1_r["p2"] * 100.0),
+            }
+
+            for lbl, code_a in algos:
+                t1, tn, t2 = preds_map[code_a]
                 tot = max(1.0, t1 + tn + t2)
                 cands = [
                     ("H", t1, tot / max(1.0, t1), c1_o),
@@ -182,7 +208,6 @@ def _run_bankroll_bg_worker(job: dict, settled: list, meta: dict, cap_sim: float
             "ts": datetime.now().strftime("%d/%m/%Y %H:%M"),
         }
 
-        # Sauvegarde persistante dans Supabase sur le profil utilisateur
         if ukey and isinstance(u_snapshot, dict):
             u_to_save = dict(u_snapshot)
             u_to_save["last_bankroll_replay"] = res_payload
