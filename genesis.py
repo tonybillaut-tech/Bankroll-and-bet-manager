@@ -18,14 +18,15 @@ EVOLUTION_MODE = "v9_adaptive"  # Options: "v9_classic", "v9_adaptive", "v3_gene
 def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=None, return_hist=False):
     pop = pop_init[:, :11].copy()
     best_g, best_roi, best_p, best_fit = _DEF_GENES_11, 0.0, 0, -999.0
-    hist = []
+    hist_fit, hist_roi = [], []
     for gen_i in range(n_gen):
         _notify_progress(progress_cb, gen_i + 1, n_gen)
         fitness, stats_gen = _evaluate_population(pop, feats, targets, odds)
         order = np.argsort(fitness)
         idx_top = order[-1]
         cur_best = float(fitness[idx_top])
-        hist.append(cur_best)
+        hist_fit.append(round(cur_best, 4))
+        hist_roi.append(round(float(stats_gen[idx_top][0]), 1))
         elites = pop[order[-8:]]
         if gen_i == n_gen - 1:
             best_g = tuple(round(float(x), 4) for x in elites[-1].tolist())
@@ -41,7 +42,7 @@ def _evolve_classic(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_
             next_pop.append(child)
         pop = np.array(next_pop)
     if return_hist:
-        return best_g, best_roi, best_p, best_fit, hist
+        return best_g, best_roi, best_p, best_fit, hist_fit, hist_roi
     return best_g, best_roi, best_p, best_fit
 
 def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, use_12_genes=False, progress_cb=None, return_hist=False):
@@ -53,7 +54,7 @@ def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, use_12_g
     best_g, best_roi, best_p, best_fit = def_g, 0.0, 0, -999.0
     stagnation = 0
     prev_best = -999.0
-    hist = []
+    hist_fit, hist_roi = [], []
 
     def _tournament_select(fit_arr, k=3):
         idx = rng.choice(len(fit_arr), size=k, replace=False)
@@ -70,7 +71,8 @@ def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, use_12_g
             best_fit = cur_best
             best_g = tuple(round(float(x), 4) for x in pop[top_idx].tolist())
             best_roi, best_p = round(float(stats_gen[top_idx][0]), 1), int(stats_gen[top_idx][1])
-        hist.append(best_fit)
+        hist_fit.append(round(best_fit, 4))
+        hist_roi.append(best_roi)
 
         stagnation = stagnation + 1 if (cur_best - prev_best) < 1e-4 else 0
         prev_best = cur_best
@@ -103,7 +105,7 @@ def _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, use_12_g
         pop = np.array(next_pop)
 
     if return_hist:
-        return best_g, best_roi, best_p, best_fit, hist
+        return best_g, best_roi, best_p, best_fit, hist_fit, hist_roi
     return best_g, best_roi, best_p, best_fit
 
 def evolve_genesis(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35, seed=42, mode=None):
@@ -171,4 +173,4 @@ def predict_v9_genesis(df, eq1, eq2, c1=2.25, cn=3.30, c2=3.10, genesis_genes=No
     e_gate = max(1.05, min(1.22, 1.08 + float(g_use[10])))
     k_mult = float(np.clip(g_use[11], 0.05, 0.40)) if len(g_use) >= 12 else 0.20
     return {"p1": pv / 100.0, "pn": pn / 100.0, "p2": pd_p / 100.0, "lam_h": l1, "lam_a": l2, "edge_gate": e_gate, "kelly_mult": k_mult}
-                     
+        
