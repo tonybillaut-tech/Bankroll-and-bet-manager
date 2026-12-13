@@ -6,6 +6,7 @@ from quant import predict_v6_quant
 from apex import predict_v7_apex
 from oracle import predict_v8_oracle
 from genesis import predict_v9_genesis
+from tony_v2 import calc_tony_v2
 
 def add_combo(*args, **kwargs):
     pass
@@ -38,6 +39,11 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     teams_s = set(df_s["HomeTeam"]).union(df_s["AwayTeam"])
     if eq1 not in teams_s or eq2 not in teams_s:
         df_s = df.reset_index(drop=True)
+    if "Tony" in algo:
+        tv2 = calc_tony_v2(df, eq1, eq2, c1=c1, cn=cn, c2=c2, tony_params=v4c.get("tony_v2_params"))
+        g = tv2.get("detail", {}).get("params", (11, 6, 1.0, 1.0))
+        _, _, _, l1_b, l2_b, _ = calc_v2(df_s, eq1, eq2)
+        return _safe_probs((tv2["p1"]*100.0, tv2["pn"]*100.0, tv2["p2"]*100.0, l1_b, l2_b, f"📐 Tony v2 • Fenêtre {g[0]}m/{g[1]}m • Terrain {g[2]}"))
     if "V9" in algo:
         gn = predict_v9_genesis(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, genesis_genes=v4c.get("genesis_genes"), migrant_pool=v4c.get("_v9_migrants"))
         if gn:
@@ -64,13 +70,14 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
 
 def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
+    rt2 = float(v4c["tony_v2_roi"]) if v4c.get("tony_v2_roi") is not None else -1000.0
     r4 = float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0
     r5 = float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0
     r6 = float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -997.0
     r7 = float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -996.0
     r8 = float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -995.0
     r9 = float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -994.0
-    top3 = sorted([(r4, "🤖 V4"), (r5, "🦖 V5"), (r6, "⚛️ V6"), (r7, "👑 V7"), (r8, "🌌 V8"), (r9, "🧬 V9")], reverse=True)[:3]
+    top3 = sorted([(rt2, "📐 Tony v2"), (r4, "🤖 V4"), (r5, "🦖 V5"), (r6, "⚛️ V6"), (r7, "👑 V7"), (r8, "🌌 V8"), (r9, "🧬 V9")], reverse=True)[:3]
     out = []
     for roi_m, name_m in top3:
         t1, tn, t2, _, _, _ = eval_match(name_m, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c)
@@ -84,4 +91,4 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
         vb = (round(edge_top, 1), top_lbl, round(top_ct, 2), top_cr) if (edge_top >= 8.0 and top_cr >= 1.50) else None
         out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": vb})
     return out
-    
+            
