@@ -74,8 +74,8 @@ def _process_league(fd, df, old, migrant_pool):
     if "oracle_roi" in old and round(forr - float(old["oracle_roi"]), 1) != 0:
         deltas["v8"] = (round(forr - float(old["oracle_roi"]), 1), fd, int(forp) - int(old.get("oracle_paris", forp)))
 
-    bgn, rgn_tr, pgn_tr = evolve_genesis(df_train, seed_genes=old.get("genesis_genes"), migrant_pool=migrant_pool, n_pop=45, n_gen=30, mode="ab_test")
-    _, rgn, pgn = evolve_genesis(df_oos, seed_genes=bgn, migrant_pool=[bgn], n_pop=4, n_gen=1, mode="v9_classic")
+    bgn, rgn_tr, pgn_tr = evolve_genesis(df_train, seed_genes=old.get("genesis_genes"), migrant_pool=migrant_pool, n_pop=45, n_gen=30, mode="v3_genesis")
+    _, rgn, pgn = evolve_genesis(df_oos, seed_genes=bgn, migrant_pool=[bgn], n_pop=4, n_gen=1, mode="v3_genesis")
     if pgn < 4:
         rgn, pgn = rgn_tr, pgn_tr
     if old.get("genesis_genes") and not is_better(rgn, pgn, old.get("genesis_roi"), old.get("genesis_paris"), True):
@@ -99,7 +99,7 @@ def _process_league(fd, df, old, migrant_pool):
     paris = int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp)
     champ = (reliable_score(fgnr, fgnp), fgn) if fgnp >= MIN_BETS_OOS else None
     return meta_entry, rois, paris, rec_inc, deltas, champ
-    
+
 def _build_report_and_logs(db, fm, t0, ligues_ok, records, total_paris, n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt):
     dur_min = round((time.time() - t0) / 60.0, 1)
     now_utc = datetime.now(timezone.utc)
