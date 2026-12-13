@@ -98,10 +98,20 @@ def render_analyse(*args):
             st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
             st.success(f"📸 **Capture reconnue :** {m1} vs {m2}" + (f" • 🕒 **{ko_ocr}**" if ko_ocr else ""))
 
-    lv9, lv8, lv7, lv6 = "🧬 V9 Genesis", "🌌 V8 Oracle", "👑 V7 Apex", "⚛️ V6 Quant"
+    lv9, lv8, lv7, lv6, ltv2 = "🧬 V9 Genesis", "🌌 V8 Oracle", "👑 V7 Apex", "⚛️ V6 Quant", "📐 Tony v2"
     m4 = "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"
-    cb = [(float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"), (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, m4)]
-    if is_pro: cb.extend([(float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6), (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7), (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8), (float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0, lv9)])
+    cb = [
+        (float(v4c["tony_v2_roi"]) if v4c.get("tony_v2_roi") is not None else -997.0, ltv2),
+        (float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"),
+        (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, m4),
+    ]
+    if is_pro:
+        cb.extend([
+            (float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6),
+            (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7),
+            (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8),
+            (float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0, lv9),
+        ])
     _, algo = max(cb)
     st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, algo
 
