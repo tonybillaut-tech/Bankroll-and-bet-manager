@@ -1,26 +1,24 @@
 # ==========================================
 # RÈGLES GLOBALES DE DISCIPLINE & SIZING
 # Appliquées à tous les modèles (V2 à V9 + Tony v1)
+# Règle unique : Probabilité > 50 %, quelle que soit la cote.
+# Garde-fou : Rapport cote juste / cote bookmaker (Kelly pondéré).
 # ==========================================
 PROB_MIN_PCT = 50.01   # Issue strictement > 50 %
-COTE_MIN = 1.50        # Cote minimale autorisée
-COTE_MAX = 2.35        # Cote maximale autorisée (cohérente avec > 50 %)
-EDGE_MIN_PCT = 5.0     # Avantage mathématique minimal (+5 %)
+COTE_MIN = 1.01        # Aucune restriction de cote minimale
+COTE_MAX = 50.0        # Aucune restriction de cote maximale
+EDGE_MIN_PCT = 0.0     # Garde-fou géré par le ratio cote juste / cote bookmaker
 
 def check_signal_rules(prob_pct: float, c_th: float, c_re: float, edge_pct: float = None, is_c: bool = False) -> tuple[bool, str]:
     p = float(prob_pct)
     cr = float(c_re)
-    ct = float(c_th)
-    ed = ((cr / max(1.01, ct)) - 1.0) * 100.0 if edge_pct is None else float(edge_pct)
 
     if is_c:
         return False, "Contradiction détectée"
     if p < PROB_MIN_PCT:
-        return False, f"Probabilité insuffisante ({p:.1f}% < {PROB_MIN_PCT:.0f}%)"
-    if not (COTE_MIN <= cr <= COTE_MAX):
-        return False, f"Cote hors plage ({cr:.2f} hors [{COTE_MIN:.2f} - {COTE_MAX:.2f}])"
-    if ed < EDGE_MIN_PCT:
-        return False, f"Marge insuffisante ({ed:+.1f}% < +{EDGE_MIN_PCT:.0f}%)"
+        return False, f"Probabilité insuffisante ({p:.1f}% ≤ 50%)"
+    if cr <= 1.01:
+        return False, f"Cote invalide ({cr:.2f})"
     return True, "OK"
 
 def calc_weighted_kelly(cap, r_pct, dd_m, prob_pct, c_th, c_re, edge, is_c):
