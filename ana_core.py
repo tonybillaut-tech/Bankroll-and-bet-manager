@@ -41,8 +41,8 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
         df_s = df.reset_index(drop=True)
     if "Tony" in algo:
         tv2 = calc_tony_v2(df, eq1, eq2, c1=c1, cn=cn, c2=c2, tony_params=v4c.get("tony_v2_params"))
-        g = tv2.get("detail", {}).get("params", (11, 6, 1.0, 1.0))
-        _, _, _, l1_b, l2_b, _ = calc_v2(df_s, eq1, eq2)
+        g = tv2.get("detail", {}).get("params", (11, 6, 1.0, 0.94, 0.25, 0.50))
+        _, _, _, l1_b, l2_b = calc_v2(df_s, eq1, eq2)
         return _safe_probs((tv2["p1"]*100.0, tv2["pn"]*100.0, tv2["p2"]*100.0, l1_b, l2_b, f"📐 Tony v2 • Fenêtre {g[0]}m/{g[1]}m • Terrain {g[2]}"))
     if "V9" in algo:
         gn = predict_v9_genesis(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, genesis_genes=v4c.get("genesis_genes"), migrant_pool=v4c.get("_v9_migrants"))
