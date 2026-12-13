@@ -8,6 +8,7 @@ from quant import prepare_quant_df, predict_v6_quant, evolve_quant
 from apex import predict_v7_apex, evolve_apex
 from oracle import predict_v8_oracle, evolve_oracle
 from genesis import predict_v9_genesis, evolve_genesis
+from tony_v1 import calc_tony_v1
 
 LIGUES_EU = (
     "🇫🇷 Ligue 1", "🇫🇷 Ligue 2", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League One",
@@ -77,7 +78,10 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
 
         for a in algos:
             mult_a, p_min_a = mult, 0.0
-            if a == "V9":
+            if a == "TONY":
+                tv = calc_tony_v1(df_w.iloc[:i], h, aw, c1=c1_o, cn=cn_o, c2=c2_o, capital=caps[a])
+                t3v, t3n, t3d = max(0.01, tv["p1"] * 100.0), max(0.01, tv["pn"] * 100.0), max(0.01, tv["p2"] * 100.0)
+            elif a == "V9":
                 gn = predict_v9_genesis(sub_s, h, aw, c1=c1_o, cn=cn_o, c2=c2_o, genesis_genes=cfg.get("genesis_genes"), migrant_pool=cfg.get("_v9_migrants"))
                 t3v, t3n, t3d = (max(0.01, gn["p1"]*100), max(0.01, gn["pn"]*100), max(0.01, gn["p2"]*100)) if gn else p5[:3]
                 if gn:
@@ -104,7 +108,11 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
                 p_side = t3v if side == "H" else t3d
                 if p_side == top_p and p_side >= p_min_a and cr > (ct * mult_a) and cmin <= cr <= cmax and caps[a] > 1.0:
                     cr_safe = max(1.01, float(cr))
-                    m = min(caps[a], ((caps[a] / 20.0) / (cr_safe - 1.0)) * (float(ct) / cr_safe))
+                    if a == "TONY":
+                        obj_t = (caps[a] / 20.0) * (cr_safe / 2.0)
+                        m = min(caps[a], obj_t / (cr_safe - 1.0))
+                    else:
+                        m = min(caps[a], ((caps[a] / 20.0) / (cr_safe - 1.0)) * (float(ct) / cr_safe))
                     paris[a] += 1; mises[a] += m
                     caps[a] += m * (cr - 1.0) if ftr == side else (0.0 if (dnb and ftr == "D") else -m)
                     break
@@ -125,4 +133,4 @@ def entrainer_csv(db, df, cap_init, marge_pct, dnb):
     gn_list = [round(float(x), 4) for x in gn_g]
     res = simuler_duel_rapide(df, cap_init, marge_pct, dnb, ("V4", "V5", "V6", "V7", "V8", "V9"), {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "_v9_migrants": migrants})
     db["_v4_meta"]["CUSTOM_CSV"] = {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "trained": True, "roi_bt": res["V4"][1], "darwin_roi": res["V5"][1], "quant_roi": res["V6"][1], "apex_roi": res["V7"][1], "oracle_roi": res["V8"][1], "genesis_roi": res["V9"][1]}
-            
+    
