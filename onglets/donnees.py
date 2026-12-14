@@ -1,6 +1,7 @@
-import streamlit as st
-import pandas as pd
+import base64
 import io
+import pandas as pd
+import streamlit as st
 from database import load_db
 from quotas import get_user_tier
 from i18n import get_lang
@@ -11,6 +12,16 @@ _REN_CSV = {
     "AvgH": "B365H", "AvgD": "B365D", "AvgA": "B365A",
     "MaxH": "B365H", "MaxD": "B365D", "MaxA": "B365A"
 }
+
+def _mobile_download_link(csv_str: str, filename: str, label: str):
+    b64 = base64.b64encode(csv_str.encode("utf-8-sig")).decode("ascii")
+    href = f"data:text/csv;charset=utf-8;base64,{b64}"
+    st.markdown(
+        f'<a href="{href}" download="{filename}" style="display:block;text-align:center;padding:0.55rem 1rem;'
+        f'background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:0.5rem;'
+        f'text-decoration:none;font-weight:600;margin-bottom:0.5rem;">{label}</a>',
+        unsafe_allow_html=True,
+    )
 
 def render_donnees(user=None):
     fr = (get_lang() == "fr")
@@ -97,28 +108,27 @@ def render_donnees(user=None):
                     st.session_state["custom_df"] = pd.concat([custom_df, new_row], ignore_index=True)
                     st.toast("✅ Match ajouté !" if fr else "✅ Match added!"); st.rerun()
 
-        col_dl, col_del = st.columns(2)
-        col_dl.download_button(
+        _mobile_download_link(
+            custom_df.to_csv(index=False),
+            nom_actif if str(nom_actif).endswith(".csv") else f"{nom_actif}.csv",
             "💾 Télécharger le CSV mis à jour" if fr else "💾 Download updated CSV",
-            data=custom_df.to_csv(index=False).encode("utf-8-sig"),
-            file_name=nom_actif,
-            mime="application/octet-stream",
-            use_container_width=True
         )
-        if col_del.button("🗑️ Retirer le CSV actif" if fr else "🗑️ Remove active CSV", use_container_width=True):
+        if st.button("🗑️ Retirer le CSV actif" if fr else "🗑️ Remove active CSV", use_container_width=True):
             st.session_state.pop("custom_df", None); st.session_state.pop("custom_name", None); st.rerun()
 
     st.divider()
     st.markdown("#### 📄 Besoin d'un modèle vierge ?" if fr else "#### 📄 Need a blank template?")
     exemple = "HomeTeam,AwayTeam,FTHG,FTAG,FTR,B365H,B365D,B365A\nBordeaux,Caen,2,1,H,1.95,3.40,3.80\nMetz,Auxerre,1,1,D,2.30,3.20,3.10\n"
-    st.download_button(
+    _mobile_download_link(
+        exemple,
+        "modele_smartstake.csv" if fr else "smartstake_template.csv",
         "⬇️ Télécharger le modèle CSV exemple" if fr else "⬇️ Download sample CSV template",
-        data=exemple.encode("utf-8-sig"),
-        file_name="modele_smartstake.csv" if fr else "smartstake_template.csv",
-        mime="application/octet-stream",
-        use_container_width=True
     )
-    with st.expander("📋 Téléchargement bloqué sur mobile ? Copier le modèle CSV" if fr else "📋 Download blocked on mobile? Copy CSV template"):
+    if st.button("⚡ Charger ce modèle vierge directement dans l'app" if fr else "⚡ Load blank template directly in app", use_container_width=True):
+        st.session_state["custom_df"] = pd.read_csv(io.StringIO(exemple))
+        st.session_state["custom_name"] = "modele_smartstake.csv" if fr else "smartstake_template.csv"
+        st.rerun()
+    with st.expander("📋 Copier le texte CSV" if fr else "📋 Copy CSV text"):
         st.code(exemple, language="csv")
 
 def selftest(db: dict, user: str, fr: bool):
