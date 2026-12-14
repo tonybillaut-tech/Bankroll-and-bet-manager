@@ -66,12 +66,14 @@ def load_db():
         )
         if r.status_code == 200:
             db = {}
+            meta = {}
             for row in r.json():
                 uid = row.get("user_id")
                 if not uid:
                     continue
                 if uid == "_v4_meta":
-                    db["_v4_meta"] = row.get("v4_meta") or {}
+                    meta = row.get("v4_meta") or {}
+                    db["_v4_meta"] = meta
                 else:
                     p_raw = row.get("paris")
                     db[uid] = {
@@ -81,6 +83,12 @@ def load_db():
                         "essai": int(row.get("essai") or 0),
                         "pin_hash": str(row.get("pin_hash") or ""),
                     }
+            if isinstance(meta, dict):
+                for uid, uobj in db.items():
+                    if uid != "_v4_meta" and isinstance(uobj, dict):
+                        ca = meta.get(f"_custom_algos_{uid}")
+                        if isinstance(ca, dict):
+                            uobj["custom_algos"] = ca
             st.session_state["last_db_err"] = ""
             return db
         st.session_state["last_db_err"] = f"Lecture Supabase ({r.status_code}): {r.text[:140]}"
@@ -142,6 +150,12 @@ def save_db(data):
                 ok_all = False
                 errors.append(f"{uid} -> {err}")
 
+            if isinstance(udata.get("custom_algos"), dict):
+                cur_db = load_db() or {}
+                meta_d = cur_db.get("_v4_meta") if isinstance(cur_db.get("_v4_meta"), dict) else {}
+                meta_d[f"_custom_algos_{uid}"] = udata["custom_algos"]
+                _upsert_row({"user_id": "_v4_meta", "v4_meta": meta_d})
+
     if ok_all:
         st.session_state["last_db_err"] = ""
     else:
@@ -176,4 +190,4 @@ def redeem_vip_code(code: str, user_id: str) -> bool:
     except Exception as e:
         st.warning(f"Détail : {e}")
     return False
-                
+    
