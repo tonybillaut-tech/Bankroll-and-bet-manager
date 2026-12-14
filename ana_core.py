@@ -8,6 +8,7 @@ from oracle import predict_v8_oracle
 from genesis import predict_v9_genesis
 from tony_v1 import calc_tony_v1
 from tony_v2 import calc_tony_v2
+from custom_algo import eval_custom_algo
 
 def add_combo(*args, **kwargs):
     pass
@@ -45,6 +46,11 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     teams_s = set(df_s["HomeTeam"]).union(df_s["AwayTeam"])
     if eq1 not in teams_s or eq2 not in teams_s:
         df_s = df.reset_index(drop=True)
+
+    custom_map = v4c.get("_user_custom_algos") if isinstance(v4c.get("_user_custom_algos"), dict) else {}
+    clean_name = str(algo).replace("🛠️", "").strip()
+    if clean_name in custom_map:
+        return _safe_probs(eval_custom_algo(df, eq1, eq2, custom_map[clean_name]))
 
     if "Tony (v2)" in algo or "TONY2" in algo:
         tv2 = calc_tony_v2(df, eq1, eq2, c1=c1, cn=cn, c2=c2, tony_params=v4c.get("tony_v2_params"))
@@ -103,4 +109,4 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
         vb = (round(edge_top, 1), top_lbl, round(top_ct, 2), top_cr) if (edge_top >= 8.0 and top_cr >= 1.50) else None
         out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": vb})
     return out
-    
+        
