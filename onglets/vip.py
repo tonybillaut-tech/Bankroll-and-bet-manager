@@ -1,6 +1,6 @@
 import streamlit as st
 from database import load_db, save_db
-from quotas import get_daily_quota_status
+from quotas import get_daily_quota_status, sync_tier_in_essai
 from i18n import get_lang
 
 ADMIN_UID = "FrexiTony"
@@ -93,6 +93,7 @@ def render_vip(*args):
                 if not isinstance(u, dict):
                     u = {"capital_depart": 20.0, "paris": []}
                 u["is_pro"], u["vip_tier"] = True, valid_codes[code_in]
+                sync_tier_in_essai(u)
                 db[uid] = u
                 save_db(db)
                 st.success(f"🎉 **Code accepté !** Ton compte **{uid}** est maintenant **VIP {valid_codes[code_in]}**." if fr else f"🎉 **Code accepted!** Your account **{uid}** is now **VIP {valid_codes[code_in]}**.")
@@ -113,18 +114,21 @@ def render_vip(*args):
                 c1, c2, c3 = st.columns(3)
                 if c1.button("👑 VIP Pro (15/j)", key="adm_set_pro", use_container_width=True):
                     u_t["is_pro"], u_t["vip_tier"] = True, "Pro"
+                    sync_tier_in_essai(u_t)
                     db[matched] = u_t
                     save_db(db)
                     st.success(f"✅ {matched} → VIP Pro !")
                     st.rerun()
                 if c2.button("🌌 VIP Oracle+ (∞)", key="adm_set_ora", use_container_width=True):
                     u_t["is_pro"], u_t["vip_tier"] = True, "Oracle+"
+                    sync_tier_in_essai(u_t)
                     db[matched] = u_t
                     save_db(db)
                     st.success(f"✅ {matched} → VIP Oracle+ !")
                     st.rerun()
                 if c3.button("🔓 Gratuit (2/j)", key="adm_set_free", use_container_width=True):
                     u_t["is_pro"], u_t["vip_tier"] = False, "Gratuit"
+                    sync_tier_in_essai(u_t)
                     db[matched] = u_t
                     save_db(db)
                     st.rerun()
@@ -134,4 +138,4 @@ def selftest(db: dict, user: str, fr: bool):
     valid_codes = {"SMARTSTAKE2026": "Pro", "VIPPRO2026": "Pro", "ORACLE2026": "Oracle+", "GENESIS2026": "Oracle+"}
     ok = bool(uid) and ("SMARTSTAKE2026" in valid_codes)
     return ("👑 SelfTest VIP & Quotas" if fr else "👑 VIP & Quotas SelfTest", ok, f"UID: {uid or 'KO'} • Quotas 2/15/∞ OK")
-        
+    
