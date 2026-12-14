@@ -1,6 +1,7 @@
 import hashlib, hmac
 import streamlit as st
 from database import hash_pin, save_db
+from quotas import get_daily_quota_status
 from i18n import t
 from ui_legal import apply_theme, render_footer
 
@@ -61,9 +62,13 @@ def render_auth(db: dict, lang: str) -> str:
     return st.session_state["user"]
 
 def render_user_bar(user: str, ud: dict, cap: float, is_pro: bool, lang: str):
-    ef = int(ud.get("essai") or 0)
-    trial_lbl = f"🆓 `Essai ({ef}/10)`" if lang == "fr" else f"🆓 `Trial ({ef}/10)`"
-    vip_badge = "🌌 `VIP ORACLE`" if ud.get("is_oracle") else ("👑 `VIP PRO`" if is_pro else trial_lbl)
+    tier, _, limit, rem = get_daily_quota_status(ud)
+    if tier == "Oracle+":
+        vip_badge = "🌌 `VIP ORACLE+`"
+    elif tier == "Pro":
+        vip_badge = f"👑 `VIP PRO ({rem}/{limit})`"
+    else:
+        vip_badge = f"🆓 `{rem}/{limit} /j`" if lang == "fr" else f"🆓 `{rem}/{limit} /d`"
     c1, c2, c3 = st.columns(3)
     c1.markdown(f"👤 **{user}** {vip_badge}")
     c2.markdown(f"{t('capital_label')} **{cap:.2f} €**")
@@ -72,4 +77,5 @@ def render_user_bar(user: str, ud: dict, cap: float, is_pro: bool, lang: str):
         for qp in ("u", "t", "tab"):
             st.query_params.pop(qp, None)
         st.rerun()
-        
+
+
