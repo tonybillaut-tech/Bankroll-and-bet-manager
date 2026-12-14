@@ -55,7 +55,7 @@ def _sanitize_value(v):
     return str(v)
 
 def _clean_json(obj):
-    return json.loads(json.dumps(_sanitize_value(obj), default=str))
+    return json.loads(json.dumps(_sanitize_value(obj)))
 
 def load_db():
     try:
@@ -78,7 +78,8 @@ def load_db():
                         "capital_depart": float(row.get("capital_depart") or 20.0),
                         "paris": p_raw if isinstance(p_raw, list) else [],
                         "is_pro": bool(row.get("is_pro", False)),
-                        "essai": int(row.get("essai") or 0) % 1000000000,
+                        "is_oracle": bool(row.get("is_oracle", False)),
+                        "essai": int(row.get("essai") or 0),
                         "pin_hash": str(row.get("pin_hash") or ""),
                     }
             st.session_state["last_db_err"] = ""
@@ -90,14 +91,14 @@ def load_db():
 
 def _upsert_row(payload: dict) -> tuple[bool, str]:
     url = f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id"
+    clean_payload = _clean_json(payload)
     last_err = ""
     for attempt in range(3):
         try:
-            clean_payload = _clean_json(payload)
             r = _HTTP.post(url, headers=_sb_headers(), json=clean_payload, timeout=15)
             if r.status_code in (200, 201, 204):
                 return True, ""
-            last_err = f"HTTP {r.status_code}: {r.text[:180]}"
+            last_err = f"HTTP {r.status_code}: {r.text[:160]}"
         except Exception as e:
             last_err = f"{type(e).__name__}: {e}"
         if attempt < 2:
@@ -110,13 +111,6 @@ def save_db(data):
         return False
 
     only_meta = list(data.keys()) == ["_v4_meta"]
-    active_uid = None
-    for k in ("user_id", "user", "username", "pseudo", "login"):
-        val = st.session_state.get(k)
-        if isinstance(val, str) and val.strip():
-            active_uid = val.strip()
-            break
-
     ok_all = True
     errors = []
 
@@ -131,15 +125,19 @@ def save_db(data):
         else:
             if not isinstance(udata, dict):
                 continue
-            if active_uid and len(data) > 2 and str(uid).lower() != active_uid.lower():
-                continue
+            # Si on sauvegarde le dict global complet (plus de 2 comptes), on ne réécrit pas les comptes non modifiés
+            if len(data) > 2:
+                active_uid = str(st.session_state.get("user_id") or st.session_state.get("user") or "").strip().lower()
+                if active_uid and str(uid).lower() != active_uid:
+                    continue
             p_list = udata.get("paris") if isinstance(udata.get("paris"), list) else []
             body = {
                 "user_id": str(uid),
                 "capital_depart": float(udata.get("capital_depart") or 20.0),
                 "paris": p_list,
                 "is_pro": bool(udata.get("is_pro", False)),
-                "essai": int(udata.get("essai") or 0) % 1000000000,
+                "is_oracle": bool(udata.get("is_oracle", False)),
+                "essai": int(udata.get("essai") or 0),
                 "pin_hash": str(udata.get("pin_hash") or ""),
             }
             ok, err = _upsert_row(body)
@@ -181,4 +179,3 @@ def redeem_vip_code(code: str, user_id: str) -> bool:
     except Exception as e:
         st.warning(f"Détail : {e}")
     return False
-    
