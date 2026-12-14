@@ -66,24 +66,31 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.session_state["st_dec"] = float(g_load["decay"])
         st.session_state["st_minp"] = float(g_load["min_prob"])
 
-    algo_name = str(st.text_input(
-        "🏷️ Nom de ton algorithme" if fr else "🏷️ Algorithm name",
-        value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"),
-        key="st_algo_name",
-    ) or "").strip()
+    with st.form("st_studio_form", border=True):
+        algo_name_in = st.text_input(
+            "🏷️ Nom de ton algorithme" if fr else "🏷️ Algorithm name",
+            value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"),
+        )
 
-    c1, c2 = st.columns(2)
-    win_n = c1.slider("📅 Fenêtre de forme (matchs)" if fr else "📅 Form window (matches)", 5, 16, int(st.session_state.get("st_win") or 10), key="st_win")
-    vnd_pct = c2.slider("⚖️ Poids V/N/D vs Buts (%)" if fr else "⚖️ W/D/L vs Goals weight (%)", 0, 100, int(st.session_state.get("st_vnd") if st.session_state.get("st_vnd") is not None else 60), step=5, key="st_vnd")
+        c1, c2 = st.columns(2)
+        win_n = c1.slider("📅 Fenêtre de forme (matchs)" if fr else "📅 Form window (matches)", 5, 16, int(st.session_state.get("st_win") or 10))
+        vnd_pct = c2.slider("⚖️ Poids V/N/D vs Buts (%)" if fr else "⚖️ W/D/L vs Goals weight (%)", 0, 100, int(st.session_state.get("st_vnd") if st.session_state.get("st_vnd") is not None else 60), step=5)
 
-    c3, c4 = st.columns(2)
-    home_b = c3.slider("🏠 Avantage Domicile" if fr else "🏠 Home Advantage", 0.80, 1.50, float(st.session_state.get("st_home") or 1.15), step=0.05, key="st_home")
-    draw_s = c4.slider("🤝 Sensibilité Match Nul" if fr else "🤝 Draw Sensitivity", 0.70, 1.35, float(st.session_state.get("st_draw") or 1.00), step=0.05, key="st_draw")
+        c3, c4 = st.columns(2)
+        home_b = c3.slider("🏠 Avantage Domicile" if fr else "🏠 Home Advantage", 0.80, 1.50, float(st.session_state.get("st_home") or 1.15), step=0.05)
+        draw_s = c4.slider("🤝 Sensibilité Match Nul" if fr else "🤝 Draw Sensitivity", 0.70, 1.35, float(st.session_state.get("st_draw") or 1.00), step=0.05)
 
-    c5, c6 = st.columns(2)
-    decay = c5.slider("⏳ Oubli temporel (Decay)" if fr else "⏳ Time Decay", 0.85, 1.00, float(st.session_state.get("st_dec") or 0.94), step=0.01, key="st_dec")
-    min_p = c6.slider("🎯 Probabilité min (%)" if fr else "🎯 Min Probability (%)", 45.0, 65.0, float(st.session_state.get("st_minp") or 50.0), step=1.0, key="st_minp")
+        c5, c6 = st.columns(2)
+        decay = c5.slider("⏳ Oubli temporel (Decay)" if fr else "⏳ Time Decay", 0.85, 1.00, float(st.session_state.get("st_dec") or 0.94), step=0.01)
+        min_p = c6.slider("🎯 Probabilité min (%)" if fr else "🎯 Min Probability (%)", 45.0, 65.0, float(st.session_state.get("st_minp") or 50.0), step=1.0)
 
+        lig_test = st.selectbox("🏟️ Ligue de test (150 matchs)" if fr else "🏟️ Test league (150 matches)", list(CHAMPIONNATS.keys()), key="st_test_lig")
+
+        fb1, fb2 = st.columns(2)
+        sub_test = fb1.form_submit_button("▶️ Tester" if fr else "▶️ Backtest", use_container_width=True)
+        sub_save = fb2.form_submit_button("💾 Enregistrer" if fr else "💾 Save", type="primary", use_container_width=True)
+
+    algo_name = str(algo_name_in or "").strip()
     genes_cur = {
         "window": int(win_n if win_n is not None else 10),
         "vnd_weight": round(float(vnd_pct if vnd_pct is not None else 60) / 100.0, 2),
@@ -93,24 +100,32 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         "min_prob": round(float(min_p if min_p is not None else 50.0), 1),
     }
 
-    with st.expander("🧪 Tester cet algorithme sur une ligue avant sauvegarde" if fr else "🧪 Backtest this algorithm on a league", expanded=True):
-        lig_test = st.selectbox("🏟️ Ligue de test" if fr else "🏟️ Test league", list(CHAMPIONNATS.keys()), key="st_test_lig")
-        if st.button("▶️ Lancer le test rapide (150 matchs)" if fr else "▶️ Run quick backtest (150 matches)", use_container_width=True, key="st_btn_test"):
-            fd = CHAMPIONNATS.get(lig_test)
-            with st.spinner("Simulation..." if fr else "Simulating..."):
-                df_t, _ = fetch_matches(fd)
-                res_bt = backtest_custom_algo(df_t, genes_cur)
-            st.session_state["st_last_bt"] = (lig_test, res_bt)
+    if sub_test or sub_save:
+        st.session_state["st_algo_name"] = algo_name
+        st.session_state["st_win"] = genes_cur["window"]
+        st.session_state["st_vnd"] = int(round(genes_cur["vnd_weight"] * 100))
+        st.session_state["st_home"] = genes_cur["home_boost"]
+        st.session_state["st_draw"] = genes_cur["draw_sens"]
+        st.session_state["st_dec"] = genes_cur["decay"]
+        st.session_state["st_minp"] = genes_cur["min_prob"]
 
-        if isinstance(st.session_state.get("st_last_bt"), tuple):
-            lg_b, rb = st.session_state["st_last_bt"]
+    if sub_test:
+        fd = CHAMPIONNATS.get(lig_test)
+        with st.spinner("Simulation..." if fr else "Simulating..."):
+            df_t, _ = fetch_matches(fd)
+            res_bt = backtest_custom_algo(df_t, genes_cur)
+        st.session_state["st_last_bt"] = (lig_test, res_bt)
+
+    if isinstance(st.session_state.get("st_last_bt"), tuple):
+        lg_b, rb = st.session_state["st_last_bt"]
+        with st.container(border=True):
+            st.caption(f"📊 **{'Résultat test' if fr else 'Backtest result'} : {lg_b}**")
             m1, m2, m3 = st.columns(3)
-            m1.metric("Paris déclenchés" if fr else "Bets triggered", f"{rb['paris']}")
+            m1.metric("Paris" if fr else "Bets", f"{rb['paris']}")
             m2.metric("Réussite" if fr else "Win Rate", f"{rb['wr']:.1f}%")
             m3.metric("ROI / Gain" if fr else "ROI / Profit", f"{rb['roi']:+.1f}%", f"{rb['gain']:+.2f} €")
 
-    b_save, b_del = st.columns(2)
-    if b_save.button("💾 Enregistrer" if fr else "💾 Save", type="primary", use_container_width=True, key="st_btn_save"):
+    if sub_save:
         if not algo_name:
             st.warning("⚠️ Donne un nom à ton algorithme." if fr else "⚠️ Please name your algorithm.")
         else:
@@ -127,16 +142,17 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             )
             st.rerun()
 
-    def _on_del_click():
-        saved_algos.pop(algo_name, None)
-        st.session_state["_local_custom_algos"] = saved_algos
-        _reset_studio_fields(fr)
-        st.session_state["st_edit_sel"] = opt_new
-        if ukey and isinstance(db.get(ukey), dict):
-            db[ukey]["custom_algos"] = saved_algos
-            save_db({ukey: db[ukey]})
+    if algo_name in saved_algos:
+        def _on_del_click():
+            saved_algos.pop(algo_name, None)
+            st.session_state["_local_custom_algos"] = saved_algos
+            _reset_studio_fields(fr)
+            st.session_state["st_edit_sel"] = opt_new
+            if ukey and isinstance(db.get(ukey), dict):
+                db[ukey]["custom_algos"] = saved_algos
+                save_db({ukey: db[ukey]})
 
-    b_del.button("🗑️ Supprimer" if fr else "🗑️ Delete", disabled=(algo_name not in saved_algos), use_container_width=True, key="st_btn_del", on_click=_on_del_click)
+        st.button("🗑️ Supprimer ce modèle" if fr else "🗑️ Delete this model", use_container_width=True, key="st_btn_del", on_click=_on_del_click)
 
     with st.expander("📤 Exporter ou Importer un algorithme (.json)" if fr else "📤 Export or Import an algorithm (.json)"):
         export_payload = json.dumps({"name": algo_name or "Custom_IA", "genes": genes_cur}, indent=2, ensure_ascii=False)
@@ -161,4 +177,4 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
                 st.success(f"✅ Modèle **{j_name}** importé et sauvegardé !" if fr else f"✅ Model **{j_name}** imported and saved!")
             except Exception as e:
                 st.error(f"Erreur JSON : {e}")
-  
+    
