@@ -9,7 +9,7 @@ from apex import predict_v7_apex, evolve_apex
 from oracle import predict_v8_oracle, evolve_oracle
 from genesis import predict_v9_genesis, evolve_genesis
 from tony_v1 import calc_tony_v1
-from tony_v2 import calc_tony_v2, evolve_tony_v2
+from tony_v2 import calc_tony_v2, evolve_tony_v2, _DEF_TONY_V2
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
 
 LIGUES_EU = (
@@ -67,9 +67,8 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
     need_v6, need_v7 = any(a in algos for a in ("V6", "V7", "V8")), any(a in algos for a in ("V7", "V8"))
     n_tot = max(1, len(df_w) - 60)
 
-    t2_params = cfg.get("tony_v2_params")
-    if "TONY2" in algos and not (isinstance(t2_params, (list, tuple)) and len(t2_params) == 4):
-        t2_params, _, _ = evolve_tony_v2(df_w.iloc[:60], n_iter=20)
+    t2_raw = cfg.get("tony_v2_params")
+    t2_params = tuple(t2_raw) if (isinstance(t2_raw, (list, tuple)) and len(t2_raw) >= 6) else _DEF_TONY_V2
 
     for idx_m, i in enumerate(range(60, len(df_w))):
         if on_step and (idx_m % 5 == 0 or idx_m == n_tot - 1): on_step((idx_m + 1) / n_tot)
@@ -134,7 +133,7 @@ def entrainer_csv(db, df, cap_init, marge_pct, dnb):
     or_cfg, _, _ = evolve_oracle(df, v4c=meta_t, seed_oracle=old_cfg.get("oracle_params"), n_iter=12)
     gn_g, _, _ = evolve_genesis(df, seed_genes=old_cfg.get("genesis_genes"), migrant_pool=migrants, n_pop=24, n_gen=12)
     gn_list = [round(float(x), 4) for x in gn_g]
-    tv2_p, _, _ = evolve_tony_v2(df, seed_params=old_cfg.get("tony_v2_params"), n_iter=24)
+    tv2_p, _, _ = evolve_tony_v2(df, seed_params=old_cfg.get("tony_v2_params"), n_iter=20, n_gen_evo=8)
     res = simuler_duel_rapide(df, cap_init, marge_pct, dnb, ("V4", "V5", "V6", "V7", "V8", "V9", "TONY2"), {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "tony_v2_params": list(tv2_p), "_v9_migrants": migrants})
     db["_v4_meta"]["CUSTOM_CSV"] = {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "tony_v2_params": list(tv2_p), "trained": True, "roi_bt": res["V4"][1], "darwin_roi": res["V5"][1], "quant_roi": res["V6"][1], "apex_roi": res["V7"][1], "oracle_roi": res["V8"][1], "genesis_roi": res["V9"][1], "tony_v2_roi": res["TONY2"][1]}
-    
+                                 
