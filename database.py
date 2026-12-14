@@ -78,7 +78,6 @@ def load_db():
                         "capital_depart": float(row.get("capital_depart") or 20.0),
                         "paris": p_raw if isinstance(p_raw, list) else [],
                         "is_pro": bool(row.get("is_pro", False)),
-                        "is_oracle": bool(row.get("is_oracle", False)),
                         "essai": int(row.get("essai") or 0),
                         "pin_hash": str(row.get("pin_hash") or ""),
                     }
@@ -125,7 +124,6 @@ def save_db(data):
         else:
             if not isinstance(udata, dict):
                 continue
-            # Si on sauvegarde le dict global complet (plus de 2 comptes), on ne réécrit pas les comptes non modifiés
             if len(data) > 2:
                 active_uid = str(st.session_state.get("user_id") or st.session_state.get("user") or "").strip().lower()
                 if active_uid and str(uid).lower() != active_uid:
@@ -136,7 +134,6 @@ def save_db(data):
                 "capital_depart": float(udata.get("capital_depart") or 20.0),
                 "paris": p_list,
                 "is_pro": bool(udata.get("is_pro", False)),
-                "is_oracle": bool(udata.get("is_oracle", False)),
                 "essai": int(udata.get("essai") or 0),
                 "pin_hash": str(udata.get("pin_hash") or ""),
             }
@@ -179,3 +176,4 @@ def redeem_vip_code(code: str, user_id: str) -> bool:
     except Exception as e:
         st.warning(f"Détail : {e}")
     return False
+                
