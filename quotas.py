@@ -12,15 +12,7 @@ QUOTAS_JOUR = {
 def _today_int() -> int:
     return int(now_paris().strftime("%Y%m%d"))
 
-def _is_creator_session() -> bool:
-    for v in st.session_state.values():
-        if isinstance(v, str) and v.strip().lower() in ("frexitony", "user_frexitony"):
-            return True
-    return False
-
 def get_user_tier(u: dict) -> str:
-    if _is_creator_session():
-        return "Oracle+"
     if not isinstance(u, dict) or not u.get("is_pro"):
         return "Gratuit"
     t = str(u.get("vip_tier") or "").strip()
