@@ -18,9 +18,15 @@ def _pick(t, opts, k):
 def _poll_duel_progress(jobs: dict, fr: bool):
     cur_j = jobs.get("active_duel")
     if isinstance(cur_j, dict) and cur_j.get("run"):
+        st.session_state["_duel_was_running"] = True
         pct = max(5, int(cur_j.get("pct", 5)))
         st.progress(pct, text=f"⏳ {'Calcul en cours' if fr else 'Running'} • {pct}% • {cur_j.get('msg', '')}")
-    else:
+        if st.button("⏹️ Arrêter" if fr else "⏹️ Stop", key="btn_stop_duel_frag", use_container_width=True):
+            cur_j["stop"] = True
+            cur_j["run"] = False
+            st.session_state["_duel_was_running"] = False
+            st.rerun()
+    elif st.session_state.pop("_duel_was_running", False):
         st.rerun()
 
 def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, fr: bool):
@@ -63,15 +69,12 @@ def render_arena(db: dict, jobs: dict, cdf, has_c: bool, mode: str, m_csv: str, 
         cur_j = jobs.get("active_duel")
         if isinstance(cur_j, dict) and cur_j.get("run"):
             _poll_duel_progress(jobs, fr)
-            if st.button("⏹️ Arrêter" if fr else "⏹️ Stop", use_container_width=True):
-                cur_j["stop"] = True
-                cur_j["run"] = False
-                st.rerun()
         else:
             if st.button(f"⚔️ {'Lancer le Duel' if fr else 'Start Duel'} ({lbl_a} vs {lbl_b})", type="primary", use_container_width=True):
                 if code_a == code_b:
                     st.warning("Choisis deux IA différentes." if fr else "Pick two different AI models.")
                     return
+                st.session_state["_duel_was_running"] = True
                 launch_duel_job(db, jobs, cdf, lig, is_all, is_c, cap_i, marge, dnb, code_a, code_b, lbl_a, lbl_b, fr)
                 st.rerun()
 
