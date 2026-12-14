@@ -5,7 +5,7 @@ TRANSLATIONS = {
     "nav_analyse": {"fr": "⚽ Analyse", "en": "⚽ Analysis"},
     "nav_panier": {"fr": "🛒 Panier", "en": "🛒 Bet Slip"},
     "nav_backtest": {"fr": "📊 Simulation", "en": "📊 Backtest"},
-    "nav_csv": {"fr": "📁 CSV", "en": "📁 CSV Data"},
+    "nav_csv": {"fr": "🧪 Studio IA", "en": "🧪 AI Studio"},
     "nav_bankroll": {"fr": "📜 Capital", "en": "📜 Bankroll"},
     "nav_charte": {"fr": "🛡️ Charte", "en": "🛡️ Charter"},
     "nav_guide": {"fr": "📘 Guide", "en": "📘 Guide"},
