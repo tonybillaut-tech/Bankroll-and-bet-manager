@@ -78,7 +78,7 @@ def load_db():
                         "capital_depart": float(row.get("capital_depart") or 20.0),
                         "paris": p_raw if isinstance(p_raw, list) else [],
                         "is_pro": bool(row.get("is_pro", False)),
-                        "essai": int(row.get("essai") or 0),
+                        "essai": int(row.get("essai") or 0) % 1000000000,
                         "pin_hash": str(row.get("pin_hash") or ""),
                     }
             st.session_state["last_db_err"] = ""
@@ -131,8 +131,6 @@ def save_db(data):
         else:
             if not isinstance(udata, dict):
                 continue
-            # Si un utilisateur est connecté et qu'on sauvegarde tout le dict global,
-            # on cible en priorité l'utilisateur actif pour éviter de réécrire toute la table
             if active_uid and len(data) > 2 and str(uid).lower() != active_uid.lower():
                 continue
             p_list = udata.get("paris") if isinstance(udata.get("paris"), list) else []
@@ -141,7 +139,7 @@ def save_db(data):
                 "capital_depart": float(udata.get("capital_depart") or 20.0),
                 "paris": p_list,
                 "is_pro": bool(udata.get("is_pro", False)),
-                "essai": int(udata.get("essai") or 0),
+                "essai": int(udata.get("essai") or 0) % 1000000000,
                 "pin_hash": str(udata.get("pin_hash") or ""),
             }
             ok, err = _upsert_row(body)
@@ -183,3 +181,4 @@ def redeem_vip_code(code: str, user_id: str) -> bool:
     except Exception as e:
         st.warning(f"Détail : {e}")
     return False
+                    
