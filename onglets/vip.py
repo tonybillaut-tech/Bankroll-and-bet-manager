@@ -144,7 +144,7 @@ def render_vip(*args):
                     })
                 st.dataframe(pd.DataFrame(rows_u), use_container_width=True, hide_index=True)
 
-            target_u = st.selectbox("Sélectionner un compte" if fr else "Select account", users_list, key="adm_vip_sel") if users_list else ""
+            target_u = st.radio("Sélectionner un compte" if fr else "Select account", users_list, key="adm_vip_sel") if users_list else ""
             if target_u:
                 u_t = dict(db.get(target_u, {"capital_depart": 20.0, "paris": []}))
                 t_cur, _, _, _ = get_daily_quota_status(u_t)
@@ -159,3 +159,4 @@ def selftest(db: dict, user: str, fr: bool):
     valid_codes = {"SMARTSTAKE2026": "Pro", "VIPPRO2026": "Pro", "ORACLE2026": "Oracle+", "GENESIS2026": "Oracle+"}
     ok = bool(uid) and ("SMARTSTAKE2026" in valid_codes)
     return ("👑 SelfTest VIP & Quotas" if fr else "👑 VIP & Quotas SelfTest", ok, f"UID: {uid or 'KO'} • Quotas 2/15/∞ OK")
+    
