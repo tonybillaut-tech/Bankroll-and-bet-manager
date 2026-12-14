@@ -113,6 +113,7 @@ def _tony_v2_raw(sub: pd.DataFrame, eq1: str, eq2: str, params) -> tuple:
         "total_3": (round(t3_v, 2), round(t3_n, 2), round(t3_d, 2)),
     }
     return p1, pn, p2, det
+
 def _eval_v2_candidate(df_sub: pd.DataFrame, start_idx: int, end_idx: int, params, has_odds: bool, real_matches: list = None) -> tuple:
     cap, mise_tot, paris, gagnes = 100.0, 0.0, 0, 0
     for i in range(start_idx, end_idx):
@@ -164,7 +165,7 @@ def _eval_v2_candidate(df_sub: pd.DataFrame, start_idx: int, end_idx: int, param
     score = roi + (wr - 50.0) * 0.45 - reg_pen
     return score, round(roi, 1), paris
 
-def _extract_real_league_bets(db: dict, league_code: str) -> list:
+def _extract_real_league_bets(db: dict, league_code: str, df_league: pd.DataFrame = None) -> list:
     if not isinstance(db, dict) or not league_code:
         return []
     out = []
@@ -184,10 +185,15 @@ def _extract_real_league_bets(db: dict, league_code: str) -> list:
             if " vs " not in clean:
                 continue
             eq1, eq2 = [x.strip() for x in clean.split(" vs ", 1)]
-            won = ("✅" in st_p or "Gagné" in st_p)
-            prono = str(p.get("Pronostic", ""))
             ftr = ""
-            if won:
+            if isinstance(df_league, pd.DataFrame) and not df_league.empty:
+                m_row = df_league[(df_league["HomeTeam"] == eq1) & (df_league["AwayTeam"] == eq2)]
+                if not m_row.empty:
+                    cand_ftr = str(m_row.iloc[-1].get("FTR", "")).strip()
+                    if cand_ftr in ("H", "D", "A"):
+                        ftr = cand_ftr
+            if ftr not in ("H", "D", "A") and ("✅" in st_p or "Gagné" in st_p):
+                prono = str(p.get("Pronostic", ""))
                 if "(1)" in prono or f"Victoire {eq1}" in prono:
                     ftr = "H"
                 elif "(2)" in prono or f"Victoire {eq2}" in prono:
@@ -205,7 +211,7 @@ def evolve_tony_v2(df: pd.DataFrame, seed_params=None, n_iter: int = 28, n_gen_e
         return fb, 0.0, 0
 
     has_odds = {"B365H", "B365D", "B365A"}.issubset(sub.columns)
-    real_bets = _extract_real_league_bets(db, league_code)
+    real_bets = _extract_real_league_bets(db, league_code, sub)
     rng = np.random.default_rng(seed)
 
     pop = [list(_DEF_TONY_V2)]
