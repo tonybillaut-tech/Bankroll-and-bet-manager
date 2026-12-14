@@ -9,9 +9,7 @@ _CODE_TO_FLAG = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.i
 _TECH_COLS = ("Cote_init", "Cote_close", "clv_percent", "Cotes3", "Legs", "Codes", "Sources", "CupCfg", "HorsCadre")
 
 def _resolve_uid_bk(fresh: dict, fallback: str = "") -> str:
-    if not isinstance(fresh, dict):
-        return fallback
-    vu = {k.lower(): k for k in fresh if k != "_v4_meta"}
+    vu = {k.lower(): k for k in fresh if k != "_v4_meta"} if isinstance(fresh, dict) else {}
     if fallback and fallback.strip().lower() in vu:
         return vu[fallback.strip().lower()]
     for k in ("user_id", "user", "username", "pseudo", "login"):
@@ -27,7 +25,13 @@ def _resolve_uid_bk(fresh: dict, fallback: str = "") -> str:
                 return vu[f"user_{s}"]
     if len(vu) == 1:
         return next(iter(vu.values()))
-    return fallback
+    if fallback and fallback.strip():
+        return fallback.strip()
+    for k in ("user_id", "user", "username", "pseudo", "login"):
+        val = st.session_state.get(k)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
 
 def fmt_source(val, fr: bool = True) -> str:
     s = str(val or "").strip()
@@ -69,9 +73,15 @@ def _find_bet_index(p_list: list, idx_hint: int, bet_obj: dict) -> int:
     return idx_hint if 0 <= idx_hint < len(p_list) else -1
 
 def _apply_bet_action(fresh_db, uid, u_fresh, paris, idx_p, bet_obj, new_status, is_delete, msg_ok, fr):
-    latest_db = load_db() or fresh_db or {}
-    real_uid = _resolve_uid_bk(latest_db, uid)
-    target_u = dict(latest_db.get(real_uid)) if (real_uid and isinstance(latest_db.get(real_uid), dict)) else dict(u_fresh or {})
+    net_db = load_db()
+    base_db = net_db if (isinstance(net_db, dict) and len(net_db) > 0) else (dict(fresh_db) if isinstance(fresh_db, dict) else {})
+    real_uid = _resolve_uid_bk(base_db, uid)
+
+    if not real_uid:
+        st.session_state["flash_msg"] = "⚠️ Identifiant utilisateur introuvable pour la sauvegarde." if fr else "⚠️ User ID not found for saving."
+        return
+
+    target_u = dict(base_db.get(real_uid)) if isinstance(base_db.get(real_uid), dict) else dict(u_fresh or {})
     p_list = list(target_u.get("paris")) if isinstance(target_u.get("paris"), list) else list(paris)
     real_idx = _find_bet_index(p_list, idx_p, bet_obj)
 
@@ -84,15 +94,17 @@ def _apply_bet_action(fresh_db, uid, u_fresh, paris, idx_p, bet_obj, new_status,
             p_list[real_idx] = updated_bet
 
     target_u["paris"] = p_list
-    if real_uid:
-        latest_db[real_uid] = target_u
-        ok = save_db({real_uid: target_u})
-        if isinstance(st.session_state.get("db"), dict):
-            st.session_state["db"][real_uid] = target_u
-        if not ok:
-            err_d = st.session_state.get("last_db_err", "")
-            st.session_state["flash_msg"] = f"⚠️ {'Échec sauvegarde' if fr else 'Save failed'} : {err_d}"
-            return
+    base_db[real_uid] = target_u
+    ok = save_db({real_uid: target_u})
+
+    if isinstance(st.session_state.get("db"), dict):
+        st.session_state["db"][real_uid] = target_u
+
+    if not ok:
+        err_d = str(st.session_state.get("last_db_err") or "Réponse Supabase invalide")
+        st.session_state["flash_msg"] = f"⚠️ {'Échec sauvegarde' if fr else 'Save failed'} ({real_uid}) : {err_d}"
+        return
+
     try:
         st.cache_data.clear()
     except Exception:
@@ -197,7 +209,7 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
                 st.markdown(f"**{m_lbl}**{ko_badge} • `{pr_lbl}` *({'Cote' if fr else 'Odds'} {ct_val:.2f} • {ms_val:.2f} €)*")
                 b1, b2, b3, b4 = st.columns(4)
                 btns = (
-                    ((b1, "✅ Gagné", "✅ Gagné"), (b2, "❌ Perdu", "❌ Perdu"), (b3, "🔄 Remb.", "🔄 Remboursé"))
+                        ((b1, "✅ Gagné", "✅ Gagné"), (b2, "❌ Perdu", "❌ Perdu"), (b3, "🔄 Remb.", "🔄 Remboursé"))
                     if fr else
                     ((b1, "✅ Won", "✅ Gagné"), (b2, "❌ Lost", "❌ Perdu"), (b3, "🔄 Void", "🔄 Remboursé"))
                 )
@@ -215,5 +227,5 @@ def render_bk_table(fresh_db, uid, u_fresh, paris):
                     use_container_width=True,
                     on_click=_apply_bet_action,
                     args=(fresh_db, uid, u_fresh, paris, idx_p, p, "", True, f"🗑️ {'Pari supprimé' if fr else 'Bet deleted'}: {m_lbl}", fr),
-        )
+                 )
     
