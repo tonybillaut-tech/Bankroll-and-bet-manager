@@ -166,8 +166,8 @@ def render_analyse(*args):
         dnb = st.toggle("🔄 Remboursé si Nul" if fr else "🔄 Draw No Bet (DNB)", False)
         submitted = st.form_submit_button("🚀 Lancer l'analyse & trouver les cotes avantageuses" if fr else "🚀 Run analysis & detect Value Bets", type="primary", use_container_width=True)
 
-    if submitted:
-            if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds before submitting."); return
+        if submitted:
+        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds before submitting."); return
         ko_final = str(ko_in or st.session_state.get("_keep_kickoff") or "").strip()
         st.session_state["_keep_kickoff"] = ko_final
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
