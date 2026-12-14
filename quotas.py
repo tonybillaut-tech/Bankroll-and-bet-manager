@@ -10,7 +10,8 @@ QUOTAS_JOUR = {
 }
 
 def _today_int() -> int:
-    return int(now_paris().strftime("%Y%m%d"))
+    # Format compact AAMMJJ (ex: 261214) -> AAMMJJ * 1000 + 199 = 261214199 (< 2 147 483 647 int4 PostgreSQL)
+    return int(now_paris().strftime("%y%m%d"))
 
 def get_user_tier(u: dict) -> str:
     if not isinstance(u, dict) or not u.get("is_pro"):
@@ -19,7 +20,7 @@ def get_user_tier(u: dict) -> str:
     if t in ("Oracle", "Oracle+") or bool(u.get("is_oracle")):
         return "Oracle+"
     raw_e = int(u.get("essai") or 0)
-    if raw_e >= 20200101000 and ((raw_e % 1000) >= 100):
+    if raw_e >= 200101000 and ((raw_e % 1000) >= 100):
         return "Oracle+"
     return "Pro"
 
@@ -33,7 +34,7 @@ def get_daily_quota_status(u: dict) -> tuple[str, int, int, int]:
             used = int(u.get("quota_used", 0))
         else:
             raw_e = int(u.get("essai") or 0)
-            if raw_e >= 20200101000 and (raw_e // 1000) == today_i:
+            if raw_e >= 200101000 and (raw_e // 1000) == today_i:
                 used = (raw_e % 1000) % 100
     rem = max(0, limit - used)
     return tier, used, limit, rem
