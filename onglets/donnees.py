@@ -1,8 +1,11 @@
 import base64
 import io
+import json
 import pandas as pd
 import streamlit as st
-from database import load_db
+from database import load_db, save_db
+from moteur import CHAMPIONNATS, fetch_matches
+from custom_algo import DEFAULT_GENES, backtest_custom_algo
 from quotas import get_user_tier
 from i18n import get_lang
 
@@ -13,15 +16,136 @@ _REN_CSV = {
     "MaxH": "B365H", "MaxD": "B365D", "MaxA": "B365A"
 }
 
-def _mobile_download_link(csv_str: str, filename: str, label: str):
-    b64 = base64.b64encode(csv_str.encode("utf-8-sig")).decode("ascii")
-    href = f"data:text/csv;charset=utf-8;base64,{b64}"
+def _mobile_download_link(raw_str: str, filename: str, label: str, mime: str = "text/csv"):
+    b64 = base64.b64encode(raw_str.encode("utf-8-sig")).decode("ascii")
+    href = f"data:{mime};charset=utf-8;base64,{b64}"
     st.markdown(
         f'<a href="{href}" download="{filename}" style="display:block;text-align:center;padding:0.55rem 1rem;'
         f'background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:0.5rem;'
         f'text-decoration:none;font-weight:600;margin-bottom:0.5rem;">{label}</a>',
         unsafe_allow_html=True,
     )
+
+def _render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
+    st.markdown("### 🧬 Créateur d'Algorithme Personnel" if fr else "### 🧬 Custom Algorithm Builder")
+    st.caption(
+        "Configure tes propres facteurs, teste ton modèle sur une ligue réelle puis enregistre-le dans ton espace personnel pour l'utiliser dans **Analyse**."
+        if fr else
+        "Configure your own factors, backtest on a real league, then save it to your personal space to use in **Analysis**."
+    )
+
+    saved_algos = dict(u_data.get("custom_algos") or {})
+    if isinstance(st.session_state.get("_local_custom_algos"), dict):
+        saved_algos.update(st.session_state["_local_custom_algos"])
+
+    # Charger un modèle existant dans l'éditeur
+    if saved_algos:
+        sel_edit = st.selectbox(
+            "📂 Charger un algorithme enregistré" if fr else "📂 Load a saved algorithm",
+            ["✨ Nouveau modèle" if fr else "✨ New model"] + list(saved_algos.keys()),
+            key="st_edit_sel",
+        )
+        if sel_edit in saved_algos and st.session_state.get("_st_loaded_name") != sel_edit:
+            st.session_state["_st_loaded_name"] = sel_edit
+            st.session_state["st_algo_name"] = sel_edit
+            g_load = {**DEFAULT_GENES, **saved_algos[sel_edit]}
+            st.session_state["st_win"] = int(g_load["window"])
+            st.session_state["st_vnd"] = int(round(g_load["vnd_weight"] * 100))
+            st.session_state["st_home"] = float(g_load["home_boost"])
+            st.session_state["st_draw"] = float(g_load["draw_sens"])
+            st.session_state["st_dec"] = float(g_load["decay"])
+            st.session_state["st_minp"] = float(g_load["min_prob"])
+
+    algo_name = st.text_input(
+        "🏷️ Nom de ton algorithme" if fr else "🏷️ Algorithm name",
+        value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"),
+        key="st_algo_name",
+    ).strip()
+
+    c1, c2 = st.columns(2)
+    win_n = c1.slider("📅 Fenêtre de forme (matchs)" if fr else "📅 Form window (matches)", 5, 16, st.session_state.get("st_win", 10), key="st_win")
+    vnd_pct = c2.slider("⚖️ Poids V/N/D vs Buts (%)" if fr else "⚖️ W/D/L vs Goals weight (%)", 0, 100, st.session_state.get("st_vnd", 60), step=5, key="st_vnd")
+
+    c3, c4 = st.columns(2)
+    home_b = c3.slider("🏠 Avantage Domicile" if fr else "🏠 Home Advantage", 0.80, 1.50, float(st.session_state.get("st_home", 1.15)), step=0.05, key="st_home")
+    draw_s = c4.slider("🤝 Sensibilité Match Nul" if fr else "🤝 Draw Sensitivity", 0.70, 1.35, float(st.session_state.get("st_draw", 1.00)), step=0.05, key="st_draw")
+
+    c5, c6 = st.columns(2)
+    decay = c5.slider("⏳ Oubli temporel (Decay)" if fr else "⏳ Time Decay", 0.85, 1.00, float(st.session_state.get("st_dec", 0.94)), step=0.01, key="st_dec")
+    min_p = c6.slider("🎯 Probabilité min (%)" if fr else "🎯 Min Probability (%)", 45.0, 65.0, float(st.session_state.get("st_minp", 50.0)), step=1.0, key="st_minp")
+
+    genes_cur = {
+        "window": int(win_n),
+        "vnd_weight": round(vnd_pct / 100.0, 2),
+        "home_boost": round(float(home_b), 2),
+        "draw_sens": round(float(draw_s), 2),
+        "decay": round(float(decay), 2),
+        "min_prob": round(float(min_p), 1),
+    }
+
+    # Test en direct sur une ligue
+    with st.expander("🧪 Tester cet algorithme sur une ligue avant sauvegarde" if fr else "🧪 Backtest this algorithm on a league", expanded=True):
+        lig_test = st.selectbox("🏟️ Ligue de test" if fr else "🏟️ Test league", list(CHAMPIONNATS.keys()), key="st_test_lig")
+        if st.button("▶️ Lancer le test rapide (150 matchs)" if fr else "▶️ Run quick backtest (150 matches)", use_container_width=True, key="st_btn_test"):
+            fd = CHAMPIONNATS.get(lig_test)
+            with st.spinner("Simulation..." if fr else "Simulating..."):
+                df_t, _ = fetch_matches(fd)
+                res_bt = backtest_custom_algo(df_t, genes_cur)
+            st.session_state["st_last_bt"] = (lig_test, res_bt)
+
+        if isinstance(st.session_state.get("st_last_bt"), tuple):
+            lg_b, rb = st.session_state["st_last_bt"]
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Paris déclenchés" if fr else "Bets triggered", f"{rb['paris']}")
+            m2.metric("Réussite" if fr else "Win Rate", f"{rb['wr']:.1f}%")
+            m3.metric("ROI / Gain" if fr else "ROI / Profit", f"{rb['roi']:+.1f}%", f"{rb['gain']:+.2f} €")
+
+    # Sauvegarde Supabase + Export JSON
+    b_save, b_del = st.columns(2)
+    if b_save.button("💾 Enregistrer dans mon espace" if fr else "💾 Save to my space", type="primary", use_container_width=True, key="st_btn_save"):
+        if not algo_name:
+            st.warning("⚠️ Donne un nom à ton algorithme." if fr else "⚠️ Please name your algorithm.")
+        else:
+            saved_algos[algo_name] = genes_cur
+            st.session_state["_local_custom_algos"] = saved_algos
+            if ukey and isinstance(db.get(ukey), dict):
+                db[ukey]["custom_algos"] = saved_algos
+                save_db({ukey: db[ukey]})
+            st.success(f"✅ Algorithme **{algo_name}** enregistré ! Disponible dans **⚽ Analyse**." if fr else f"✅ Algorithm **{algo_name}** saved! Available in **⚽ Analysis**.")
+
+    if algo_name in saved_algos:
+        if b_del.button("🗑️ Supprimer ce modèle" if fr else "🗑️ Delete this model", use_container_width=True, key="st_btn_del"):
+            saved_algos.pop(algo_name, None)
+            st.session_state["_local_custom_algos"] = saved_algos
+            if ukey and isinstance(db.get(ukey), dict):
+                db[ukey]["custom_algos"] = saved_algos
+                save_db({ukey: db[ukey]})
+            st.rerun()
+
+    # Export / Import JSON mobile
+    with st.expander("📤 Exporter ou Importer un algorithme (.json)" if fr else "📤 Export or Import an algorithm (.json)"):
+        export_payload = json.dumps({"name": algo_name or "Custom_IA", "genes": genes_cur}, indent=2, ensure_ascii=False)
+        safe_fn = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in (algo_name or "custom_ia")) + ".json"
+        _mobile_download_link(
+            export_payload,
+            safe_fn,
+            "⬇️ Télécharger ce modèle (.json)" if fr else "⬇️ Download this model (.json)",
+            mime="application/json",
+        )
+        up_json = st.file_uploader("📥 Importer un fichier .json" if fr else "📥 Upload a .json file", type=["json"], key="st_up_json")
+        if up_json is not None:
+            try:
+                data_j = json.loads(up_json.getvalue().decode("utf-8", errors="ignore"))
+                j_name = str(data_j.get("name") or up_json.name.replace(".json", "")).strip()
+                j_genes = {**DEFAULT_GENES, **(data_j.get("genes") or data_j)}
+                saved_algos[j_name] = j_genes
+                st.session_state["_local_custom_algos"] = saved_algos
+                if ukey and isinstance(db.get(ukey), dict):
+                    db[ukey]["custom_algos"] = saved_algos
+                    save_db({ukey: db[ukey]})
+                st.success(f"✅ Modèle **{j_name}** importé et sauvegardé !" if fr else f"✅ Model **{j_name}** imported and saved!")
+            except Exception as e:
+                st.error(f"Erreur JSON : {e}")
 
 def render_donnees(user=None):
     fr = (get_lang() == "fr")
@@ -33,21 +157,26 @@ def render_donnees(user=None):
                 ukey = next((k for k in db if k != "_v4_meta" and str(k).lower() == v.strip().lower()), "")
                 if ukey:
                     break
-    tier = get_user_tier(db.get(ukey, {}))
+    u_data = db.get(ukey, {}) if ukey else {}
+    tier = get_user_tier(u_data)
 
-    st.subheader("📂 Données Personnalisées & Import CSV" if fr else "📂 Custom Data & CSV Import")
+    st.subheader("🧪 Studio IA & Données Personnalisées" if fr else "🧪 AI Studio & Custom Data")
     if tier == "Gratuit":
         st.warning(
-            "👑 **Fonctionnalité réservée aux abonnés VIP Pro (15 analyses/jour) et VIP Oracle+ (Illimité).**\n\n"
-            "Passe à l'offre supérieure dans l'onglet **👑 VIP** pour importer tes propres championnats CSV (National, divisions inférieures, coupes) et calibrer les IA dessus !"
+            "👑 **Fonctionnalité réservée aux abonnés VIP Pro et VIP Oracle+.**\n\n"
+            "Passe à l'offre supérieure dans l'onglet **👑 VIP** pour créer tes propres algorithmes sur mesure et importer tes championnats CSV !"
             if fr else
-            "👑 **Feature reserved for VIP Pro (15 analyses/day) and VIP Oracle+ (Unlimited) subscribers.**\n\n"
-            "Upgrade in the **👑 VIP** tab to import custom CSV leagues and calibrate AI engines on them!"
+            "👑 **Feature reserved for VIP Pro and VIP Oracle+ subscribers.**\n\n"
+            "Upgrade in the **👑 VIP** tab to build your own custom algorithms and import custom CSV leagues!"
         )
         return
 
+    _render_algo_studio(db, ukey, u_data, fr)
+    st.divider()
+
+    st.markdown("### 📂 Import & Données CSV" if fr else "### 📂 CSV Import & Custom Leagues")
     st.caption(
-        "Importe tes propres championnats (National, D2, coupes...) ou saisis des matchs à la main pour les utiliser dans **Analyse** et **Simulation**."
+            "Importe tes propres championnats (National, D2, coupes...) ou saisis des matchs à la main pour les utiliser dans **Analyse** et **Simulation**."
         if fr else
         "Import your own leagues (lower divisions, cups...) or add matches manually to use them in **Analysis** and **Backtest**."
     )
@@ -134,5 +263,5 @@ def render_donnees(user=None):
 def selftest(db: dict, user: str, fr: bool):
     sample = pd.read_csv(io.StringIO("HomeTeam,AwayTeam,FTHG,FTAG,FTR\nA,B,2,1,H\n"))
     ok = {"HomeTeam", "AwayTeam", "FTR"}.issubset(set(sample.columns)) and (len(sample) == 1)
-    return ("📂 SelfTest Données & CSV" if fr else "📂 Data & CSV SelfTest", ok, "Parseur CSV & verrou VIP OK")
-    
+    return ("🧪 SelfTest Studio IA & CSV" if fr else "🧪 AI Studio & CSV SelfTest", ok, "Éditeur & Parseur CSV OK")
+                    
