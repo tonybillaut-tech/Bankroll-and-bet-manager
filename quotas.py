@@ -14,8 +14,11 @@ def _today_int() -> int:
 def get_user_tier(u: dict) -> str:
     if not isinstance(u, dict) or not u.get("is_pro"):
         return "Gratuit"
-    t = str(u.get("vip_tier") or "Pro").strip()
-    if t in ("Oracle", "Oracle+"):
+    t = str(u.get("vip_tier") or "").strip()
+    if t in ("Oracle", "Oracle+") or bool(u.get("is_oracle")):
+        return "Oracle+"
+    raw_e = int(u.get("essai") or 0)
+    if raw_e >= 20200101000 and ((raw_e % 1000) >= 100):
         return "Oracle+"
     return "Pro"
 
@@ -30,9 +33,18 @@ def get_daily_quota_status(u: dict) -> tuple[str, int, int, int]:
         else:
             raw_e = int(u.get("essai") or 0)
             if raw_e >= 20200101000 and (raw_e // 1000) == today_i:
-                used = raw_e % 1000
+                used = (raw_e % 1000) % 100
     rem = max(0, limit - used)
     return tier, used, limit, rem
+
+def sync_tier_in_essai(u: dict) -> dict:
+    if not isinstance(u, dict):
+        return u
+    tier, used, _, _ = get_daily_quota_status(u)
+    today_i = _today_int()
+    oracle_flag = 100 if tier == "Oracle+" else 0
+    u["essai"] = today_i * 1000 + oracle_flag + min(99, used)
+    return u
 
 def consume_daily_quota(db: dict, user: str, u: dict) -> bool:
     if not isinstance(u, dict):
@@ -44,9 +56,10 @@ def consume_daily_quota(db: dict, user: str, u: dict) -> bool:
         return False
     today_i = _today_int()
     new_used = used + 1
+    oracle_flag = 100 if tier == "Oracle+" else 0
     u["quota_date"] = str(today_i)
     u["quota_used"] = new_used
-    u["essai"] = today_i * 1000 + new_used
+    u["essai"] = today_i * 1000 + oracle_flag + min(99, new_used)
     if user and isinstance(db, dict):
         db[user] = u
         save_db(db)
