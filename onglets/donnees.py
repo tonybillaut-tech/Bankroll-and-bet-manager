@@ -26,6 +26,16 @@ def _mobile_download_link(raw_str: str, filename: str, label: str, mime: str = "
         unsafe_allow_html=True,
     )
 
+def _reset_studio_fields(fr: bool):
+    st.session_state["_st_loaded_name"] = ""
+    st.session_state["st_algo_name"] = "Mon Modèle #1" if fr else "My Model #1"
+    st.session_state["st_win"] = int(DEFAULT_GENES["window"])
+    st.session_state["st_vnd"] = int(round(DEFAULT_GENES["vnd_weight"] * 100))
+    st.session_state["st_home"] = float(DEFAULT_GENES["home_boost"])
+    st.session_state["st_draw"] = float(DEFAULT_GENES["draw_sens"])
+    st.session_state["st_dec"] = float(DEFAULT_GENES["decay"])
+    st.session_state["st_minp"] = float(DEFAULT_GENES["min_prob"])
+
 def _render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Créateur d'Algorithme Personnel" if fr else "### 🧬 Custom Algorithm Builder")
     st.caption(
@@ -38,23 +48,33 @@ def _render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     if isinstance(st.session_state.get("_local_custom_algos"), dict):
         saved_algos.update(st.session_state["_local_custom_algos"])
 
-    # Charger un modèle existant dans l'éditeur
-    if saved_algos:
-        sel_edit = st.selectbox(
-            "📂 Charger un algorithme enregistré" if fr else "📂 Load a saved algorithm",
-            ["✨ Nouveau modèle" if fr else "✨ New model"] + list(saved_algos.keys()),
-            key="st_edit_sel",
-        )
-        if sel_edit in saved_algos and st.session_state.get("_st_loaded_name") != sel_edit:
-            st.session_state["_st_loaded_name"] = sel_edit
-            st.session_state["st_algo_name"] = sel_edit
-            g_load = {**DEFAULT_GENES, **saved_algos[sel_edit]}
-            st.session_state["st_win"] = int(g_load["window"])
-            st.session_state["st_vnd"] = int(round(g_load["vnd_weight"] * 100))
-            st.session_state["st_home"] = float(g_load["home_boost"])
-            st.session_state["st_draw"] = float(g_load["draw_sens"])
-            st.session_state["st_dec"] = float(g_load["decay"])
-            st.session_state["st_minp"] = float(g_load["min_prob"])
+    if st.session_state.get("_st_flash"):
+        st.success(st.session_state.pop("_st_flash"))
+
+    # Barre permanente de gestion des modèles enregistrés
+    opt_new = "✨ Nouveau modèle vierge" if fr else "✨ New blank model"
+    opts_list = [opt_new] + list(saved_algos.keys())
+    c_sel, c_new = st.columns([3, 1])
+    sel_edit = c_sel.selectbox(
+        f"📂 {'Mes algorithmes' if fr else 'My algorithms'} ({len(saved_algos)})",
+        opts_list,
+        key="st_edit_sel",
+    )
+    if c_new.button("➕ Nouveau" if fr else "➕ New", use_container_width=True, key="st_btn_new"):
+        _reset_studio_fields(fr)
+        st.session_state["st_edit_sel"] = opt_new
+        st.rerun()
+
+    if sel_edit in saved_algos and st.session_state.get("_st_loaded_name") != sel_edit:
+        st.session_state["_st_loaded_name"] = sel_edit
+        st.session_state["st_algo_name"] = sel_edit
+        g_load = {**DEFAULT_GENES, **saved_algos[sel_edit]}
+        st.session_state["st_win"] = int(g_load["window"])
+        st.session_state["st_vnd"] = int(round(g_load["vnd_weight"] * 100))
+        st.session_state["st_home"] = float(g_load["home_boost"])
+        st.session_state["st_draw"] = float(g_load["draw_sens"])
+        st.session_state["st_dec"] = float(g_load["decay"])
+        st.session_state["st_minp"] = float(g_load["min_prob"])
 
     algo_name = str(st.text_input(
         "🏷️ Nom de ton algorithme" if fr else "🏷️ Algorithm name",
@@ -100,27 +120,35 @@ def _render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             m2.metric("Réussite" if fr else "Win Rate", f"{rb['wr']:.1f}%")
             m3.metric("ROI / Gain" if fr else "ROI / Profit", f"{rb['roi']:+.1f}%", f"{rb['gain']:+.2f} €")
 
-    # Sauvegarde Supabase + Export JSON
+    # Sauvegarde Supabase + Suppression
     b_save, b_del = st.columns(2)
-    if b_save.button("💾 Enregistrer dans mon espace" if fr else "💾 Save to my space", type="primary", use_container_width=True, key="st_btn_save"):
+    if b_save.button("💾 Enregistrer" if fr else "💾 Save", type="primary", use_container_width=True, key="st_btn_save"):
         if not algo_name:
             st.warning("⚠️ Donne un nom à ton algorithme." if fr else "⚠️ Please name your algorithm.")
         else:
             saved_algos[algo_name] = genes_cur
             st.session_state["_local_custom_algos"] = saved_algos
+            st.session_state["_st_loaded_name"] = algo_name
+            st.session_state["st_edit_sel"] = algo_name
             if ukey and isinstance(db.get(ukey), dict):
                 db[ukey]["custom_algos"] = saved_algos
                 save_db({ukey: db[ukey]})
-            st.success(f"✅ Algorithme **{algo_name}** enregistré ! Disponible dans **⚽ Analyse**." if fr else f"✅ Algorithm **{algo_name}** saved! Available in **⚽ Analysis**.")
-
-    if algo_name in saved_algos:
-        if b_del.button("🗑️ Supprimer ce modèle" if fr else "🗑️ Delete this model", use_container_width=True, key="st_btn_del"):
-            saved_algos.pop(algo_name, None)
-            st.session_state["_local_custom_algos"] = saved_algos
-            if ukey and isinstance(db.get(ukey), dict):
-                db[ukey]["custom_algos"] = saved_algos
-                save_db({ukey: db[ukey]})
+            st.session_state["_st_flash"] = (
+                f"✅ Algorithme **{algo_name}** enregistré !"
+                if fr else
+                f"✅ Algorithm **{algo_name}** saved!"
+            )
             st.rerun()
+
+    if b_del.button("🗑️ Supprimer" if fr else "🗑️ Delete", disabled=(algo_name not in saved_algos), use_container_width=True, key="st_btn_del"):
+        saved_algos.pop(algo_name, None)
+        st.session_state["_local_custom_algos"] = saved_algos
+        _reset_studio_fields(fr)
+        st.session_state["st_edit_sel"] = opt_new
+        if ukey and isinstance(db.get(ukey), dict):
+            db[ukey]["custom_algos"] = saved_algos
+            save_db({ukey: db[ukey]})
+        st.rerun()
 
     # Export / Import JSON mobile
     with st.expander("📤 Exporter ou Importer un algorithme (.json)" if fr else "📤 Export or Import an algorithm (.json)"):
@@ -173,6 +201,7 @@ def render_donnees(user=None):
 
     _render_algo_studio(db, ukey, u_data, fr)
     st.divider()
+
     st.markdown("### 📂 Import & Données CSV" if fr else "### 📂 CSV Import & Custom Leagues")
     st.caption(
         "Importe tes propres championnats (National, D2, coupes...) ou saisis des matchs à la main pour les utiliser dans **Analyse** et **Simulation**."
@@ -263,4 +292,4 @@ def selftest(db: dict, user: str, fr: bool):
     sample = pd.read_csv(io.StringIO("HomeTeam,AwayTeam,FTHG,FTAG,FTR\nA,B,2,1,H\n"))
     ok = {"HomeTeam", "AwayTeam", "FTR"}.issubset(set(sample.columns)) and (len(sample) == 1)
     return ("🧪 SelfTest Studio IA & CSV" if fr else "🧪 AI Studio & CSV SelfTest", ok, "Éditeur & Parseur CSV OK")
-
+                  
