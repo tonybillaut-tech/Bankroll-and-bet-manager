@@ -6,7 +6,6 @@ from ana_cup import render_cup
 from ana_view import render_ana_result
 from ana_ui import inject_analyse_css
 from ocr_cotes import match_teams_in_league, scan_bookmaker_image, render_ocr_box
-from quotas import get_daily_quota_status, consume_daily_quota
 from i18n import get_lang
 
 def _dd_factor(u):
@@ -17,6 +16,35 @@ def _dd_factor(u):
             if "❌" in s or "Perdu" in s: st_k += 1
             elif "✅" in s or "Gagné" in s: break
     return (0.5 if (dd_on and st_k >= 3) else 1.0), st_k
+
+def _build_algo_choices(v4c: dict, is_pro: bool, fr: bool) -> list[tuple[str, str]]:
+    m4 = "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"
+    rec_tag = " ⭐ Modèle recommandé" if fr else " ⭐ Recommended model"
+
+    pool = [
+        ("V5", "🦖 V5 Darwin", float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0),
+        ("V4", m4, float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0),
+        ("V3", "🧬 V3 Dixon", -995.0),
+        ("TONY", "📐 Tony (v1)", -994.0),
+        ("TONY2", "🧬 Tony (v2)", float(v4c["tony_v2_roi"]) if v4c.get("tony_v2_roi") is not None else -993.0),
+    ]
+    if is_pro:
+        pool.extend([
+            ("V6", "⚛️ V6 Quant", float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0),
+            ("V7", "👑 V7 Apex", float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0),
+            ("V8", "🌌 V8 Oracle", float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0),
+            ("V9", "🧬 V9 Genesis", float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0),
+        ])
+
+    best_code = max(pool, key=lambda x: x[2])[0]
+    order_pref = ["V9", "V8", "V7", "V6", "V5", "V4", "V3", "TONY2", "TONY"]
+    pool_sorted = sorted(pool, key=lambda x: (0 if x[0] == best_code else 1, order_pref.index(x[0]) if x[0] in order_pref else 99))
+
+    choices = []
+    for code, base_lbl, _ in pool_sorted:
+        disp_lbl = f"{base_lbl}{rec_tag}" if code == best_code else base_lbl
+        choices.append((base_lbl, disp_lbl))
+    return choices
 
 def render_analyse(*args):
     fr, db = (get_lang() == "fr"), load_db()
@@ -36,8 +64,7 @@ def render_analyse(*args):
         if a is True or (isinstance(a, dict) and a.get("is_pro")): is_pro_f = True
         elif isinstance(a, (int, float)) and not isinstance(a, bool): cap_arg = float(a)
     u = db.get(user, {}) if user else {}
-    cap, is_pro = (cap_arg if cap_arg is not None else get_cap(u)), bool(is_pro_f or u.get("is_pro", False))
-    tier, q_used, q_limit, q_rem = get_daily_quota_status(u)
+    cap, is_pro, essai = (cap_arg if cap_arg is not None else get_cap(u)), bool(is_pro_f or u.get("is_pro", False)), int(u.get("essai", 0))
     r_pct, (dd_m, dd_s) = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0)), _dd_factor(u)
     inject_analyse_css()
 
@@ -61,12 +88,6 @@ def render_analyse(*args):
         st.info(f"✏️ **Match rouvert : {draft.get('eq1', '')} vs {draft.get('eq2', '')}**")
 
     st.subheader("⚽ Analyse Prédictive & Cotes Avantageuses" if fr else "⚽ Predictive Analysis & Value Bets")
-    if q_limit < 999999:
-        st.caption(
-            f"🎟️ **Quota quotidien ({tier}) :** **{q_rem}/{q_limit}** analyse(s) restante(s) aujourd'hui"
-            if fr else
-            f"🎟️ **Daily Quota ({tier}):** **{q_rem}/{q_limit}** analysis(es) remaining today"
-        )
     if dd_m < 1.0:
         st.warning(
             f"🛡️ **Bouclier Anti-Série Noire ({dd_s} pertes)** : mises à **50 %**."
@@ -77,7 +98,7 @@ def render_analyse(*args):
 
     st.session_state.setdefault("tgl_cup", False)
     if st.toggle("🏆 Mode Coupe (2 championnats / divisions)" if fr else "🏆 Cup Mode", key="tgl_cup"):
-        render_cup(db, user, u, cap, is_pro, q_used, dd_m); return
+        render_cup(db, user, u, cap, is_pro, essai, dd_m); return
 
     cdf, c_lbl = st.session_state.get("custom_df"), ("📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)")
     ligue = pick_opt("🏟️ Compétition" if fr else "🏟️ Competition", ([c_lbl] if isinstance(cdf, pd.DataFrame) and len(cdf) >= 10 else []) + list(CHAMPIONNATS.keys()), "a_lig")
@@ -86,7 +107,7 @@ def render_analyse(*args):
         fd = CHAMPIONNATS.get(ligue); code_fd, v4c = next(iter(fd)), get_v4_params(db, fd)
         with st.spinner("Chargement..." if fr else "Loading..."): df, err = fetch_matches(fd)
         if df.empty: st.error(f"⚠️ Flux indisponible ({err})." if fr else f"⚠️ Feed unavailable ({err})."); return
-        st.caption(f"✅ **{len(df)} matchs** • Tous les moteurs IA actifs" if fr else f"✅ **{len(df)} matches** • All AI engines active")
+        st.caption(f"✅ **{len(df)} matchs** • Calibration IA active" if fr else f"✅ **{len(df)} matches** • AI calibration active")
 
     v4c = dict(v4c)
     if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict): v4c["_v9_migrants"] = db["_v4_meta"].get("_v9_migrants", [])
@@ -106,18 +127,19 @@ def render_analyse(*args):
             st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
             st.success(f"📸 **Capture reconnue :** {m1} vs {m2}" + (f" • 🕒 **{ko_ocr}**" if ko_ocr else ""))
 
-    lv9, lv8, lv7, lv6, ltv2 = "🧬 V9 Genesis", "🌌 V8 Oracle", "👑 V7 Apex", "⚛️ V6 Quant", "📐 Tony v2"
-    m4 = "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"
-    cb = [
-        (float(v4c["tony_v2_roi"]) if v4c.get("tony_v2_roi") is not None else -997.0, ltv2),
-        (float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"),
-        (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, m4),
-        (float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, lv6),
-        (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, lv7),
-        (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, lv8),
-        (float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0, lv9),
-    ]
-    _, algo = max(cb)
+    algo_choices = _build_algo_choices(v4c, is_pro, fr)
+    disp_to_base = {disp: base for base, disp in algo_choices}
+    disp_opts = [disp for _, disp in algo_choices]
+
+    # Réinitialise le choix par défaut au champion des backtests si l'utilisateur change de ligue
+    if st.session_state.get("_ana_prev_lig") != ligue:
+        st.session_state["_ana_prev_lig"] = ligue
+        st.session_state["ana_algo_sel"] = disp_opts[0]
+    elif st.session_state.get("ana_algo_sel") not in disp_opts:
+        st.session_state["ana_algo_sel"] = disp_opts[0]
+
+    sel_disp = st.selectbox("🧠 Algorithme d'analyse" if fr else "🧠 Analysis Algorithm", disp_opts, key="ana_algo_sel")
+    algo = disp_to_base[sel_disp]
     st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, algo
 
     c_eq1, c_eq2 = st.columns(2)
@@ -138,23 +160,18 @@ def render_analyse(*args):
 
     if submitted:
         if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds before submitting."); return
-        if not consume_daily_quota(db, user, u):
-            st.error(
-                f"🔒 **Quota quotidien atteint ({q_limit}/{q_limit} analyses utilisées aujourd'hui en offre {tier}).** Reviens demain à minuit ou passe à l'offre supérieure dans l'onglet **👑 VIP** !"
-                if fr else
-                f"🔒 **Daily quota reached ({q_limit}/{q_limit} analyses used today on {tier} plan).** Come back tomorrow at midnight or upgrade in the **👑 VIP** tab!"
-            )
-            return
         ko_final = str(ko_in or st.session_state.get("_keep_kickoff") or "").strip()
         st.session_state["_keep_kickoff"] = ko_final
         st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
-        bar = st.progress(0.35, text=f"🧠 Exécution {' '.join(algo.split()[:2])}...")
+        if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées." if fr else "🔒 10 free analyses used."); return
+        if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
+        bar = st.progress(0.35, text=f"🧠 Exécution {algo}...")
         time.sleep(0.10)
         t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
         bar.empty()
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_final, "moteur": " ".join(algo.split()[:2]), "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_final, "moteur": algo, "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
     res = st.session_state.get("last_ana")
-    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, True, r_pct, dd_m, df, v4c, code_fd, res)
+    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
+
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
-            
