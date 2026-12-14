@@ -100,9 +100,9 @@ def render_donnees(user=None):
         col_dl, col_del = st.columns(2)
         col_dl.download_button(
             "💾 Télécharger le CSV mis à jour" if fr else "💾 Download updated CSV",
-            data=custom_df.to_csv(index=False).encode("utf-8"),
+            data=custom_df.to_csv(index=False).encode("utf-8-sig"),
             file_name=nom_actif,
-            mime="text/csv",
+            mime="application/octet-stream",
             use_container_width=True
         )
         if col_del.button("🗑️ Retirer le CSV actif" if fr else "🗑️ Remove active CSV", use_container_width=True):
@@ -113,14 +113,16 @@ def render_donnees(user=None):
     exemple = "HomeTeam,AwayTeam,FTHG,FTAG,FTR,B365H,B365D,B365A\nBordeaux,Caen,2,1,H,1.95,3.40,3.80\nMetz,Auxerre,1,1,D,2.30,3.20,3.10\n"
     st.download_button(
         "⬇️ Télécharger le modèle CSV exemple" if fr else "⬇️ Download sample CSV template",
-        data=exemple.encode("utf-8"),
+        data=exemple.encode("utf-8-sig"),
         file_name="modele_smartstake.csv" if fr else "smartstake_template.csv",
-        mime="text/csv",
+        mime="application/octet-stream",
         use_container_width=True
     )
+    with st.expander("📋 Téléchargement bloqué sur mobile ? Copier le modèle CSV" if fr else "📋 Download blocked on mobile? Copy CSV template"):
+        st.code(exemple, language="csv")
 
 def selftest(db: dict, user: str, fr: bool):
     sample = pd.read_csv(io.StringIO("HomeTeam,AwayTeam,FTHG,FTAG,FTR\nA,B,2,1,H\n"))
     ok = {"HomeTeam", "AwayTeam", "FTR"}.issubset(set(sample.columns)) and (len(sample) == 1)
     return ("📂 SelfTest Données & CSV" if fr else "📂 Data & CSV SelfTest", ok, "Parseur CSV & verrou VIP OK")
-                
+    
