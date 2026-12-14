@@ -54,7 +54,7 @@ def _render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     # Barre permanente de gestion des modèles enregistrés
     opt_new = "✨ Nouveau modèle vierge" if fr else "✨ New blank model"
     opts_list = [opt_new] + list(saved_algos.keys())
-    c_sel, c_new = st.columns([3, 1])
+    c_sel, c_new = st.columns([3, 1], vertical_alignment="bottom")
     sel_edit = c_sel.selectbox(
         f"📂 {'Mes algorithmes' if fr else 'My algorithms'} ({len(saved_algos)})",
         opts_list,
@@ -292,4 +292,4 @@ def selftest(db: dict, user: str, fr: bool):
     sample = pd.read_csv(io.StringIO("HomeTeam,AwayTeam,FTHG,FTAG,FTR\nA,B,2,1,H\n"))
     ok = {"HomeTeam", "AwayTeam", "FTR"}.issubset(set(sample.columns)) and (len(sample) == 1)
     return ("🧪 SelfTest Studio IA & CSV" if fr else "🧪 AI Studio & CSV SelfTest", ok, "Éditeur & Parseur CSV OK")
-                  
+        
