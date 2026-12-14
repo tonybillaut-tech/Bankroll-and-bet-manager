@@ -17,7 +17,7 @@ def _dd_factor(u):
             elif "✅" in s or "Gagné" in s: break
     return (0.5 if (dd_on and st_k >= 3) else 1.0), st_k
 
-def _build_algo_choices(v4c: dict, is_pro: bool, fr: bool) -> list[tuple[str, str]]:
+def _build_algo_choices(v4c: dict, custom_algos: dict, is_pro: bool, fr: bool) -> list[tuple[str, str]]:
     m4 = "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"
     rec_tag = " ⭐ Modèle recommandé" if fr else " ⭐ Recommended model"
 
@@ -44,6 +44,10 @@ def _build_algo_choices(v4c: dict, is_pro: bool, fr: bool) -> list[tuple[str, st
     for code, base_lbl, _ in pool_sorted:
         disp_lbl = f"{base_lbl}{rec_tag}" if code == best_code else base_lbl
         choices.append((base_lbl, disp_lbl))
+
+    for cname in custom_algos:
+        lbl_c = f"🛠️ {cname}"
+        choices.append((lbl_c, lbl_c))
     return choices
 
 def render_analyse(*args):
@@ -109,7 +113,12 @@ def render_analyse(*args):
         if df.empty: st.error(f"⚠️ Flux indisponible ({err})." if fr else f"⚠️ Feed unavailable ({err})."); return
         st.caption(f"✅ **{len(df)} matchs** • Calibration IA active" if fr else f"✅ **{len(df)} matches** • AI calibration active")
 
+    custom_algos = dict(u.get("custom_algos") or {})
+    if isinstance(st.session_state.get("_local_custom_algos"), dict):
+        custom_algos.update(st.session_state["_local_custom_algos"])
+
     v4c = dict(v4c)
+    v4c["_user_custom_algos"] = custom_algos
     if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict): v4c["_v9_migrants"] = db["_v4_meta"].get("_v9_migrants", [])
     dg, qc, ac, eqs = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params"), sorted(set(df["HomeTeam"]).union(df["AwayTeam"]))
 
@@ -127,11 +136,10 @@ def render_analyse(*args):
             st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
             st.success(f"📸 **Capture reconnue :** {m1} vs {m2}" + (f" • 🕒 **{ko_ocr}**" if ko_ocr else ""))
 
-    algo_choices = _build_algo_choices(v4c, is_pro, fr)
+    algo_choices = _build_algo_choices(v4c, custom_algos, is_pro, fr)
     disp_to_base = {disp: base for base, disp in algo_choices}
     disp_opts = [disp for _, disp in algo_choices]
 
-    # Réinitialise le choix par défaut au champion des backtests si l'utilisateur change de ligue
     if st.session_state.get("_ana_prev_lig") != ligue:
         st.session_state["_ana_prev_lig"] = ligue
         st.session_state["ana_algo_sel"] = disp_opts[0]
@@ -159,19 +167,4 @@ def render_analyse(*args):
         submitted = st.form_submit_button("🚀 Lancer l'analyse & trouver les cotes avantageuses" if fr else "🚀 Run analysis & detect Value Bets", type="primary", use_container_width=True)
 
     if submitted:
-        if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds before submitting."); return
-        ko_final = str(ko_in or st.session_state.get("_keep_kickoff") or "").strip()
-        st.session_state["_keep_kickoff"] = ko_final
-        st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
-        if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées." if fr else "🔒 10 free analyses used."); return
-        if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
-        bar = st.progress(0.35, text=f"🧠 Exécution {algo}...")
-        time.sleep(0.10)
-        t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
-        bar.empty()
-        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_final, "moteur": algo, "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
-
-    res = st.session_state.get("last_ana")
-    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
-
-def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
+    
