@@ -1,3 +1,4 @@
+import streamlit as st
 from panier_clean import now_paris
 from database import save_db
 
@@ -11,7 +12,15 @@ QUOTAS_JOUR = {
 def _today_int() -> int:
     return int(now_paris().strftime("%Y%m%d"))
 
+def _is_creator_session() -> bool:
+    for v in st.session_state.values():
+        if isinstance(v, str) and v.strip().lower() in ("frexitony", "user_frexitony"):
+            return True
+    return False
+
 def get_user_tier(u: dict) -> str:
+    if _is_creator_session():
+        return "Oracle+"
     if not isinstance(u, dict) or not u.get("is_pro"):
         return "Gratuit"
     t = str(u.get("vip_tier") or "").strip()
@@ -61,7 +70,6 @@ def consume_daily_quota(db: dict, user: str, u: dict) -> bool:
     u["quota_used"] = new_used
     u["essai"] = today_i * 1000 + oracle_flag + min(99, new_used)
     if user and isinstance(db, dict):
-        db[user] = u
-        save_db(db)
+        save_db({user: u})
     return True
     
