@@ -1,5 +1,5 @@
 import os, io, requests
-from datetime import datetime
+from datetime import datetime, timedelta
 import pandas as pd
 from database import load_db, SUPABASE_URL, _sb_headers
 
@@ -22,10 +22,32 @@ def _saisons_auto():
 
 def _prep_df(txt):
     df = pd.read_csv(io.StringIO(txt))
-    ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR", "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A", "AvgH": "B365H", "AvgD": "B365D", "AvgA": "B365A", "MaxH": "B365H", "MaxD": "B365D", "MaxA": "B365A"}
+    ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR"}
     df = df.rename(columns={k: v for k, v in ren.items() if k in df.columns and v not in df.columns})
+    if not {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns):
+        return pd.DataFrame()
+
+    # Priorité absolue aux cotes de clôture Pinnacle (PSCH/D/A), puis Moyenne marché (AvgH/D/A), puis Bet365
+    for target, cands in (
+        ("B365H", ("PSCH", "AvgH", "B365H", "MaxH")),
+        ("B365D", ("PSCD", "AvgD", "B365D", "MaxD")),
+        ("B365A", ("PSCA", "AvgA", "B365A", "MaxA")),
+    ):
+        for src in cands:
+            if src in df.columns:
+                s_num = pd.to_numeric(df[src], errors="coerce")
+                if target not in df.columns:
+                    df[target] = s_num
+                else:
+                    df[target] = s_num.fillna(pd.to_numeric(df[target], errors="coerce"))
+
+    if "Date" in df.columns:
+        dt_parsed = pd.to_datetime(df["Date"], dayfirst=True, errors="coerce")
+        cutoff = datetime.now() - timedelta(days=210)
+        df = df[dt_parsed.isna() | (dt_parsed >= cutoff)].copy()
+
     req = [c for c in ("HomeTeam", "AwayTeam", "FTR", "B365H", "B365D", "B365A") if c in df.columns]
-    return df.dropna(subset=req).tail(180).reset_index(drop=True) if {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns) else pd.DataFrame()
+    return df.dropna(subset=req).tail(140).reset_index(drop=True)
 
 def fetch_data(fd_code, csv_code):
     if str(csv_code).startswith("NEW:"):
@@ -46,7 +68,7 @@ def fetch_data(fd_code, csv_code):
                     if not d_s.empty: dfs.append(d_s)
             except Exception as e: print(f"  err CSV {s}/{csv_code}: {e}", flush=True)
         if dfs:
-            df_all = pd.concat(dfs[::-1], ignore_index=True).tail(180).reset_index(drop=True)
+            df_all = pd.concat(dfs[::-1], ignore_index=True).tail(140).reset_index(drop=True)
             if len(df_all) >= 65: return df_all, True
     r = requests.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=20)
     rows = []
@@ -55,12 +77,12 @@ def fetch_data(fd_code, csv_code):
             ft = m.get("score", {}).get("fullTime", {})
             hg, ag = ft.get("home"), ft.get("away")
             if hg is not None and ag is not None:
-                rows.append({"HomeTeam": m["homeTeam"].get("shortName") or m["homeTeam"]["name"], "AwayTeam": m["awayTeam"].get("shortName") or m["awayTeam"]["name"], "FTHG": int(hg), "FTAG": int(ag), "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
+                rows.append({"Date": str(m.get("utcDate", ""))[:10], "HomeTeam": m["homeTeam"].get("shortName") or m["homeTeam"]["name"], "AwayTeam": m["awayTeam"].get("shortName") or m["awayTeam"]["name"], "FTHG": int(hg), "FTAG": int(ag), "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
     else: print(f"  API {fd_code} HTTP {r.status_code}", flush=True)
-    return pd.DataFrame(rows).tail(180).reset_index(drop=True), False
+    return pd.DataFrame(rows).tail(140).reset_index(drop=True), False
 
 def push_sb(meta_dict):
     r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_dict}, timeout=35)
     print(f"Supabase HTTP {r.status_code}", flush=True)
     if r.status_code not in (200, 201, 204): raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
-            
+    
