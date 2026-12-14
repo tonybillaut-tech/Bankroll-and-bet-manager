@@ -18,6 +18,25 @@ def _get_uid(db):
                     return vu[f"user_{s}"]
     return str(st.session_state.get("user_id") or "").strip()
 
+def _admin_set_tier(target_u: str, new_tier: str, fr: bool):
+    fresh_db = load_db() or {}
+    u_t = dict(fresh_db.get(target_u) or {"capital_depart": 20.0, "paris": []})
+    u_t["is_pro"] = (new_tier != "Gratuit")
+    u_t["vip_tier"] = new_tier
+    sync_tier_in_essai(u_t)
+    ok = save_db({target_u: u_t})
+    if isinstance(st.session_state.get("db"), dict):
+        st.session_state["db"][target_u] = u_t
+    try:
+        st.cache_data.clear()
+    except Exception:
+        pass
+    if ok:
+        st.session_state["vip_admin_msg"] = ("ok", f"✅ {target_u} → VIP {new_tier} !" if new_tier != "Gratuit" else f"✅ {target_u} → Gratuit (2/j) !")
+    else:
+        err = st.session_state.get("last_db_err", "")
+        st.session_state["vip_admin_msg"] = ("err", f"⚠️ Échec Supabase : {err}")
+
 def render_vip(*args):
     fr = (get_lang() == "fr")
     db = load_db()
@@ -98,7 +117,7 @@ def render_vip(*args):
                 db[uid] = u
                 save_db({uid: u})
                 try:
-                    load_db.clear()
+                    st.cache_data.clear()
                 except Exception:
                     pass
                 st.success(f"🎉 **Code accepté !** Ton compte **{uid}** est maintenant **VIP {valid_codes[code_in]}**." if fr else f"🎉 **Code accepted!** Your account **{uid}** is now **VIP {valid_codes[code_in]}**.")
@@ -107,6 +126,10 @@ def render_vip(*args):
     if uid.lower() == ADMIN_UID.lower() and isinstance(db, dict):
         st.divider()
         with st.expander("🛡️ Administration des accès VIP (Admin)" if fr else "🛡️ VIP Access Management (Admin)", expanded=True):
+            adm_msg = st.session_state.pop("vip_admin_msg", None)
+            if isinstance(adm_msg, tuple):
+                (st.success if adm_msg[0] == "ok" else st.error)(adm_msg[1])
+
             users_list = sorted([k for k in db.keys() if k != "_v4_meta" and isinstance(db.get(k), dict)])
             if users_list:
                 rows_u = []
@@ -127,39 +150,9 @@ def render_vip(*args):
                 t_cur, _, _, _ = get_daily_quota_status(u_t)
                 st.caption(f"Compte sélectionné : **`{target_u}`** • Statut actuel : **{t_cur}**")
                 c1, c2, c3 = st.columns(3)
-                if c1.button("👑 VIP Pro (15/j)", key="adm_set_pro", use_container_width=True):
-                    u_t["is_pro"], u_t["vip_tier"] = True, "Pro"
-                    sync_tier_in_essai(u_t)
-                    db[target_u] = u_t
-                    save_db({target_u: u_t})
-                    try:
-                        load_db.clear()
-                    except Exception:
-                        pass
-                    st.success(f"✅ {target_u} → VIP Pro !")
-                    st.rerun()
-                if c2.button("🌌 VIP Oracle+ (∞)", key="adm_set_ora", use_container_width=True):
-                    u_t["is_pro"], u_t["vip_tier"] = True, "Oracle+"
-                    sync_tier_in_essai(u_t)
-                    db[target_u] = u_t
-                    save_db({target_u: u_t})
-                    try:
-                        load_db.clear()
-                    except Exception:
-                        pass
-                    st.success(f"✅ {target_u} → VIP Oracle+ !")
-                    st.rerun()
-                if c3.button("🔓 Gratuit (2/j)", key="adm_set_free", use_container_width=True):
-                    u_t["is_pro"], u_t["vip_tier"] = False, "Gratuit"
-                    sync_tier_in_essai(u_t)
-                    db[target_u] = u_t
-                    save_db({target_u: u_t})
-                    try:
-                        load_db.clear()
-                    except Exception:
-                        pass
-                    st.success(f"✅ {target_u} → Gratuit (2/j) !")
-                    st.rerun()
+                c1.button("👑 VIP Pro (15/j)", key="adm_set_pro", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Pro", fr))
+                c2.button("🌌 VIP Oracle+ (∞)", key="adm_set_ora", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Oracle+", fr))
+                c3.button("🔓 Gratuit (2/j)", key="adm_set_free", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Gratuit", fr))
 
 def selftest(db: dict, user: str, fr: bool):
     uid = _get_uid(db) or user
