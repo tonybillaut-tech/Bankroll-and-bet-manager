@@ -56,31 +56,31 @@ def _render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             st.session_state["st_dec"] = float(g_load["decay"])
             st.session_state["st_minp"] = float(g_load["min_prob"])
 
-    algo_name = st.text_input(
+    algo_name = str(st.text_input(
         "🏷️ Nom de ton algorithme" if fr else "🏷️ Algorithm name",
         value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"),
         key="st_algo_name",
-    ).strip()
+    ) or "").strip()
 
     c1, c2 = st.columns(2)
-    win_n = c1.slider("📅 Fenêtre de forme (matchs)" if fr else "📅 Form window (matches)", 5, 16, st.session_state.get("st_win", 10), key="st_win")
-    vnd_pct = c2.slider("⚖️ Poids V/N/D vs Buts (%)" if fr else "⚖️ W/D/L vs Goals weight (%)", 0, 100, st.session_state.get("st_vnd", 60), step=5, key="st_vnd")
+    win_n = c1.slider("📅 Fenêtre de forme (matchs)" if fr else "📅 Form window (matches)", 5, 16, int(st.session_state.get("st_win") or 10), key="st_win")
+    vnd_pct = c2.slider("⚖️ Poids V/N/D vs Buts (%)" if fr else "⚖️ W/D/L vs Goals weight (%)", 0, 100, int(st.session_state.get("st_vnd") if st.session_state.get("st_vnd") is not None else 60), step=5, key="st_vnd")
 
     c3, c4 = st.columns(2)
-    home_b = c3.slider("🏠 Avantage Domicile" if fr else "🏠 Home Advantage", 0.80, 1.50, float(st.session_state.get("st_home", 1.15)), step=0.05, key="st_home")
-    draw_s = c4.slider("🤝 Sensibilité Match Nul" if fr else "🤝 Draw Sensitivity", 0.70, 1.35, float(st.session_state.get("st_draw", 1.00)), step=0.05, key="st_draw")
+    home_b = c3.slider("🏠 Avantage Domicile" if fr else "🏠 Home Advantage", 0.80, 1.50, float(st.session_state.get("st_home") or 1.15), step=0.05, key="st_home")
+    draw_s = c4.slider("🤝 Sensibilité Match Nul" if fr else "🤝 Draw Sensitivity", 0.70, 1.35, float(st.session_state.get("st_draw") or 1.00), step=0.05, key="st_draw")
 
     c5, c6 = st.columns(2)
-    decay = c5.slider("⏳ Oubli temporel (Decay)" if fr else "⏳ Time Decay", 0.85, 1.00, float(st.session_state.get("st_dec", 0.94)), step=0.01, key="st_dec")
-    min_p = c6.slider("🎯 Probabilité min (%)" if fr else "🎯 Min Probability (%)", 45.0, 65.0, float(st.session_state.get("st_minp", 50.0)), step=1.0, key="st_minp")
+    decay = c5.slider("⏳ Oubli temporel (Decay)" if fr else "⏳ Time Decay", 0.85, 1.00, float(st.session_state.get("st_dec") or 0.94), step=0.01, key="st_dec")
+    min_p = c6.slider("🎯 Probabilité min (%)" if fr else "🎯 Min Probability (%)", 45.0, 65.0, float(st.session_state.get("st_minp") or 50.0), step=1.0, key="st_minp")
 
     genes_cur = {
-        "window": int(win_n),
-        "vnd_weight": round(vnd_pct / 100.0, 2),
-        "home_boost": round(float(home_b), 2),
-        "draw_sens": round(float(draw_s), 2),
-        "decay": round(float(decay), 2),
-        "min_prob": round(float(min_p), 1),
+        "window": int(win_n if win_n is not None else 10),
+        "vnd_weight": round(float(vnd_pct if vnd_pct is not None else 60) / 100.0, 2),
+        "home_boost": round(float(home_b if home_b is not None else 1.15), 2),
+        "draw_sens": round(float(draw_s if draw_s is not None else 1.00), 2),
+        "decay": round(float(decay if decay is not None else 0.94), 2),
+        "min_prob": round(float(min_p if min_p is not None else 50.0), 1),
     }
 
     # Test en direct sur une ligue
@@ -173,10 +173,9 @@ def render_donnees(user=None):
 
     _render_algo_studio(db, ukey, u_data, fr)
     st.divider()
-
     st.markdown("### 📂 Import & Données CSV" if fr else "### 📂 CSV Import & Custom Leagues")
     st.caption(
-            "Importe tes propres championnats (National, D2, coupes...) ou saisis des matchs à la main pour les utiliser dans **Analyse** et **Simulation**."
+        "Importe tes propres championnats (National, D2, coupes...) ou saisis des matchs à la main pour les utiliser dans **Analyse** et **Simulation**."
         if fr else
         "Import your own leagues (lower divisions, cups...) or add matches manually to use them in **Analysis** and **Backtest**."
     )
@@ -264,4 +263,4 @@ def selftest(db: dict, user: str, fr: bool):
     sample = pd.read_csv(io.StringIO("HomeTeam,AwayTeam,FTHG,FTAG,FTR\nA,B,2,1,H\n"))
     ok = {"HomeTeam", "AwayTeam", "FTR"}.issubset(set(sample.columns)) and (len(sample) == 1)
     return ("🧪 SelfTest Studio IA & CSV" if fr else "🧪 AI Studio & CSV SelfTest", ok, "Éditeur & Parseur CSV OK")
-                    
+
