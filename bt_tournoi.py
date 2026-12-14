@@ -20,6 +20,19 @@ MOTEURS_T = [
     ("TONY2", "🧬 Tony (v2)", "🧬 T2"),
 ]
 
+def _toggle_moteur(code: str):
+    sel = st.session_state.setdefault("tr_sel", ["V4", "V8", "V9", "TONY", "TONY2"])
+    if code in sel:
+        sel.remove(code)
+    else:
+        sel.append(code)
+
+def _set_moteurs(codes: list):
+    st.session_state["tr_sel"] = list(codes)
+
+def _set_zone(opt: str):
+    st.session_state["tr_zone"] = opt
+
 def _show_tournoi_res(tr):
     nb_j = len(tr.get("journees", [])) or 8
     with st.container(border=True):
@@ -48,23 +61,14 @@ def render_tournoi(*args):
         st.session_state["tr_sel"] = [c for c in st.session_state["tr_sel"] if c in all_codes]
 
         qa1, qa2 = st.columns(2)
-        if qa1.button("✅ Sélectionner les 10", key="tr_all_on", use_container_width=True):
-            st.session_state["tr_sel"] = list(all_codes)
-            st.rerun()
-        if qa2.button("🔄 Sélection rapide (V4/V9/Tony)", key="tr_reset_sel", use_container_width=True):
-            st.session_state["tr_sel"] = ["V4", "V9", "TONY", "TONY2"]
-            st.rerun()
+        qa1.button("✅ Sélectionner les 10", key="tr_all_on", use_container_width=True, on_click=_set_moteurs, args=(all_codes,))
+        qa2.button("🔄 Sélection rapide (V4/V9/Tony)", key="tr_reset_sel", use_container_width=True, on_click=_set_moteurs, args=(["V4", "V9", "TONY", "TONY2"],))
 
         for row_m in (MOTEURS_T[:5], MOTEURS_T[5:]):
             p_cols = st.columns(5)
             for i, (code, label, short_lbl) in enumerate(row_m):
                 actif = code in st.session_state["tr_sel"]
-                if p_cols[i].button(short_lbl, key=f"tr_p_{code}", type="primary" if actif else "secondary", use_container_width=True):
-                    if actif:
-                        st.session_state["tr_sel"].remove(code)
-                    else:
-                        st.session_state["tr_sel"].append(code)
-                    st.rerun()
+                p_cols[i].button(short_lbl, key=f"tr_p_{code}", type="primary" if actif else "secondary", use_container_width=True, on_click=_toggle_moteur, args=(code,))
 
         moteurs_actifs = [(k, n, s) for k, n, s in MOTEURS_T if k in st.session_state["tr_sel"]]
         codes_actifs = tuple(k for k, _, _ in moteurs_actifs)
@@ -77,9 +81,7 @@ def render_tournoi(*args):
         c1, c2 = st.columns(2)
         for i, opt in enumerate(options_zone):
             col = c1 if i % 2 == 0 else c2
-            if col.button(opt, key=f"tr_z_{i}", type="primary" if st.session_state["tr_zone"] == opt else "secondary", use_container_width=True):
-                st.session_state["tr_zone"] = opt
-                st.rerun()
+            col.button(opt, key=f"tr_z_{i}", type="primary" if st.session_state["tr_zone"] == opt else "secondary", use_container_width=True, on_click=_set_zone, args=(opt,))
         zone = st.session_state["tr_zone"]
 
         t_dnb = st.toggle("🔄 Remboursé si Nul", True, key="tr_dnb")
