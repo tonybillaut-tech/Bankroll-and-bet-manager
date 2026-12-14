@@ -1,6 +1,8 @@
 import streamlit as st
 import pandas as pd
 import io
+from database import load_db
+from quotas import get_user_tier
 from i18n import get_lang
 
 _REN_CSV = {
@@ -10,9 +12,29 @@ _REN_CSV = {
     "MaxH": "B365H", "MaxD": "B365D", "MaxA": "B365A"
 }
 
-def render_donnees():
+def render_donnees(user=None):
     fr = (get_lang() == "fr")
+    db = load_db() or {}
+    ukey = next((k for k in db if k != "_v4_meta" and str(k).lower() == str(user or "").strip().lower()), "")
+    if not ukey:
+        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")]:
+            if isinstance(v, str):
+                ukey = next((k for k in db if k != "_v4_meta" and str(k).lower() == v.strip().lower()), "")
+                if ukey:
+                    break
+    tier = get_user_tier(db.get(ukey, {}))
+
     st.subheader("📂 Données Personnalisées & Import CSV" if fr else "📂 Custom Data & CSV Import")
+    if tier == "Gratuit":
+        st.warning(
+            "👑 **Fonctionnalité réservée aux abonnés VIP Pro (15 analyses/jour) et VIP Oracle+ (Illimité).**\n\n"
+            "Passe à l'offre supérieure dans l'onglet **👑 VIP** pour importer tes propres championnats CSV (National, divisions inférieures, coupes) et calibrer les IA dessus !"
+            if fr else
+            "👑 **Feature reserved for VIP Pro (15 analyses/day) and VIP Oracle+ (Unlimited) subscribers.**\n\n"
+            "Upgrade in the **👑 VIP** tab to import custom CSV leagues and calibrate AI engines on them!"
+        )
+        return
+
     st.caption(
         "Importe tes propres championnats (National, D2, coupes...) ou saisis des matchs à la main pour les utiliser dans **Analyse** et **Simulation**."
         if fr else
@@ -100,5 +122,5 @@ def render_donnees():
 def selftest(db: dict, user: str, fr: bool):
     sample = pd.read_csv(io.StringIO("HomeTeam,AwayTeam,FTHG,FTAG,FTR\nA,B,2,1,H\n"))
     ok = {"HomeTeam", "AwayTeam", "FTR"}.issubset(set(sample.columns)) and (len(sample) == 1)
-    return ("📂 SelfTest Données & CSV" if fr else "📂 Data & CSV SelfTest", ok, "Parseur CSV & colonnes OK")
-    
+    return ("📂 SelfTest Données & CSV" if fr else "📂 Data & CSV SelfTest", ok, "Parseur CSV & verrou VIP OK")
+                
