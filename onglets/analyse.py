@@ -167,4 +167,20 @@ def render_analyse(*args):
         submitted = st.form_submit_button("🚀 Lancer l'analyse & trouver les cotes avantageuses" if fr else "🚀 Run analysis & detect Value Bets", type="primary", use_container_width=True)
 
     if submitted:
-    
+            if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds before submitting."); return
+        ko_final = str(ko_in or st.session_state.get("_keep_kickoff") or "").strip()
+        st.session_state["_keep_kickoff"] = ko_final
+        st.session_state["_keep_cotes"] = (float(c1_b), float(cn_b), float(c2_b))
+        if not is_pro and essai >= 10: st.error("🔒 10 analyses gratuites épuisées." if fr else "🔒 10 free analyses used."); return
+        if not is_pro and user: u["essai"] = essai + 1; db[user] = u; save_db(db)
+        bar = st.progress(0.35, text=f"🧠 Exécution {algo}...")
+        time.sleep(0.10)
+        t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), dg, qc, ac, v4c)
+        bar.empty()
+        st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_final, "moteur": algo, "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
+
+    res = st.session_state.get("last_ana")
+    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
+
+def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
+
