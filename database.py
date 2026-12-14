@@ -55,7 +55,7 @@ def _sanitize_value(v):
     return str(v)
 
 def _clean_json(obj):
-    return json.loads(json.dumps(_sanitize_value(obj)))
+    return json.loads(json.dumps(_sanitize_value(obj), default=str))
 
 def load_db():
     try:
@@ -90,14 +90,14 @@ def load_db():
 
 def _upsert_row(payload: dict) -> tuple[bool, str]:
     url = f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id"
-    clean_payload = _clean_json(payload)
     last_err = ""
     for attempt in range(3):
         try:
+            clean_payload = _clean_json(payload)
             r = _HTTP.post(url, headers=_sb_headers(), json=clean_payload, timeout=15)
             if r.status_code in (200, 201, 204):
                 return True, ""
-            last_err = f"HTTP {r.status_code}: {r.text[:160]}"
+            last_err = f"HTTP {r.status_code}: {r.text[:180]}"
         except Exception as e:
             last_err = f"{type(e).__name__}: {e}"
         if attempt < 2:
@@ -181,4 +181,4 @@ def redeem_vip_code(code: str, user_id: str) -> bool:
     except Exception as e:
         st.warning(f"Détail : {e}")
     return False
-                    
+    
