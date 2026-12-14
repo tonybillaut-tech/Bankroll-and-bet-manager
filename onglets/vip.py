@@ -1,4 +1,5 @@
 import streamlit as st
+import pandas as pd
 from database import load_db, save_db
 from quotas import get_daily_quota_status, sync_tier_in_essai
 from i18n import get_lang
@@ -95,42 +96,69 @@ def render_vip(*args):
                 u["is_pro"], u["vip_tier"] = True, valid_codes[code_in]
                 sync_tier_in_essai(u)
                 db[uid] = u
-                save_db(db)
+                save_db({uid: u})
+                try:
+                    load_db.clear()
+                except Exception:
+                    pass
                 st.success(f"🎉 **Code accepté !** Ton compte **{uid}** est maintenant **VIP {valid_codes[code_in]}**." if fr else f"🎉 **Code accepted!** Your account **{uid}** is now **VIP {valid_codes[code_in]}**.")
                 st.rerun()
 
-    if uid == ADMIN_UID and isinstance(db, dict):
+    if uid.lower() == ADMIN_UID.lower() and isinstance(db, dict):
         st.divider()
         with st.expander("🛡️ Administration des accès VIP (Admin)" if fr else "🛡️ VIP Access Management (Admin)", expanded=True):
             users_list = sorted([k for k in db.keys() if k != "_v4_meta" and isinstance(db.get(k), dict)])
             if users_list:
-                st.caption("Comptes enregistrés : " + ", ".join(f"`{x}`" for x in users_list))
-            target_u = st.text_input("Pseudo exact de l'utilisateur" if fr else "Exact username", placeholder="Ex: Camille", key="adm_vip_user_txt").strip()
+                rows_u = []
+                for k in users_list:
+                    uk_data = db.get(k, {})
+                    t_u, u_used, u_lim, _ = get_daily_quota_status(uk_data)
+                    rows_u.append({
+                        "Utilisateur": k,
+                        "Statut": "🌌 VIP Oracle+" if t_u == "Oracle+" else ("👑 VIP Pro" if t_u == "Pro" else "🆓 Gratuit"),
+                        "Quota jour": f"{u_used}/∞" if u_lim >= 999999 else f"{u_used}/{u_lim}",
+                        "Paris": len(uk_data.get("paris") or []),
+                    })
+                st.dataframe(pd.DataFrame(rows_u), use_container_width=True, hide_index=True)
+
+            target_u = st.selectbox("Sélectionner un compte" if fr else "Select account", users_list, key="adm_vip_sel") if users_list else ""
             if target_u:
-                matched = next((k for k in users_list if k.lower() in (target_u.lower(), f"user_{target_u.lower()}")), target_u)
-                u_t = db.get(matched, {"capital_depart": 20.0, "paris": []})
-                cur_t = "Oracle+" if str(u_t.get("vip_tier")) == "Oracle" else str(u_t.get("vip_tier", "Pro"))
-                st.caption(f"Compte ciblé : **`{matched}`** • Statut actuel : **{'VIP ' + cur_t if u_t.get('is_pro') else 'Gratuit'}**")
+                u_t = dict(db.get(target_u, {"capital_depart": 20.0, "paris": []}))
+                t_cur, _, _, _ = get_daily_quota_status(u_t)
+                st.caption(f"Compte sélectionné : **`{target_u}`** • Statut actuel : **{t_cur}**")
                 c1, c2, c3 = st.columns(3)
                 if c1.button("👑 VIP Pro (15/j)", key="adm_set_pro", use_container_width=True):
                     u_t["is_pro"], u_t["vip_tier"] = True, "Pro"
                     sync_tier_in_essai(u_t)
-                    db[matched] = u_t
-                    save_db(db)
-                    st.success(f"✅ {matched} → VIP Pro !")
+                    db[target_u] = u_t
+                    save_db({target_u: u_t})
+                    try:
+                        load_db.clear()
+                    except Exception:
+                        pass
+                    st.success(f"✅ {target_u} → VIP Pro !")
                     st.rerun()
                 if c2.button("🌌 VIP Oracle+ (∞)", key="adm_set_ora", use_container_width=True):
                     u_t["is_pro"], u_t["vip_tier"] = True, "Oracle+"
                     sync_tier_in_essai(u_t)
-                    db[matched] = u_t
-                    save_db(db)
-                    st.success(f"✅ {matched} → VIP Oracle+ !")
+                    db[target_u] = u_t
+                    save_db({target_u: u_t})
+                    try:
+                        load_db.clear()
+                    except Exception:
+                        pass
+                    st.success(f"✅ {target_u} → VIP Oracle+ !")
                     st.rerun()
                 if c3.button("🔓 Gratuit (2/j)", key="adm_set_free", use_container_width=True):
                     u_t["is_pro"], u_t["vip_tier"] = False, "Gratuit"
                     sync_tier_in_essai(u_t)
-                    db[matched] = u_t
-                    save_db(db)
+                    db[target_u] = u_t
+                    save_db({target_u: u_t})
+                    try:
+                        load_db.clear()
+                    except Exception:
+                        pass
+                    st.success(f"✅ {target_u} → Gratuit (2/j) !")
                     st.rerun()
 
 def selftest(db: dict, user: str, fr: bool):
@@ -138,4 +166,3 @@ def selftest(db: dict, user: str, fr: bool):
     valid_codes = {"SMARTSTAKE2026": "Pro", "VIPPRO2026": "Pro", "ORACLE2026": "Oracle+", "GENESIS2026": "Oracle+"}
     ok = bool(uid) and ("SMARTSTAKE2026" in valid_codes)
     return ("👑 SelfTest VIP & Quotas" if fr else "👑 VIP & Quotas SelfTest", ok, f"UID: {uid or 'KO'} • Quotas 2/15/∞ OK")
-    
