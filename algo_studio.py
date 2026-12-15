@@ -72,17 +72,17 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"),
         )
 
-        c1, c2 = st.columns(2)
-        win_n = c1.slider("📅 Fenêtre de forme (matchs)" if fr else "📅 Form window (matches)", 5, 16, int(st.session_state.get("st_win") or 10))
-        vnd_pct = c2.slider("⚖️ Poids V/N/D vs Buts (%)" if fr else "⚖️ W/D/L vs Goals weight (%)", 0, 100, int(st.session_state.get("st_vnd") if st.session_state.get("st_vnd") is not None else 60), step=5)
+        c1, c2 = st.columns(2, vertical_alignment="bottom")
+        win_n = c1.number_input("📅 Fenêtre (m)" if fr else "📅 Window (m)", 5, 16, int(st.session_state.get("st_win") or 10), step=1)
+        vnd_pct = c2.number_input("⚖️ Poids V/N/D (%)" if fr else "⚖️ W/D/L (%)", 0, 100, int(st.session_state.get("st_vnd") if st.session_state.get("st_vnd") is not None else 60), step=5)
 
-        c3, c4 = st.columns(2)
-        home_b = c3.slider("🏠 Avantage Domicile" if fr else "🏠 Home Advantage", 0.80, 1.50, float(st.session_state.get("st_home") or 1.15), step=0.05)
-        draw_s = c4.slider("🤝 Sensibilité Match Nul" if fr else "🤝 Draw Sensitivity", 0.70, 1.35, float(st.session_state.get("st_draw") or 1.00), step=0.05)
+        c3, c4 = st.columns(2, vertical_alignment="bottom")
+        home_b = c3.number_input("🏠 Avantage Dom." if fr else "🏠 Home Boost", 0.80, 1.50, float(st.session_state.get("st_home") or 1.15), step=0.05, format="%.2f")
+        draw_s = c4.number_input("🤝 Sensibilité Nul" if fr else "🤝 Draw Sens.", 0.70, 1.35, float(st.session_state.get("st_draw") or 1.00), step=0.05, format="%.2f")
 
-        c5, c6 = st.columns(2)
-        decay = c5.slider("⏳ Oubli temporel (Decay)" if fr else "⏳ Time Decay", 0.85, 1.00, float(st.session_state.get("st_dec") or 0.94), step=0.01)
-        min_p = c6.slider("🎯 Probabilité min (%)" if fr else "🎯 Min Probability (%)", 45.0, 65.0, float(st.session_state.get("st_minp") or 50.0), step=1.0)
+        c5, c6 = st.columns(2, vertical_alignment="bottom")
+        decay = c5.number_input("⏳ Oubli (Decay)" if fr else "⏳ Decay", 0.85, 1.00, float(st.session_state.get("st_dec") or 0.94), step=0.01, format="%.2f")
+        min_p = c6.number_input("🎯 Proba min (%)" if fr else "🎯 Min Prob (%)", 45.0, 65.0, float(st.session_state.get("st_minp") or 50.0), step=1.0, format="%.1f")
 
         lig_test = st.selectbox("🏟️ Ligue de test (150 matchs)" if fr else "🏟️ Test league (150 matches)", list(CHAMPIONNATS.keys()), key="st_test_lig")
 
@@ -177,4 +177,4 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
                 st.success(f"✅ Modèle **{j_name}** importé et sauvegardé !" if fr else f"✅ Model **{j_name}** imported and saved!")
             except Exception as e:
                 st.error(f"Erreur JSON : {e}")
-    
+            
