@@ -15,6 +15,7 @@ def _sync_lambdas(t1, t2, l1, l2):
 def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res):
     fr = (get_lang() == "fr")
     eq1, eq2, ko = res["eq1"], res["eq2"], str(res.get("kickoff") or "").strip()
+    mot_used = str(res.get("moteur") or "—")
     m_lbl = f"{eq1} vs {eq2} ({ko})" if ko else f"{eq1} vs {eq2}"
     code_val = res.get("code") or code_fd
     cup_cfg = res.get("cup_cfg") if isinstance(res.get("cup_cfg"), dict) else None
@@ -22,7 +23,8 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     c3 = [round(float(res["c1"]), 2), round(float(res["cn"]), 2), round(float(res["c2"]), 2)]
     t1, tn, t2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["c1"], res["cn"], res["c2"], res["dnb"]
     l1, l2 = _sync_lambdas(t1, t2, res["l1"], res["l2"])
-    if ko: st.caption(f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** {ko}")
+
+    st.markdown(f"**🧠 {'Résultat calculé avec' if fr else 'Result computed with'} : `{mot_used}`**" + (f" • 🕒 `{ko}`" if ko else ""))
     if res.get("q_info"): st.caption(res["q_info"])
     m1, mn, m2 = st.columns(3)
     fw = "Juste" if fr else "Fair"
@@ -61,7 +63,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         )
         (st.warning if eff < 1.0 else st.success)(banner_txt)
         ab1, ab2 = st.columns(2)
-        base = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": res.get("moteur", "—"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise, **extra}
+        base = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": mot_used, "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise, **extra}
         ep, ev = {**base, "Statut": "🛒 Panier"}, {**base, "Statut": "⏳ En cours"}
         ab1.button("🛒 Panier" if fr else "🛒 Bet Slip", key=f"br_{code_val}_{eq1}_{eq2}_0", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ep, f"🛒 Panier : {disp}"))
         if mise <= 0:
@@ -74,7 +76,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
             if fr else
             f"🛡️ **Signal filtered ({disp})** — {reason_sig}."
         )
-        ew = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": res.get("moteur", "🤖 IA"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(float(c_re), 2), "Cote_init": round(float(c_re), 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": 0.0, "Statut": "🛒 Panier", **extra}
+        ew = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": mot_used, "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(float(c_re), 2), "Cote_init": round(float(c_re), 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": 0.0, "Statut": "🛒 Panier", **extra}
         st.button(f"🛒 {'Ajouter au panier IA' if fr else 'Add to AI slip'} ({disp} @{c_re:.2f})", key=f"bw_{code_val}_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ew, f"🛒 Panier IA : {disp}"))
 
     if not cross_league and isinstance(df, pd.DataFrame) and len(df) >= 10:
