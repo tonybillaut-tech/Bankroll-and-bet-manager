@@ -5,6 +5,7 @@ from ana_core import pick_opt, eval_match
 from ana_cup import render_cup
 from ana_view import render_ana_result
 from ana_ui import inject_analyse_css
+from ana_algo_picker import select_analysis_algo
 from ocr_cotes import match_teams_in_league, scan_bookmaker_image, render_ocr_box
 from i18n import get_lang
 
@@ -16,39 +17,6 @@ def _dd_factor(u):
             if "❌" in s or "Perdu" in s: st_k += 1
             elif "✅" in s or "Gagné" in s: break
     return (0.5 if (dd_on and st_k >= 3) else 1.0), st_k
-
-def _build_algo_choices(v4c: dict, custom_algos: dict, is_pro: bool, fr: bool) -> list[tuple[str, str]]:
-    m4 = "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"
-    rec_tag = " ⭐ Modèle recommandé" if fr else " ⭐ Recommended model"
-
-    pool = [
-        ("V5", "🦖 V5 Darwin", float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0),
-        ("V4", m4, float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0),
-        ("V3", "🧬 V3 Dixon", -995.0),
-        ("TONY", "📐 Tony (v1)", -994.0),
-        ("TONY2", "🧬 Tony (v2)", float(v4c["tony_v2_roi"]) if v4c.get("tony_v2_roi") is not None else -993.0),
-    ]
-    if is_pro:
-        pool.extend([
-            ("V6", "⚛️ V6 Quant", float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0),
-            ("V7", "👑 V7 Apex", float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0),
-            ("V8", "🌌 V8 Oracle", float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0),
-            ("V9", "🧬 V9 Genesis", float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0),
-        ])
-
-    best_code = max(pool, key=lambda x: x[2])[0]
-    order_pref = ["V9", "V8", "V7", "V6", "V5", "V4", "V3", "TONY2", "TONY"]
-    pool_sorted = sorted(pool, key=lambda x: (0 if x[0] == best_code else 1, order_pref.index(x[0]) if x[0] in order_pref else 99))
-
-    choices = []
-    for code, base_lbl, _ in pool_sorted:
-        disp_lbl = f"{base_lbl}{rec_tag}" if code == best_code else base_lbl
-        choices.append((base_lbl, disp_lbl))
-
-    for cname in custom_algos:
-        lbl_c = f"🛠️ {cname}"
-        choices.append((lbl_c, lbl_c))
-    return choices
 
 def render_analyse(*args):
     fr, db = (get_lang() == "fr"), load_db()
@@ -93,11 +61,7 @@ def render_analyse(*args):
 
     st.subheader("⚽ Analyse Prédictive & Cotes Avantageuses" if fr else "⚽ Predictive Analysis & Value Bets")
     if dd_m < 1.0:
-        st.warning(
-            f"🛡️ **Bouclier Anti-Série Noire ({dd_s} pertes)** : mises à **50 %**."
-            if fr else
-            f"🛡️ **Anti-Drawdown Shield ({dd_s} losses)**: stakes set to **50%**."
-        )
+        st.warning(f"🛡️ **Bouclier Anti-Série Noire ({dd_s} pertes)** : mises à **50 %**." if fr else f"🛡️ **Anti-Drawdown Shield ({dd_s} losses)**: stakes set to **50%**.")
     render_ocr_box(fr)
 
     st.session_state.setdefault("tgl_cup", False)
@@ -131,23 +95,12 @@ def render_analyse(*args):
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
         missing = ([ocr_t[0]] if not m1 else []) + ([ocr_t[1]] if not m2 else [])
         if missing:
-            st.error(f"⚠️ **Équipe introuvable dans {ligue} :** {', '.join(missing)}. Change la compétition, active le **Mode Coupe** ou importe un CSV à jour." if fr else f"⚠️ **Team not found in {ligue}:** {', '.join(missing)}. Change competition, enable **Cup Mode**, or upload a CSV.")
+            st.error(f"⚠️ **Équipe introuvable dans {ligue} :** {', '.join(missing)}." if fr else f"⚠️ **Team not found in {ligue}:** {', '.join(missing)}.")
         else:
             st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
             st.success(f"📸 **Capture reconnue :** {m1} vs {m2}" + (f" • 🕒 **{ko_ocr}**" if ko_ocr else ""))
 
-    algo_choices = _build_algo_choices(v4c, custom_algos, is_pro, fr)
-    disp_to_base = {disp: base for base, disp in algo_choices}
-    disp_opts = [disp for _, disp in algo_choices]
-
-    if st.session_state.get("_ana_prev_lig") != ligue:
-        st.session_state["_ana_prev_lig"] = ligue
-        st.session_state["ana_algo_sel"] = disp_opts[0]
-    elif st.session_state.get("ana_algo_sel") not in disp_opts:
-        st.session_state["ana_algo_sel"] = disp_opts[0]
-
-    sel_disp = st.selectbox("🧠 Algorithme d'analyse" if fr else "🧠 Analysis Algorithm", disp_opts, key="ana_algo_sel")
-    algo = disp_to_base[sel_disp]
+    algo = select_analysis_algo(ligue, v4c, custom_algos, is_pro, fr)
     st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, algo
 
     c_eq1, c_eq2 = st.columns(2)
@@ -183,4 +136,4 @@ def render_analyse(*args):
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
-
+    
