@@ -2,6 +2,7 @@ import random, requests
 import streamlit as st
 from datetime import datetime
 from database import load_db, save_db
+from cloud_io import push_sb
 from moteur import CHAMPIONNATS
 from bt_tournoi_bg import show_tournoi_res, get_user_settled_bets, build_bankroll_virtual_league, _build_snapshot
 from bt_core import simuler_duel_rapide
@@ -89,6 +90,7 @@ def render_tournoi(db: dict, jobs: dict):
                     fresh = load_db() or db
                     fresh.setdefault("_v4_meta", {})["_last_tournoi"] = snap
                     save_db(fresh)
+                    push_sb(fresh["_v4_meta"])
                     st.session_state["last_tournoi_res"] = snap
                 st.rerun(scope="fragment")
 
@@ -97,6 +99,7 @@ def render_tournoi(db: dict, jobs: dict):
             fresh = load_db() or db
             fresh.setdefault("_v4_meta", {})["_pending_tournoi"] = {"moteurs": [list(m) for m in moteurs], "ligs": ligs, "zone_lbl": zone_lbl, "dnb": False}
             save_db(fresh)
+            push_sb(fresh["_v4_meta"])
 
             ok, msg = _trigger_gha()
             if ok:
