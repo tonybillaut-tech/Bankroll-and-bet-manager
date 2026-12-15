@@ -15,10 +15,13 @@ def _trigger_gha() -> tuple[bool, str]:
     tok = st.secrets.get("GH_TOKEN", "")
     repo = st.secrets.get("GH_REPO", "tonybillaut-tech/bankroll-and-bet-manager")
     if not tok:
-        return False, "Ajoute GH_TOKEN dans les Secrets Streamlit pour lancer automatiquement dans Actions."
-    url = f"https://github.com{repo}/actions/workflows/tournoi.yml/dispatches"
-    r = requests.post(url, headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}, json={"ref": "main"}, timeout=10)
-    return (True, "OK") if r.status_code in (200, 201, 204) else (False, f"HTTP {r.status_code}")
+        return False, "Ajoute GH_TOKEN dans les Secrets Streamlit."
+    try:
+        url = f"https://github.com{repo}/actions/workflows/tournoi.yml/dispatches"
+        r = requests.post(url, headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}, json={"ref": "main"}, timeout=10)
+        return (True, "OK") if r.status_code in (200, 201, 204) else (False, f"HTTP {r.status_code}")
+    except Exception as e:
+        return False, str(e)
 
 @st.fragment
 def render_tournoi(db: dict, jobs: dict):
@@ -47,7 +50,8 @@ def render_tournoi(db: dict, jobs: dict):
             nb_rand = st.slider("🏟️ Nombre de ligues aléatoires", 2, tot_ligues, min(5, tot_ligues), key="t_nb_rand")
         else:
             settled = get_user_settled_bets(db)
-            if not settled: st.info("Aucun pari terminé disponible dans ta bankroll.")
+            if not settled:
+                st.info("Aucun pari terminé disponible dans ta bankroll.")
             else:
                 labels = [f"{i+1}. {p.get('Match', 'Match')} ({p.get('Statut', '')})" for i, p in enumerate(settled)]
                 chosen_lbls = st.multiselect("📋 Choisir les matchs", labels, default=labels, label_visibility="collapsed", key="t_bk_matches")
@@ -55,25 +59,35 @@ def render_tournoi(db: dict, jobs: dict):
 
         if st.button("🚀 Lancer le Tournoi", type="primary", use_container_width=True, key="btn_start_tournoi"):
             moteurs = [(c, l, sh) for c, l, sh in ALL_MOTEURS if c in sel_codes]
-            if len(moteurs) < 2: st.warning("Sélectionne au moins 2 modèles."); return
+            if len(moteurs) < 2:
+                st.warning("Sélectionne au moins 2 modèles.")
+                return
 
             if mode_lig.startswith("📋"):
-                if not sel_bk_bets: st.warning("Sélectionne au moins un match."); return
+                if not sel_bk_bets:
+                    st.warning("Sélectionne au moins un match.")
+                    return
                 with st.spinner("Calcul..."):
                     df_v = build_bankroll_virtual_league(sel_bk_bets)
-                    if df_v.empty: st.warning("Scores finaux introuvables."); return
+                    if df_v.empty:
+                        st.warning("Scores finaux introuvables.")
+                        return
                     sim = simuler_duel_rapide(df_v, 100.0, 10.0, False, tuple(k for k, _, _ in moteurs), {"_v9_migrants": db.get("_v4_meta", {}).get("_v9_migrants", [])})
                     scores = {k: {"nom": n, "pts": 0, "cap": 0.0, "rois": [], "paris": 0} for k, n, _ in moteurs}
                     hist_caps = {n: [0.0] for _, n, _ in moteurs}
                     pts_bar = [len(moteurs) - 1 - i for i in range(len(moteurs))]
                     res_j = sorted([(sim[k][0], sim[k][1], sim[k][2], k, n, sh) for k, n, sh in moteurs if k in sim], key=lambda x: (x[0], x[1]), reverse=True)
                     for pos, (cf, rf, np, k, n, _) in enumerate(res_j):
-                        scores[k]["pts"] += pts_bar[pos]; scores[k]["cap"] = round(float(cf), 2); scores[k]["rois"].append(float(rf)); scores[k]["paris"] += int(np)
+                        scores[k]["pts"] += pts_bar[pos]
+                        scores[k]["cap"] = round(scores[k]["cap"] + float(cf), 2)
+                        scores[k]["rois"].append(float(rf))
+                        scores[k]["paris"] += int(np)
                         hist_caps[n].append(round(float(cf) - 100.0, 2))
                     j_txt = [f"**1. Bankroll** : " + " | ".join(f"{sh} **{cf:.1f}€** (+{pts_bar[pos]}pt)" for pos, (cf, _, _, _, _, sh) in enumerate(res_j))]
                     snap = _build_snapshot(f"📋 Bankroll ({len(sel_bk_bets)})", False, ["Bankroll"], [], moteurs, scores, j_txt, hist_caps)
                     fresh = load_db() or db
-                    fresh.setdefault("_v4_meta", {})["_last_tournoi"] = snap; save_db(fresh)
+                    fresh.setdefault("_v4_meta", {})["_last_tournoi"] = snap
+                    save_db(fresh)
                     st.session_state["last_tournoi_res"] = snap
                 st.rerun(scope="fragment")
 
@@ -84,12 +98,16 @@ def render_tournoi(db: dict, jobs: dict):
             save_db(fresh)
 
             ok, msg = _trigger_gha()
-            if ok: st.success(f"☁️ **Tournoi envoyé dans GitHub Actions ({zone_lbl}) !** Verrouille ton écran tranquille, puis clique sur Actualiser.")
-            else: st.info(f"💾 Configuration enregistrée ({zone_lbl}). Lance le workflow **Tournoi Multi-IA** dans l'onglet Actions ({msg}).")
+            if ok:
+                st.success(f"☁️ **Tournoi envoyé dans GitHub Actions ({zone_lbl}) !** Verrouille ton écran tranquille, puis clique sur Actualiser.")
+            else:
+                st.info(f"💾 Configuration enregistrée ({zone_lbl}). Lance le workflow **Tournoi Multi-IA** dans l'onglet Actions ({msg}).")
 
     if st.button("🔄 Actualiser les résultats", use_container_width=True, key="btn_refresh_gha_tr"):
-        try: st.cache_data.clear()
-        except Exception: pass
+        try:
+            st.cache_data.clear()
+        except Exception:
+            pass
         st.session_state.pop("last_tournoi_res", None)
         st.rerun(scope="fragment")
 
@@ -97,7 +115,8 @@ def render_tournoi(db: dict, jobs: dict):
     if not isinstance(last_tr, dict):
         meta = (load_db() or {}).get("_v4_meta", {})
         last_tr = meta.get("_last_tournoi") if isinstance(meta, dict) else None
-        if isinstance(last_tr, dict): st.session_state["last_tournoi_res"] = last_tr
+        if isinstance(last_tr, dict):
+            st.session_state["last_tournoi_res"] = last_tr
     if isinstance(last_tr, dict) and last_tr.get("classement"):
         show_tournoi_res(last_tr)
-        
+                        
