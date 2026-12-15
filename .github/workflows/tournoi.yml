@@ -13,9 +13,14 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
+      - name: Créer secrets.toml
+        run: |
+          mkdir -p .streamlit
+          printf 'SUPABASE_ID = "%s"\nSUPABASE_URL = "%s"\nSUPABASE_KEY = "%s"\nFD_TOKEN = "%s"\n' "${{ secrets.SUPABASE_ID }}" "${{ secrets.SUPABASE_URL }}" "${{ secrets.SUPABASE_KEY }}" "${{ secrets.FD_TOKEN }}" > .streamlit/secrets.toml
       - name: Lancer le tournoi
         env:
           SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           FD_TOKEN: ${{ secrets.FD_TOKEN }}
         run: python run_tournoi_gha.py
