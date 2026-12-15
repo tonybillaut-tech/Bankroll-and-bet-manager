@@ -17,42 +17,42 @@ def _poll_tournoi_progress(jobs: dict):
         st.rerun()
 
 def render_tournoi(db: dict, jobs: dict):
+    all_moteurs = [
+        ("V9", "🧬 V9 Genesis", "🧬V9"),
+        ("V8", "🌌 V8 Oracle", "🌌V8"),
+        ("V7", "👑 V7 Apex", "👑V7"),
+        ("V6", "⚛️ V6 Quant", "⚛️V6"),
+        ("V5", "🦖 V5 Darwin", "🦖V5"),
+        ("V4", "🤖 V4 Méta-IA", "🤖V4"),
+        ("TONY2", "🧬 Tony (v2)", "🧬Tv2"),
+        ("TONY", "📐 Tony (v1)", "📐Tv1"),
+    ]
+    noms_dispo = [n for _, n, _ in all_moteurs]
+
     with st.container(border=True):
         st.markdown("**🏟️ Tournoi Multi-IA**")
 
-        all_moteurs = [
-            ("V9", "🧬 V9", "🧬V9"),
-            ("V8", "🌌 V8", "🌌V8"),
-            ("V7", "👑 V7", "👑V7"),
-            ("V6", "⚛️ V6", "⚛️V6"),
-            ("V5", "🦖 V5", "🦖V5"),
-            ("V4", "🤖 V4", "🤖V4"),
-            ("TONY2", "🧬 Tv2", "🧬Tv2"),
-            ("TONY", "📐 Tv1", "📐Tv1"),
-        ]
-        noms_dispo = [n for _, n, _ in all_moteurs]
-        sel_noms = st.pills(
-            "🤖 Participants (min. 2)",
-            noms_dispo,
-            default=["🧬 V9", "🌌 V8", "👑 V7", "🦖 V5", "🧬 Tv2"],
-            selection_mode="multi",
-            key="t_pills_moteurs",
-        ) or []
-        moteurs_actifs = [(k, n, sh) for k, n, sh in all_moteurs if n in sel_noms]
-
-        zone = st.segmented_control(
-            "🌍 Zone",
-            ["🇪🇺 Europe", "🌍 Monde", "🎲 Aléatoire"],
-            default="🇪🇺 Europe",
-            selection_mode="single",
-            label_visibility="collapsed",
-            width="stretch",
-            key="t_zone_seg",
-        ) or "🇪🇺 Europe"
+        zone = st.selectbox(
+            "🌍 Compétition",
+            ["🇪🇺 Europe (Top 17)", "🌍 Monde (37 ligues)", "🎲 Aléatoire"],
+            key="t_zone_sel",
+        )
 
         c1, c2 = st.columns([2, 1])
         nb_l = c1.slider("🏟️ Ligues", 1, 15, 5, key="t_nbl")
         t_dnb = c2.toggle("🔄 DNB", False, key="t_dnb")
+
+        with st.expander("🤖 Choisir les participants (5 actifs)", expanded=False):
+            sel_noms = st.pills(
+                "Participants",
+                noms_dispo,
+                default=["🧬 V9 Genesis", "🌌 V8 Oracle", "👑 V7 Apex", "🦖 V5 Darwin", "🧬 Tony (v2)"],
+                selection_mode="multi",
+                label_visibility="collapsed",
+                key="t_pills_moteurs",
+            ) or []
+
+        moteurs_actifs = [(k, n, sh) for k, n, sh in all_moteurs if n in sel_noms]
 
         cur_t = jobs.get("active_tournoi")
         if isinstance(cur_t, dict) and cur_t.get("run"):
@@ -73,7 +73,7 @@ def render_tournoi(db: dict, jobs: dict):
             else:
                 ligs = pool[:min(nb_l, len(pool))]
 
-            zone_lbl = f"{zone} ({len(ligs)})"
+            zone_lbl = f"{zone.split(' (')[0]} ({len(ligs)})"
             job_obj = {"run": True, "stop": False, "pct": 5, "msg": "Initialisation...", "res": None, "err": ""}
             jobs["active_tournoi"] = job_obj
             th = threading.Thread(
@@ -92,4 +92,4 @@ def render_tournoi(db: dict, jobs: dict):
     last_tr = st.session_state.get("last_tournoi_res") or (db.get("_v4_meta", {}).get("_last_tournoi") if isinstance(db.get("_v4_meta"), dict) else None)
     if isinstance(last_tr, dict) and last_tr.get("classement"):
         show_tournoi_res(last_tr)
-        
+                
