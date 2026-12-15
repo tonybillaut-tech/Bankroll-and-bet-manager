@@ -1,0 +1,44 @@
+import base64
+import json
+import streamlit as st
+from database import save_db
+from custom_algo import DEFAULT_GENES
+
+def mobile_download_link(raw_str: str, filename: str, label: str, mime: str = "text/csv"):
+    b64 = base64.b64encode(raw_str.encode("utf-8-sig")).decode("ascii")
+    href = f"data:{mime};charset=utf-8;base64,{b64}"
+    st.markdown(
+        f'<a href="{href}" download="{filename}" style="display:block;text-align:center;padding:0.55rem 1rem;'
+        f'background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:0.5rem;'
+        f'text-decoration:none;font-weight:600;margin-bottom:0.5rem;">{label}</a>',
+        unsafe_allow_html=True,
+    )
+
+def persist_custom_algos(db: dict, ukey: str, saved_algos: dict):
+    st.session_state["_local_custom_algos"] = saved_algos
+    if ukey and isinstance(db.get(ukey), dict):
+        db[ukey]["custom_algos"] = saved_algos
+        save_db({ukey: db[ukey]})
+
+def render_json_box(db: dict, ukey: str, saved_algos: dict, algo_name: str, genes_cur: dict, fr: bool):
+    with st.expander("📤 Exporter ou Importer un algorithme (.json)" if fr else "📤 Export or Import an algorithm (.json)"):
+        export_payload = json.dumps({"name": algo_name or "Custom_IA", "genes": genes_cur}, indent=2, ensure_ascii=False)
+        safe_fn = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in (algo_name or "custom_ia")) + ".json"
+        mobile_download_link(
+            export_payload,
+            safe_fn,
+            "⬇️ Télécharger ce modèle (.json)" if fr else "⬇️ Download this model (.json)",
+            mime="application/json",
+        )
+        up_json = st.file_uploader("📥 Importer un fichier .json" if fr else "📥 Upload a .json file", type=["json"], key="st_up_json")
+        if up_json is not None:
+            try:
+                data_j = json.loads(up_json.getvalue().decode("utf-8", errors="ignore"))
+                j_name = str(data_j.get("name") or up_json.name.replace(".json", "")).strip()
+                j_genes = {**DEFAULT_GENES, **(data_j.get("genes") or data_j)}
+                saved_algos[j_name] = j_genes
+                persist_custom_algos(db, ukey, saved_algos)
+                st.success(f"✅ Modèle **{j_name}** importé et sauvegardé !" if fr else f"✅ Model **{j_name}** imported and saved!")
+            except Exception as e:
+                st.error(f"Erreur JSON : {e}")
+              
