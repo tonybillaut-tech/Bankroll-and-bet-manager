@@ -6,8 +6,12 @@ from bt_core import LIGUES_EU
 import bt_top10
 from i18n import get_lang
 
+@st.cache_resource
+def _bg_jobs():
+    return {}
+
 def render_backtest(user=None):
-    fr, db = (get_lang() == "fr"), load_db()
+    fr, db, jobs = (get_lang() == "fr"), load_db(), _bg_jobs()
 
     st.subheader("📊 Simulation & Top 10 IA" if fr else "📊 Simulation & AI Top 10")
     st.caption("Comparez vos modèles sur une ou plusieurs ligues et consultez le classement." if fr else "Compare your models across one or multiple leagues and view the Top 10.")
@@ -34,7 +38,7 @@ def render_backtest(user=None):
         bt_top10.render_top10(db, fr)
         return
 
-    render_tournoi(db)
+    render_tournoi(db, jobs)
 
 def selftest(db: dict, user: str, fr: bool):
     return ("📊 SelfTest Simulation" if fr else "📊 Backtest SelfTest", isinstance(db.get("_v4_meta", {}), dict) and len(LIGUES_EU) >= 8, f"{len(LIGUES_EU)} ligues EU")
