@@ -3,7 +3,7 @@ import streamlit as st
 from database import load_db, save_db
 from cloud_io import push_sb
 from moteur import CHAMPIONNATS
-from bt_tournoi_bg import show_tournoi_res, get_user_settled_bets, run_bankroll_tournoi
+from bt_tournoi_bg import show_tournoi_res, get_user_settled_bets
 
 ALL_MOTEURS = [
     ("V9", "🧬 V9", "🧬V9"), ("V8", "🌌 V8", "🌌V8"), ("V7", "👑 V7", "👑V7"), ("V6", "⚛️ V6", "⚛️V6"), ("V5", "🦖 V5", "🦖V5"),
@@ -67,29 +67,23 @@ def render_tournoi(db: dict, jobs: dict):
                 if not sel_bk_bets:
                     st.warning("Sélectionne au moins un match.")
                     return
-                with st.spinner("Calcul sur ta bankroll..."):
-                    snap = run_bankroll_tournoi(db, moteurs, sel_bk_bets)
-                if not snap:
-                    st.warning("Scores finaux introuvables pour ces matchs.")
-                else:
-                    fresh = load_db() or db
-                    fresh.setdefault("_v4_meta", {})["_last_tournoi"] = snap
-                    save_db(fresh)
-                    push_sb(fresh["_v4_meta"])
-                    st.session_state["last_tournoi_res"] = snap
+                zone_lbl = f"📋 Bankroll ({len(sel_bk_bets)} matchs)"
+                payload = {"moteurs": [list(m) for m in moteurs], "bankroll_bets": sel_bk_bets, "zone_lbl": zone_lbl, "dnb": False}
             else:
                 ligs = [lig_cible] if (mode_lig.startswith("🎯") and lig_cible) else random.sample(list(CHAMPIONNATS.keys()), min(nb_rand, tot_ligues))
                 zone_lbl = lig_cible if mode_lig.startswith("🎯") else f"🎲 Aléatoire ({len(ligs)})"
-                fresh = load_db() or db
-                fresh.setdefault("_v4_meta", {})["_pending_tournoi"] = {"moteurs": [list(m) for m in moteurs], "ligs": ligs, "zone_lbl": zone_lbl, "dnb": False}
-                save_db(fresh)
-                push_sb(fresh["_v4_meta"])
+                payload = {"moteurs": [list(m) for m in moteurs], "ligs": ligs, "zone_lbl": zone_lbl, "dnb": False}
 
-                ok, msg = _trigger_gha()
-                if ok:
-                    st.success(f"☁️ **Tournoi envoyé dans GitHub Actions ({zone_lbl}) !** Verrouille ton écran tranquille, puis clique sur Actualiser.")
-                else:
-                    st.info(f"💾 Configuration enregistrée ({zone_lbl}). Lance le workflow **Tournoi Multi-IA** dans l'onglet Actions ({msg}).")
+            fresh = load_db() or db
+            fresh.setdefault("_v4_meta", {})["_pending_tournoi"] = payload
+            save_db(fresh)
+            push_sb(fresh["_v4_meta"])
+
+            ok, msg = _trigger_gha()
+            if ok:
+                st.success(f"☁️ **Tournoi envoyé dans GitHub Actions ({zone_lbl}) !** Verrouille ton écran tranquille, puis clique sur Actualiser.")
+            else:
+                st.info(f"💾 Configuration enregistrée ({zone_lbl}). Lance le workflow **Tournoi Multi-IA** dans l'onglet Actions ({msg}).")
 
     if st.button("🔄 Actualiser les résultats", use_container_width=True, key="btn_refresh_gha_tr"):
         try:
@@ -107,4 +101,4 @@ def render_tournoi(db: dict, jobs: dict):
             st.session_state["last_tournoi_res"] = last_tr
     if isinstance(last_tr, dict) and last_tr.get("classement"):
         show_tournoi_res(last_tr)
-        
+                    
