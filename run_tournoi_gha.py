@@ -2,22 +2,38 @@ from database import load_db
 from cloud_io import push_sb
 from moteur import CHAMPIONNATS, get_v4_params
 from bt_core import fetch_odds_df, simuler_duel_rapide
-from bt_tournoi_bg import _build_snapshot
+from bt_tournoi_bg import _build_snapshot, run_bankroll_tournoi
 
 def main():
     db = load_db() or {}
     meta = db.get("_v4_meta") if isinstance(db.get("_v4_meta"), dict) else {}
     job = meta.get("_pending_tournoi")
-    if not isinstance(job, dict) or not job.get("ligs"):
+    if not isinstance(job, dict):
         print("Aucun tournoi en attente.", flush=True)
         return
 
-    moteurs = [tuple(m) for m in job["moteurs"]]
-    ligs = list(job["ligs"])
+    moteurs = [tuple(m) for m in job.get("moteurs", [])]
+    bk_bets = job.get("bankroll_bets")
+
+    if isinstance(bk_bets, list) and bk_bets:
+        print(f"⏳ Calcul Bankroll ({len(bk_bets)} matchs)...", flush=True)
+        snap = run_bankroll_tournoi(db, moteurs, bk_bets)
+        fresh = (load_db() or {}).get("_v4_meta", {})
+        if isinstance(fresh, dict):
+            if snap:
+                fresh["_last_tournoi"] = snap
+            fresh.pop("_pending_tournoi", None)
+            push_sb(fresh)
+        print("🏆 Tournoi Bankroll terminé !", flush=True)
+        return
+
+    ligs = list(job.get("ligs") or [])
+    if not ligs:
+        return
+
     zone = job.get("zone_lbl", "🏟️ Tournoi")
     dnb = bool(job.get("dnb", False))
     codes = tuple(k for k, _, _ in moteurs)
-
     scores = {k: {"nom": n, "pts": 0, "cap": 0.0, "rois": [], "paris": 0} for k, n, _ in moteurs}
     journees, jouees = [], []
     hist_caps = {n: [0.0] for _, n, _ in moteurs}
@@ -49,7 +65,6 @@ def main():
             fresh["_last_tournoi"] = snap
             push_sb(fresh)
 
-    # Clôture définitive même si les dernières ligues tirées au sort ont été ignorées
     final_snap = _build_snapshot(zone, dnb, jouees, [], moteurs, scores, journees, hist_caps)
     fresh = (load_db() or {}).get("_v4_meta", {})
     if isinstance(fresh, dict):
