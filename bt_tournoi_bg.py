@@ -5,6 +5,7 @@ from datetime import datetime
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, get_v4_params, fetch_matches
 from bt_core import fetch_odds_df, simuler_duel_rapide
+from bt_tournoi_view import show_tournoi_res
 
 _CODE_TO_FD = {str(next(iter(v))): v for v in CHAMPIONNATS.values() if v}
 
@@ -25,14 +26,12 @@ def _cached_virtual_df(sig: tuple) -> pd.DataFrame:
             except Exception: cache[code] = pd.DataFrame()
         df_l = cache[code]
         if df_l is None or len(df_l) < 15: continue
-
         sub = df_l[(df_l["HomeTeam"] == eq1) & (df_l["AwayTeam"] == eq2)]
         actual = str(sub.iloc[-1].get("FTR", "")).strip() if not sub.empty else ""
         if actual not in ("H", "D", "A") and ("✅" in st_p or "Gagné" in st_p):
             actual = "H" if ("(1)" in prono or f"Victoire {eq1}" in prono) else ("A" if ("(2)" in prono or f"Victoire {eq2}" in prono) else ("D" if ("(N)" in prono or "Nul" in prono) else ""))
         if actual in ("H", "D", "A"):
             rows.append({"HomeTeam": eq1, "AwayTeam": eq2, "FTHG": int(actual == "H"), "FTAG": int(actual == "A"), "FTR": actual, "B365H": c1, "B365D": cn, "B365A": c2})
-
     if not rows: return pd.DataFrame()
     base = cache.get(sig[0][2], pd.DataFrame()).head(60).copy()
     for col, v in (("B365H", 2.25), ("B365D", 3.30), ("B365A", 3.10)):
@@ -40,32 +39,8 @@ def _cached_virtual_df(sig: tuple) -> pd.DataFrame:
     return pd.concat([base, pd.DataFrame(rows)], ignore_index=True)
 
 def build_bankroll_virtual_league(bets: list[dict]) -> pd.DataFrame:
-    items = [
-        (re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).split(" vs ", 1)[0].strip(),
-         re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).split(" vs ", 1)[1].strip(),
-         str(p.get("Code", "")), str(p.get("Statut", "")), str(p.get("Pronostic", "")),
-         float(p["Cotes3"][0]), float(p["Cotes3"][1]), float(p["Cotes3"][2]))
-        for p in bets if " vs " in re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", "")))
-    ]
+    items = [(re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).split(" vs ", 1)[0].strip(), re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).split(" vs ", 1)[1].strip(), str(p.get("Code", "")), str(p.get("Statut", "")), str(p.get("Pronostic", "")), float(p["Cotes3"][0]), float(p["Cotes3"][1]), float(p["Cotes3"][2])) for p in bets if " vs " in re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", "")))]
     return _cached_virtual_df(tuple(items)) if items else pd.DataFrame()
-
-def show_tournoi_res(tr: dict):
-    if not isinstance(tr, dict) or not tr.get("classement"): return
-    nb_j = len(tr.get("journees") or []) or 1
-    with st.container(border=True):
-        st.markdown(f"**{'⏸️ Tournoi en pause' if tr.get('in_progress') else '🏆 Classement Final'} ({nb_j} {'ligue' if nb_j == 1 else 'ligues'})**")
-        st.caption(f"💾 {tr.get('zone', 'Tournoi')} • {tr.get('date', '—')}")
-        meds = {1: "🥇", 2: "🥈", 3: "🥉"}
-        rows = [{"#": meds.get(i, str(i)), "Modèle": str(r.get("nom", "")), "Pts": int(r.get("pts", 0)), "Cap. (€)": round(float(r.get("cap", 0.0)), 1), "ROI": f"{float(r.get('roi', 0.0)):+.1f}%", "Paris": int(r.get("paris", 0))} for i, r in enumerate(tr["classement"], 1)]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-
-        hist_caps = tr.get("hist_caps")
-        if isinstance(hist_caps, dict) and any(len(v) > 1 for v in hist_caps.values()):
-            st.line_chart(pd.DataFrame(hist_caps), use_container_width=True)
-
-        if tr.get("journees"):
-            with st.expander(f"📋 Détail ({len(tr['journees'])})", expanded=False):
-                for j in tr["journees"]: st.markdown(j)
 
 def _build_snapshot(zone: str, dnb: bool, jouees: list, pending: list, moteurs: list, scores: dict, journees: list, hist_caps: dict) -> dict:
     sc_clean = {str(k): {"nom": str(d["nom"]), "pts": int(d["pts"]), "cap": round(float(d["cap"]), 2), "rois": [round(float(x), 1) for x in d["rois"]], "paris": int(d["paris"])} for k, d in scores.items()}
@@ -95,8 +70,7 @@ def run_tournoi_worker(job: dict, db_snap: dict, moteurs: list, ligs: list, zone
                     if dfw is None or len(dfw) < 65: continue
                     v4c = {**get_v4_params(db_snap, fd), "_v9_migrants": meta.get("_v9_migrants", [])}
                 sim = simuler_duel_rapide(dfw, 100.0, 10.0, dnb, codes, v4c, on_step=lambda f: job.update(pct=min(98, max(5, int(((offset + idx + f) / tot_j) * 100)))))
-            except Exception:
-                continue
+            except Exception: continue
 
             jouees.append(lg)
             res_j = sorted([(sim[k][0], sim[k][1], sim[k][2], k, n, sh) for k, n, sh in moteurs if k in sim], key=lambda x: (x[0], x[1]), reverse=True)
@@ -116,4 +90,4 @@ def run_tournoi_worker(job: dict, db_snap: dict, moteurs: list, ligs: list, zone
         job["pct"], job["run"] = 100, False
     except Exception as e:
         job["err"], job["run"] = str(e), False
-    
+                                                                        
