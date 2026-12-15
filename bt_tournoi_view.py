@@ -26,7 +26,7 @@ def render_tournoi_svg(hist_caps: dict, color_map: dict):
         n_pts = max(1, len(vals) - 1)
         pts = " ".join(f"{pad_l + (i / n_pts) * pw:.1f},{pad_t + ph * (1.0 - (v - ymin) / span):.1f}" for i, v in enumerate(vals))
         svg.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="{pts}"/>')
-        legends.append(f'<span style="color:{col} !important;font-weight:700;margin-right:10px;font-size:12px;display:inline-block;">● {nom} ({vals[-1]:+.1f}€)</span>')
+        legends.append(f'<b style="color:{col};margin-right:10px;font-size:12px;">■ {nom} ({vals[-1]:+.1f}€)</b>')
 
     svg.append("</svg>")
     st.markdown(f'<div style="margin:6px 0 6px 0;line-height:1.6;">{"".join(legends)}</div>' + "".join(svg), unsafe_allow_html=True)
@@ -42,17 +42,18 @@ def show_tournoi_res(tr: dict):
         st.markdown(f"**{'⏸️ Tournoi en pause' if tr.get('in_progress') else '🏆 Classement Final'} ({nb_j} {'ligue' if nb_j == 1 else 'ligues'})**")
         st.caption(f"💾 {tr.get('zone', 'Tournoi')} • {tr.get('date', '—')}")
         meds = {1: "🥇", 2: "🥈", 3: "🥉"}
-        rows = [
-            {
+        rows = []
+        for i, r in enumerate(tr["classement"], 1):
+            nom = str(r.get("nom", ""))
+            net_gain = round(float(r.get("cap", 100.0 * nb_j)) - (100.0 * nb_j), 1)
+            rows.append({
                 "#": meds.get(i, str(i)),
-                "Modèle": str(r.get("nom", "")),
+                "Modèle": nom,
                 "Pts": int(r.get("pts", 0)),
-                "Cap. (€)": round(float(r.get("cap", 0.0)), 1),
+                "Bilan (€)": f"{net_gain:+.1f} €",
                 "ROI": f"{float(r.get('roi', 0.0)):+.1f}%",
                 "Paris": int(r.get("paris", 0)),
-            }
-            for i, r in enumerate(tr["classement"], 1)
-        ]
+            })
         df_res = pd.DataFrame(rows)
 
         def _style_model_col(col_s):
@@ -69,4 +70,4 @@ def show_tournoi_res(tr: dict):
             with st.expander(f"📋 Détail ({len(tr['journees'])})", expanded=False):
                 for j in tr["journees"]:
                     st.markdown(j)
-                    
+    
