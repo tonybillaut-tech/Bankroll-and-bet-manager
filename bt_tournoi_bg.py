@@ -58,14 +58,19 @@ def show_tournoi_res(tr: dict):
         meds = {1: "🥇", 2: "🥈", 3: "🥉"}
         rows = [{"#": meds.get(i, str(i)), "Modèle": str(r.get("nom", "")), "Pts": int(r.get("pts", 0)), "Cap. (€)": round(float(r.get("cap", 0.0)), 1), "ROI": f"{float(r.get('roi', 0.0)):+.1f}%", "Paris": int(r.get("paris", 0))} for i, r in enumerate(tr["classement"], 1)]
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+        hist_caps = tr.get("hist_caps")
+        if isinstance(hist_caps, dict) and any(len(v) > 1 for v in hist_caps.values()):
+            st.line_chart(pd.DataFrame(hist_caps), use_container_width=True)
+
         if tr.get("journees"):
             with st.expander(f"📋 Détail ({len(tr['journees'])})", expanded=False):
                 for j in tr["journees"]: st.markdown(j)
 
-def _build_snapshot(zone: str, dnb: bool, jouees: list, pending: list, moteurs: list, scores: dict, journees: list) -> dict:
+def _build_snapshot(zone: str, dnb: bool, jouees: list, pending: list, moteurs: list, scores: dict, journees: list, hist_caps: dict) -> dict:
     sc_clean = {str(k): {"nom": str(d["nom"]), "pts": int(d["pts"]), "cap": round(float(d["cap"]), 2), "rois": [round(float(x), 1) for x in d["rois"]], "paris": int(d["paris"])} for k, d in scores.items()}
     cl = sorted([{"nom": d["nom"], "pts": d["pts"], "cap": d["cap"], "roi": round(sum(d["rois"]) / max(1, len(d["rois"])), 1), "paris": d["paris"]} for d in sc_clean.values()], key=lambda x: (x["pts"], x["cap"]), reverse=True)
-    return {"zone": str(zone), "date": datetime.now().strftime("%d/%m/%Y à %H:%M"), "dnb": bool(dnb), "ligues": list(jouees), "pending_ligs": list(pending), "moteurs": [list(m) for m in moteurs], "scores": sc_clean, "classement": cl, "journees": list(journees), "in_progress": bool(pending)}
+    return {"zone": str(zone), "date": datetime.now().strftime("%d/%m/%Y à %H:%M"), "dnb": bool(dnb), "ligues": list(jouees), "pending_ligs": list(pending), "moteurs": [list(m) for m in moteurs], "scores": sc_clean, "classement": cl, "journees": list(journees), "hist_caps": copy.deepcopy(hist_caps), "in_progress": bool(pending)}
 
 def run_tournoi_worker(job: dict, db_snap: dict, moteurs: list, ligs: list, zone: str, dnb: bool, virt_df=None, resume_tr: dict = None):
     try:
@@ -74,12 +79,13 @@ def run_tournoi_worker(job: dict, db_snap: dict, moteurs: list, ligs: list, zone
         res_ok = isinstance(resume_tr, dict) and isinstance(resume_tr.get("scores"), dict)
         scores = copy.deepcopy(resume_tr["scores"]) if res_ok else {k: {"nom": n, "pts": 0, "cap": 0.0, "rois": [], "paris": 0} for k, n, _ in moteurs}
         journees, jouees = (list(resume_tr.get("journees") or []), list(resume_tr.get("ligues") or [])) if res_ok else ([], [])
+        hist_caps = copy.deepcopy(resume_tr["hist_caps"]) if (res_ok and isinstance(resume_tr.get("hist_caps"), dict)) else {n: [0.0] for _, n, _ in moteurs}
         offset, tot_j, pts_bar = len(jouees), max(1, len(jouees) + len(ligs)), [len(moteurs) - 1 - i for i in range(len(moteurs))]
 
         for idx, lg in enumerate(ligs):
             if job.get("stop"): job["run"] = False; return
             cur = offset + idx + 1
-            job["pct"], job["msg"] = max(5, int(((cur - 0.8) / tot_j) * 100)), f"Ligue {cur}/{tot_j} : {lg}..."
+            job["pct"], job["msg"] = max(5, int(((cur - 0.8) / tot_j) * 100)), f"Ligue {cur}/{tot_j}"
             try:
                 if str(lg).startswith("📋") and virt_df is not None and not virt_df.empty:
                     dfw, v4c = virt_df, {"_v9_migrants": meta.get("_v9_migrants", [])}
@@ -93,20 +99,21 @@ def run_tournoi_worker(job: dict, db_snap: dict, moteurs: list, ligs: list, zone
                 continue
 
             jouees.append(lg)
-            res_j = sorted([(sim[k][0], sim[k][1], sim[k][2], k, sh) for k, _, sh in moteurs if k in sim], key=lambda x: (x[0], x[1]), reverse=True)
-            for pos, (cf, rf, np, k, _) in enumerate(res_j):
+            res_j = sorted([(sim[k][0], sim[k][1], sim[k][2], k, n, sh) for k, n, sh in moteurs if k in sim], key=lambda x: (x[0], x[1]), reverse=True)
+            for pos, (cf, rf, np, k, n, _) in enumerate(res_j):
                 scores[k]["pts"] += pts_bar[pos]; scores[k]["cap"] = round(scores[k]["cap"] + float(cf), 2); scores[k]["rois"].append(float(rf)); scores[k]["paris"] += int(np)
-            journees.append(f"**{cur}. {lg}** : " + " | ".join(f"{sh} **{cf:.1f}€** (+{pts_bar[pos]}pt)" for pos, (cf, _, _, _, sh) in enumerate(res_j)))
+                hist_caps.setdefault(n, [0.0]).append(round(scores[k]["cap"] - (100.0 * len(jouees)), 2))
+            journees.append(f"**{cur}. {lg}** : " + " | ".join(f"{sh} **{cf:.1f}€** (+{pts_bar[pos]}pt)" for pos, (cf, _, _, _, _, sh) in enumerate(res_j)))
 
-            snap = _build_snapshot(zone, dnb, jouees, ligs[idx + 1:], moteurs, scores, journees)
+            snap = _build_snapshot(zone, dnb, jouees, ligs[idx + 1:], moteurs, scores, journees, hist_caps)
             job["res"] = snap
             try:
                 fresh = load_db() or db_snap
                 if isinstance(fresh, dict): fresh.setdefault("_v4_meta", {})["_last_tournoi"] = snap; save_db(fresh)
             except Exception: pass
 
-        if len(jouees) == offset and ligs: job["res"] = _build_snapshot(zone, dnb, jouees, [], moteurs, scores, journees)
+        if len(jouees) == offset and ligs: job["res"] = _build_snapshot(zone, dnb, jouees, [], moteurs, scores, journees, hist_caps)
         job["pct"], job["run"] = 100, False
     except Exception as e:
         job["err"], job["run"] = str(e), False
-        
+    
