@@ -1,159 +1,93 @@
-import re
-import pandas as pd
+import random
+import threading
 import streamlit as st
-from datetime import datetime
-from database import load_db, save_db
-from moteur import CHAMPIONNATS, get_v4_params, fetch_matches
-from bt_core import fetch_odds_df, simuler_duel_rapide
+from moteur import CHAMPIONNATS
+from bt_tournoi_bg import run_tournoi_worker, show_tournoi_res, get_user_settled_bets, build_bankroll_virtual_league
 
-_CODE_TO_FD = {str(next(iter(v))): v for v in CHAMPIONNATS.values() if v}
+@st.fragment(run_every=1.5)
+def _poll_tournoi_progress(jobs: dict):
+    cur_t = jobs.get("active_tournoi")
+    if isinstance(cur_t, dict) and cur_t.get("run"):
+        pct = max(5, int(cur_t.get("pct", 5)))
+        st.progress(pct, text=f"⏳ {cur_t.get('msg', 'Calcul en cours...')} ({pct}%)")
+        if isinstance(cur_t.get("res"), dict):
+            show_tournoi_res(cur_t["res"])
+    else:
+        st.rerun()
 
-def get_user_settled_bets(db: dict) -> list[dict]:
-    if not isinstance(db, dict):
-        return []
-    vu = {k.lower(): k for k in db if k != "_v4_meta"}
-    ukey = None
-    for k in ("user_id", "user", "username", "pseudo", "login"):
-        val = st.session_state.get(k)
-        if isinstance(val, str) and val.strip().lower() in vu:
-            ukey = vu[val.strip().lower()]
-            break
-    if not ukey and len(vu) == 1:
-        ukey = next(iter(vu.values()))
-    u_data = db.get(ukey, {}) if ukey else {}
-    return [
-        p for p in (u_data.get("paris") or [])
-        if isinstance(p, dict)
-        and any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu"))
-        and str(p.get("Code", "")) not in ("CUP", "MIX", "")
-        and isinstance(p.get("Cotes3"), (list, tuple))
-        and len(p["Cotes3"]) >= 3
+def render_tournoi(db: dict, jobs: dict):
+    all_moteurs = [
+        ("V9", "🧬 V9", "🧬V9"), ("V8", "🌌 V8", "🌌V8"), ("V7", "👑 V7", "👑V7"), ("V6", "⚛️ V6", "⚛️V6"), ("V5", "🦖 V5", "🦖V5"),
+        ("V4", "🤖 V4", "🤖V4"), ("V3", "🧬 V3", "🧬V3"), ("V2", "⚡ V2", "⚡V2"), ("TONY2", "🧬 Tv2", "🧬Tv2"), ("TONY", "📐 Tv1", "📐Tv1"),
     ]
+    st.session_state.setdefault("t_sel_codes", {"V9", "V8", "V7", "V5", "TONY2"})
+    sel_codes = st.session_state["t_sel_codes"]
+    tot_ligues = len(CHAMPIONNATS)
 
-def build_bankroll_virtual_league(selected_bets: list[dict]) -> pd.DataFrame:
-    rows, league_cache = [], {}
-    for p in selected_bets:
-        clean = re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).strip()
-        if " vs " not in clean:
-            continue
-        eq1, eq2 = [x.strip() for x in clean.split(" vs ", 1)]
-        code = str(p.get("Code", ""))
-        if code not in _CODE_TO_FD:
-            continue
-        if code not in league_cache:
-            df_l, _ = fetch_matches(_CODE_TO_FD[code])
-            league_cache[code] = df_l
-        df_l = league_cache[code]
-        if df_l is None or len(df_l) < 15:
-            continue
-
-        actual = ""
-        sub = df_l[(df_l["HomeTeam"] == eq1) & (df_l["AwayTeam"] == eq2)]
-        if not sub.empty:
-            ftr = str(sub.iloc[-1].get("FTR", "")).strip()
-            if ftr in ("H", "D", "A"):
-                actual = ftr
-        if not actual and ("✅" in str(p.get("Statut", "")) or "Gagné" in str(p.get("Statut", ""))):
-            prono = str(p.get("Pronostic", ""))
-            if "(1)" in prono or f"Victoire {eq1}" in prono:
-                actual = "H"
-            elif "(2)" in prono or f"Victoire {eq2}" in prono:
-                actual = "A"
-            elif "(N)" in prono or "Nul" in prono:
-                actual = "D"
-        if actual not in ("H", "D", "A"):
-            continue
-
-        c1_o, cn_o, c2_o = float(p["Cotes3"][0]), float(p["Cotes3"][1]), float(p["Cotes3"][2])
-        rows.append({
-            "HomeTeam": eq1, "AwayTeam": eq2,
-            "FTHG": 1 if actual == "H" else 0, "FTAG": 1 if actual == "A" else 0, "FTR": actual,
-            "B365H": c1_o, "B365D": cn_o, "B365A": c2_o,
-        })
-
-    if not rows:
-        return pd.DataFrame()
-    first_code = str(selected_bets[0].get("Code", ""))
-    base_hist = league_cache.get(first_code, pd.DataFrame()).head(60).copy()
-    for col, def_v in (("B365H", 2.25), ("B365D", 3.30), ("B365A", 3.10)):
-        if col not in base_hist.columns:
-            base_hist[col] = def_v
-    return pd.concat([base_hist, pd.DataFrame(rows)], ignore_index=True)
-
-def show_tournoi_res(tr: dict):
-    nb_j = len(tr.get("journees", [])) or 1
-    en_cours = bool(tr.get("in_progress", False))
     with st.container(border=True):
-        titre = f"**⏳ Simulation en cours ({nb_j} {'ligue' if nb_j == 1 else 'ligues'} traitées)**" if en_cours else f"**🏆 Classement Final ({nb_j} {'ligue' if nb_j == 1 else 'ligues'})**"
-        st.markdown(titre)
-        st.caption(f"💾 Sauvegarde auto : **{tr.get('zone', '🇪🇺 Europe')}** le **{tr.get('date', '—')}** *(Remboursé si nul : {'Oui' if tr.get('dnb') else 'Non'})*")
-        for rk, r in enumerate(tr.get("classement", []), 1):
-            med = "🥇" if rk == 1 else ("🥈" if rk == 2 else ("🥉" if rk == 3 else f"{rk}️⃣"))
-            st.markdown(f"{med} **{r['nom']}** — **{r['pts']} pts** *(Capital : **{r['cap']} €** • Rendement moy. : **{r['roi']:+.1f}%** • {r['paris']} paris)*")
-        with st.expander(f"📋 Détail par championnat ({nb_j})", expanded=(nb_j == 1)):
-            for j_txt in tr.get("journees", []):
-                st.write(j_txt)
+        st.markdown("**🏟️ Tournoi Multi-IA**")
 
-def _build_snapshot(zone_lbl: str, t_dnb: bool, ligues_jouees: list, scores: dict, journees_txt: list, in_progress: bool) -> dict:
-    cl = sorted(
-        [{"nom": d["nom"], "pts": d["pts"], "cap": round(d["cap"], 2), "roi": round(sum(d["rois"]) / max(1, len(d["rois"])), 1), "paris": d["paris"]} for d in scores.values()],
-        key=lambda x: (x["pts"], x["cap"]), reverse=True,
-    )
-    return {"zone": zone_lbl, "date": datetime.now().strftime("%d/%m/%Y à %H:%M"), "dnb": t_dnb, "ligues": ligues_jouees, "classement": cl, "journees": journees_txt, "in_progress": in_progress}
+        for chunk in (all_moteurs[:5], all_moteurs[5:]):
+            cols = st.columns(5)
+            for idx, (code, lbl, _) in enumerate(chunk):
+                active = code in sel_codes
+                if cols[idx].button(lbl, type="primary" if active else "secondary", use_container_width=True, key=f"t_btn_{code}"):
+                    sel_codes.discard(code) if active else sel_codes.add(code)
+                    st.rerun()
 
-def run_tournoi_worker(job: dict, db_snap: dict, moteurs_actifs: list, ligs: list, zone_lbl: str, t_dnb: bool, virt_df=None):
-    try:
-        meta = db_snap.get("_v4_meta", {}) if isinstance(db_snap, dict) else {}
-        codes_actifs = tuple(k for k, _, _ in moteurs_actifs)
-        scores = {k: {"nom": n, "pts": 0, "cap": 0.0, "rois": [], "paris": 0} for k, n, _ in moteurs_actifs}
-        journees_txt, ligues_jouees = [], []
-        tot_j, nb_m = max(1, len(ligs)), len(moteurs_actifs)
-        pts_bar = [nb_m - 1 - i for i in range(nb_m)]
+        mode_lig = st.selectbox("🏟️ Mode", ["🎯 Ligue simple", f"🎲 Aléatoire (2 à {tot_ligues} ligues)", "📋 Historique Bankroll"], label_visibility="collapsed", key="t_fmt_sel")
+        lig_cible, nb_rand, sel_bk_bets = None, 5, []
 
-        for idx, lg in enumerate(ligs):
-            if job.get("stop"):
-                job["run"] = False
-                return
-            job["pct"] = max(5, int(((idx + 0.2) / tot_j) * 100))
-            job["msg"] = f"Ligue {idx+1}/{tot_j} : {lg}..."
-
-            if lg.startswith("📋") and virt_df is not None and not virt_df.empty:
-                dfw = virt_df
-                v4c = {"_v9_migrants": meta.get("_v9_migrants", [])}
+        if mode_lig.startswith("🎯"):
+            lig_cible = st.selectbox("Championnat", list(CHAMPIONNATS.keys()), label_visibility="collapsed", key="t_single_lig")
+        elif mode_lig.startswith("🎲"):
+            nb_rand = st.slider("🏟️ Nombre de ligues aléatoires", 2, tot_ligues, min(5, tot_ligues), key="t_nb_rand")
+        else:
+            settled = get_user_settled_bets(db)
+            if not settled:
+                st.info("Aucun pari terminé disponible dans ta bankroll.")
             else:
-                fd = CHAMPIONNATS.get(lg)
-                if not fd:
-                    continue
-                dfw = fetch_odds_df(fd)
-                if len(dfw) < 65:
-                    continue
-                v4c = get_v4_params(db_snap, fd)
-                v4c["_v9_migrants"] = meta.get("_v9_migrants", [])
+                labels = [f"{i+1}. {p.get('Match', 'Match')} ({p.get('Statut', '')})" for i, p in enumerate(settled)]
+                chosen_lbls = st.multiselect("📋 Choisir les matchs", labels, default=labels, label_visibility="collapsed", key="t_bk_matches")
+                chosen_idx = {int(x.split(".", 1)[0]) - 1 for x in chosen_lbls}
+                sel_bk_bets = [settled[i] for i in sorted(chosen_idx) if 0 <= i < len(settled)]
 
-            ligues_jouees.append(lg)
-            def _on_step(frac):
-                job["pct"] = min(98, max(5, int(((idx + frac) / tot_j) * 100)))
+        cur_t = jobs.get("active_tournoi")
+        if isinstance(cur_t, dict) and cur_t.get("run"):
+            _poll_tournoi_progress(jobs)
+            if st.button("⏹️ Arrêter", use_container_width=True, key="stop_tournoi"):
+                cur_t["stop"], cur_t["run"] = True, False
+                st.rerun()
+            return
 
-            sim_out = simuler_duel_rapide(dfw, 100.0, 10.0, t_dnb, codes_actifs, v4c, on_step=_on_step)
-            res_j = sorted([(sim_out[k][0], sim_out[k][1], sim_out[k][2], k, sh) for k, _, sh in moteurs_actifs], key=lambda x: (x[0], x[1]), reverse=True)
-            ligne_j = []
-            for pos, (c_f, roi_f, nb_p, k, sh) in enumerate(res_j):
-                scores[k]["pts"] += pts_bar[pos]
-                scores[k]["cap"] = round(scores[k]["cap"] + c_f, 2)
-                scores[k]["rois"].append(roi_f)
-                scores[k]["paris"] += nb_p
-                ligne_j.append(f"{sh} **{c_f:.1f}€** (+{pts_bar[pos]}pt)")
-            journees_txt.append(f"**{idx+1}. {lg}** : " + " | ".join(ligne_j))
+        if st.button("🚀 Lancer le Tournoi", type="primary", use_container_width=True, key="btn_start_tournoi"):
+            moteurs_actifs = [(c, l, sh) for c, l, sh in all_moteurs if c in sel_codes]
+            if len(moteurs_actifs) < 2:
+                st.warning("Sélectionne au moins 2 modèles.")
+                return
+            df_virt = None
+            if mode_lig.startswith("📋"):
+                if not sel_bk_bets:
+                    st.warning("Sélectionne au moins un match de ta bankroll.")
+                    return
+                df_virt = build_bankroll_virtual_league(sel_bk_bets)
+                if df_virt.empty:
+                    st.warning("Impossible de charger les scores finaux pour ces matchs.")
+                    return
+                ligs, zone_lbl = [f"📋 Bankroll ({len(sel_bk_bets)} matchs)"], f"📋 Bankroll ({len(sel_bk_bets)} matchs)"
+            elif mode_lig.startswith("🎯") and lig_cible:
+                ligs, zone_lbl = [lig_cible], lig_cible
+            else:
+                ligs = random.sample(list(CHAMPIONNATS.keys()), min(nb_rand, tot_ligues))
+                zone_lbl = f"🎲 Aléatoire ({len(ligs)})"
 
-            is_last = (idx == tot_j - 1)
-            snap_step = _build_snapshot(zone_lbl, t_dnb, ligues_jouees, scores, journees_txt, in_progress=not is_last)
-            job["res"] = snap_step
-            fresh = load_db() or db_snap
-            if isinstance(fresh, dict):
-                fresh.setdefault("_v4_meta", {})["_last_tournoi"] = snap_step
-                save_db(fresh)
+            job_obj = {"run": True, "stop": False, "pct": 5, "msg": "Initialisation...", "res": None, "err": ""}
+            jobs["active_tournoi"] = job_obj
+            threading.Thread(target=run_tournoi_worker, args=(job_obj, dict(db), moteurs_actifs, ligs, zone_lbl, False, df_virt), daemon=False).start()
+            st.rerun()
 
-        job["pct"], job["run"] = 100, False
-    except Exception as e:
-        job["err"], job["run"] = str(e), False
-        
+    if isinstance(cur_t, dict) and cur_t.get("err"): st.error(f"⚠️ Erreur Tournoi : {cur_t['err']}")
+    if isinstance(cur_t, dict) and isinstance(cur_t.get("res"), dict): st.session_state["last_tournoi_res"] = cur_t["res"]
+    last_tr = st.session_state.get("last_tournoi_res") or (db.get("_v4_meta", {}).get("_last_tournoi") if isinstance(db.get("_v4_meta"), dict) else None)
+    if isinstance(last_tr, dict) and last_tr.get("classement"): show_tournoi_res(last_tr)
+                    
