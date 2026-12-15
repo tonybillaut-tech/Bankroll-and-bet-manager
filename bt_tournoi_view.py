@@ -3,7 +3,7 @@ import streamlit as st
 
 _COLORS = ("#38bdf8", "#a855f7", "#22c55e", "#f59e0b", "#ef4444", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16")
 
-def render_tournoi_svg(hist_caps: dict):
+def render_tournoi_svg(hist_caps: dict, color_map: dict):
     series = {k: [float(x) for x in v] for k, v in hist_caps.items() if isinstance(v, list) and len(v) > 1}
     if not series:
         return
@@ -21,32 +21,52 @@ def render_tournoi_svg(hist_caps: dict):
     svg.append(f'<text x="4" y="{h-pad_b}" fill="#94a3b8" font-size="9">{ymin:+.0f}€</text>')
 
     legends = []
-    for idx, (nom, vals) in enumerate(series.items()):
-        col = _COLORS[idx % len(_COLORS)]
+    for nom, vals in series.items():
+        col = color_map.get(nom, _COLORS[0])
         n_pts = max(1, len(vals) - 1)
         pts = " ".join(f"{pad_l + (i / n_pts) * pw:.1f},{pad_t + ph * (1.0 - (v - ymin) / span):.1f}" for i, v in enumerate(vals))
         svg.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="{pts}"/>')
-        legends.append(f'<span style="color:{col};font-weight:600;margin-right:8px;font-size:11px;">● {nom} ({vals[-1]:+.1f}€)</span>')
+        legends.append(f'<span style="color:{col} !important;font-weight:700;margin-right:10px;font-size:12px;display:inline-block;">● {nom} ({vals[-1]:+.1f}€)</span>')
 
     svg.append("</svg>")
-    st.markdown(f'<div style="margin:6px 0 4px 0;">{"".join(legends)}</div>' + "".join(svg), unsafe_allow_html=True)
+    st.markdown(f'<div style="margin:6px 0 6px 0;line-height:1.6;">{"".join(legends)}</div>' + "".join(svg), unsafe_allow_html=True)
 
 def show_tournoi_res(tr: dict):
     if not isinstance(tr, dict) or not tr.get("classement"):
         return
     nb_j = len(tr.get("journees") or []) or 1
+    hist_caps = tr.get("hist_caps") if isinstance(tr.get("hist_caps"), dict) else {}
+    color_map = {nom: _COLORS[i % len(_COLORS)] for i, nom in enumerate(hist_caps.keys())}
+
     with st.container(border=True):
         st.markdown(f"**{'⏸️ Tournoi en pause' if tr.get('in_progress') else '🏆 Classement Final'} ({nb_j} {'ligue' if nb_j == 1 else 'ligues'})**")
         st.caption(f"💾 {tr.get('zone', 'Tournoi')} • {tr.get('date', '—')}")
         meds = {1: "🥇", 2: "🥈", 3: "🥉"}
-        rows = [{"#": meds.get(i, str(i)), "Modèle": str(r.get("nom", "")), "Pts": int(r.get("pts", 0)), "Cap. (€)": round(float(r.get("cap", 0.0)), 1), "ROI": f"{float(r.get('roi', 0.0)):+.1f}%", "Paris": int(r.get("paris", 0))} for i, r in enumerate(tr["classement"], 1)]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        rows = [
+            {
+                "#": meds.get(i, str(i)),
+                "Modèle": str(r.get("nom", "")),
+                "Pts": int(r.get("pts", 0)),
+                "Cap. (€)": round(float(r.get("cap", 0.0)), 1),
+                "ROI": f"{float(r.get('roi', 0.0)):+.1f}%",
+                "Paris": int(r.get("paris", 0)),
+            }
+            for i, r in enumerate(tr["classement"], 1)
+        ]
+        df_res = pd.DataFrame(rows)
 
-        if isinstance(tr.get("hist_caps"), dict):
-            render_tournoi_svg(tr["hist_caps"])
+        def _style_model_col(col_s):
+            if col_s.name != "Modèle":
+                return [""] * len(col_s)
+            return [f"color: {color_map.get(v, '#e2e8f0')}; font-weight: 700;" for v in col_s]
+
+        st.dataframe(df_res.style.apply(_style_model_col), use_container_width=True, hide_index=True)
+
+        if hist_caps:
+            render_tournoi_svg(hist_caps, color_map)
 
         if tr.get("journees"):
             with st.expander(f"📋 Détail ({len(tr['journees'])})", expanded=False):
                 for j in tr["journees"]:
                     st.markdown(j)
-              
+                    
