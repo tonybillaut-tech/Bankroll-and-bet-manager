@@ -1,66 +1,30 @@
-import copy, random, threading
+import random, requests
 import streamlit as st
+from datetime import datetime
 from database import load_db, save_db
 from moteur import CHAMPIONNATS
-from bt_tournoi_bg import run_tournoi_worker, show_tournoi_res, get_user_settled_bets, build_bankroll_virtual_league
+from bt_tournoi_bg import show_tournoi_res, get_user_settled_bets, build_bankroll_virtual_league, _build_snapshot
+from bt_core import simuler_duel_rapide
 
 ALL_MOTEURS = [
     ("V9", "🧬 V9", "🧬V9"), ("V8", "🌌 V8", "🌌V8"), ("V7", "👑 V7", "👑V7"), ("V6", "⚛️ V6", "⚛️V6"), ("V5", "🦖 V5", "🦖V5"),
     ("V4", "🤖 V4", "🤖V4"), ("V3", "🧬 V3", "🧬V3"), ("V2", "⚡ V2", "⚡V2"), ("TONY2", "🧬 Tv2", "🧬Tv2"), ("TONY", "📐 Tv1", "📐Tv1"),
 ]
 
-@st.fragment(run_every=2.0)
-def _poll_tournoi_progress(jobs: dict):
-    cur_t = jobs.get("active_tournoi")
-    if isinstance(cur_t, dict) and cur_t.get("run"):
-        pct = max(5, min(99, int(cur_t.get("pct", 5))))
-        st.progress(pct, text=f"⏳ {cur_t.get('msg', 'Calcul')} • {pct}%")
-    else:
-        if isinstance(cur_t, dict) and isinstance(cur_t.get("res"), dict):
-            st.session_state["last_tournoi_res"] = cur_t["res"]
-        st.rerun()
-
-def _start_worker_safe(jobs: dict, db: dict, moteurs: list, ligs: list, zone_lbl: str, dnb: bool, df_virt=None, resume_tr=None):
-    cur = jobs.get("active_tournoi")
-    if isinstance(cur, dict) and cur.get("run"): return
-    job_obj = {"run": True, "stop": False, "pct": 5, "msg": "Ligue 1", "res": resume_tr, "err": ""}
-    jobs["active_tournoi"] = job_obj
-    threading.Thread(target=run_tournoi_worker, args=(job_obj, copy.deepcopy(db), list(moteurs), list(ligs), zone_lbl, dnb, df_virt, copy.deepcopy(resume_tr)), daemon=False).start()
+def _trigger_gha() -> tuple[bool, str]:
+    tok = st.secrets.get("GH_TOKEN", "")
+    repo = st.secrets.get("GH_REPO", "tonybillaut-tech/bankroll-and-bet-manager")
+    if not tok:
+        return False, "Ajoute GH_TOKEN dans les Secrets Streamlit pour lancer automatiquement dans Actions."
+    url = f"https://github.com{repo}/actions/workflows/tournoi.yml/dispatches"
+    r = requests.post(url, headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}, json={"ref": "main"}, timeout=10)
+    return (True, "OK") if r.status_code in (200, 201, 204) else (False, f"HTTP {r.status_code}")
 
 @st.fragment
 def render_tournoi(db: dict, jobs: dict):
     if not isinstance(st.session_state.get("t_sel_codes"), set):
         st.session_state["t_sel_codes"] = {"V9", "V8", "V7", "V5", "TONY2"}
     sel_codes, tot_ligues = st.session_state["t_sel_codes"], len(CHAMPIONNATS)
-
-    if "last_tournoi_res" not in st.session_state:
-        meta_init = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
-        if not isinstance(meta_init.get("_last_tournoi"), dict):
-            try: meta_init = (load_db() or {}).get("_v4_meta", {})
-            except Exception: meta_init = {}
-        if isinstance(meta_init.get("_last_tournoi"), dict):
-            st.session_state["last_tournoi_res"] = meta_init["_last_tournoi"]
-
-    last_tr = st.session_state.get("last_tournoi_res")
-    cur_t = jobs.get("active_tournoi") if isinstance(jobs, dict) else None
-    is_running = isinstance(cur_t, dict) and bool(cur_t.get("run"))
-
-    if not is_running and isinstance(last_tr, dict) and last_tr.get("in_progress") and last_tr.get("pending_ligs"):
-        done_n, rem_ligs = len(last_tr.get("ligues") or []), list(last_tr["pending_ligs"])
-        c_res, c_clr = st.columns([3, 1])
-        if c_res.button(f"▶️ Reprendre ({done_n}/{done_n + len(rem_ligs)} ligues)", type="primary", use_container_width=True, key="btn_resume_tr"):
-            m_act = [tuple(x) for x in last_tr.get("moteurs", []) if len(x) >= 3]
-            if len(m_act) >= 2:
-                _start_worker_safe(jobs, db, m_act, rem_ligs, last_tr.get("zone", "Tournoi"), bool(last_tr.get("dnb", False)), None, last_tr)
-                st.rerun(scope="fragment")
-        if c_clr.button("🗑️ Ignorer", use_container_width=True, key="btn_drop_tr"):
-            last_tr["in_progress"], last_tr["pending_ligs"] = False, []
-            st.session_state["last_tournoi_res"] = last_tr
-            try:
-                fresh = load_db() or db
-                if isinstance(fresh, dict): fresh.setdefault("_v4_meta", {})["_last_tournoi"] = last_tr; save_db(fresh)
-            except Exception: pass
-            st.rerun(scope="fragment")
 
     with st.container(border=True):
         st.markdown("**🏟️ Tournoi Multi-IA**")
@@ -89,32 +53,51 @@ def render_tournoi(db: dict, jobs: dict):
                 chosen_lbls = st.multiselect("📋 Choisir les matchs", labels, default=labels, label_visibility="collapsed", key="t_bk_matches")
                 sel_bk_bets = [settled[i] for i in sorted({int(x.split(".", 1)[0]) - 1 for x in chosen_lbls}) if 0 <= i < len(settled)]
 
-        if is_running:
-            _poll_tournoi_progress(jobs)
-            if st.button("⏹️ Arrêter", use_container_width=True, key="stop_tournoi"):
-                cur_t["stop"], cur_t["run"] = True, False
-                st.rerun(scope="fragment")
-            return
-
         if st.button("🚀 Lancer le Tournoi", type="primary", use_container_width=True, key="btn_start_tournoi"):
-            moteurs_actifs = [(c, l, sh) for c, l, sh in ALL_MOTEURS if c in sel_codes]
-            if len(moteurs_actifs) < 2: st.warning("Sélectionne au moins 2 modèles."); return
-            df_virt = None
+            moteurs = [(c, l, sh) for c, l, sh in ALL_MOTEURS if c in sel_codes]
+            if len(moteurs) < 2: st.warning("Sélectionne au moins 2 modèles."); return
+
             if mode_lig.startswith("📋"):
-                if not sel_bk_bets: st.warning("Sélectionne au moins un match de ta bankroll."); return
-                df_virt = build_bankroll_virtual_league(sel_bk_bets)
-                if df_virt.empty: st.warning("Impossible de charger les scores finaux pour ces matchs."); return
-                ligs, zone_lbl = [f"📋 Bankroll ({len(sel_bk_bets)} matchs)"], f"📋 Bankroll ({len(sel_bk_bets)} matchs)"
-            elif mode_lig.startswith("🎯") and lig_cible:
-                ligs, zone_lbl = [lig_cible], lig_cible
-            else:
-                ligs = random.sample(list(CHAMPIONNATS.keys()), min(nb_rand, tot_ligues))
-                zone_lbl = f"🎲 Aléatoire ({len(ligs)})"
+                if not sel_bk_bets: st.warning("Sélectionne au moins un match."); return
+                with st.spinner("Calcul..."):
+                    df_v = build_bankroll_virtual_league(sel_bk_bets)
+                    if df_v.empty: st.warning("Scores finaux introuvables."); return
+                    sim = simuler_duel_rapide(df_v, 100.0, 10.0, False, tuple(k for k, _, _ in moteurs), {"_v9_migrants": db.get("_v4_meta", {}).get("_v9_migrants", [])})
+                    scores = {k: {"nom": n, "pts": 0, "cap": 0.0, "rois": [], "paris": 0} for k, n, _ in moteurs}
+                    hist_caps = {n: [0.0] for _, n, _ in moteurs}
+                    pts_bar = [len(moteurs) - 1 - i for i in range(len(moteurs))]
+                    res_j = sorted([(sim[k][0], sim[k][1], sim[k][2], k, n, sh) for k, n, sh in moteurs if k in sim], key=lambda x: (x[0], x[1]), reverse=True)
+                    for pos, (cf, rf, np, k, n, _) in enumerate(res_j):
+                        scores[k]["pts"] += pts_bar[pos]; scores[k]["cap"] = round(float(cf), 2); scores[k]["rois"].append(float(rf)); scores[k]["paris"] += int(np)
+                        hist_caps[n].append(round(float(cf) - 100.0, 2))
+                    j_txt = [f"**1. Bankroll** : " + " | ".join(f"{sh} **{cf:.1f}€** (+{pts_bar[pos]}pt)" for pos, (cf, _, _, _, _, sh) in enumerate(res_j))]
+                    snap = _build_snapshot(f"📋 Bankroll ({len(sel_bk_bets)})", False, ["Bankroll"], [], moteurs, scores, j_txt, hist_caps)
+                    fresh = load_db() or db
+                    fresh.setdefault("_v4_meta", {})["_last_tournoi"] = snap; save_db(fresh)
+                    st.session_state["last_tournoi_res"] = snap
+                st.rerun(scope="fragment")
 
-            _start_worker_safe(jobs, db, moteurs_actifs, ligs, zone_lbl, False, df_virt, None)
-            st.rerun(scope="fragment")
+            ligs = [lig_cible] if (mode_lig.startswith("🎯") and lig_cible) else random.sample(list(CHAMPIONNATS.keys()), min(nb_rand, tot_ligues))
+            zone_lbl = lig_cible if mode_lig.startswith("🎯") else f"🎲 Aléatoire ({len(ligs)})"
+            fresh = load_db() or db
+            fresh.setdefault("_v4_meta", {})["_pending_tournoi"] = {"moteurs": [list(m) for m in moteurs], "ligs": ligs, "zone_lbl": zone_lbl, "dnb": False}
+            save_db(fresh)
 
-    if isinstance(cur_t, dict) and cur_t.get("err"): st.error(f"⚠️ Erreur Tournoi : {cur_t['err']}")
-    if not is_running and isinstance(last_tr, dict) and last_tr.get("classement"):
+            ok, msg = _trigger_gha()
+            if ok: st.success(f"☁️ **Tournoi envoyé dans GitHub Actions ({zone_lbl}) !** Verrouille ton écran tranquille, puis clique sur Actualiser.")
+            else: st.info(f"💾 Configuration enregistrée ({zone_lbl}). Lance le workflow **Tournoi Multi-IA** dans l'onglet Actions ({msg}).")
+
+    if st.button("🔄 Actualiser les résultats", use_container_width=True, key="btn_refresh_gha_tr"):
+        try: st.cache_data.clear()
+        except Exception: pass
+        st.session_state.pop("last_tournoi_res", None)
+        st.rerun(scope="fragment")
+
+    last_tr = st.session_state.get("last_tournoi_res")
+    if not isinstance(last_tr, dict):
+        meta = (load_db() or {}).get("_v4_meta", {})
+        last_tr = meta.get("_last_tournoi") if isinstance(meta, dict) else None
+        if isinstance(last_tr, dict): st.session_state["last_tournoi_res"] = last_tr
+    if isinstance(last_tr, dict) and last_tr.get("classement"):
         show_tournoi_res(last_tr)
-                                                         
+        
