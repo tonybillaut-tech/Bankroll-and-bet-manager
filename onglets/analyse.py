@@ -40,6 +40,11 @@ def render_analyse(*args):
     r_pct, (dd_m, dd_s) = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0)), _dd_factor(u)
     inject_analyse_css()
 
+    flash = st.session_state.pop("flash_msg", None)
+    if flash:
+        st.toast(flash, icon="✅")
+        st.success(flash)
+
     draft = st.session_state.pop("edit_draft", None)
     if isinstance(draft, dict):
         st.session_state.pop("last_ana", None)
@@ -102,6 +107,7 @@ def render_analyse(*args):
 
     algo = select_analysis_algo(ligue, v4c, custom_algos, is_pro, fr)
     st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, algo
+    st.caption(f"🎯 **{'Modèle sélectionné' if fr else 'Selected model'} :** `{algo}`")
 
     c_eq1, c_eq2 = st.columns(2)
     with c_eq1: eq1 = pick_opt("🏠 Dom." if fr else "🏠 Home", eqs, "a_eq1", 0)
@@ -134,7 +140,12 @@ def render_analyse(*args):
         st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_final, "moteur": algo, "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
 
     res = st.session_state.get("last_ana")
-    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
+    if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
+        render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
+        flash_after = st.session_state.pop("flash_msg", None)
+        if flash_after:
+            st.toast(flash_after, icon="✅")
+            st.success(flash_after)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
-        
+    
