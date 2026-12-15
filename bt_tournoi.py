@@ -19,42 +19,51 @@ def _poll_tournoi_progress(jobs: dict):
 def render_tournoi(db: dict, jobs: dict):
     with st.container(border=True):
         st.markdown("**🏟️ Tournoi Multi-IA**")
-        st.caption("Faites s'affronter vos moteurs IA sur plusieurs championnats (100 € par ligue • sauvegarde auto dans le cloud).")
 
         all_moteurs = [
-            ("V9", "🧬 V9 Genesis", "🧬V9"),
-            ("V8", "🌌 V8 Oracle", "🌌V8"),
-            ("V7", "👑 V7 Apex", "👑V7"),
-            ("V6", "⚛️ V6 Quant", "⚛️V6"),
-            ("V5", "🦖 V5 Darwin", "🦖V5"),
-            ("V4", "🤖 V4 Méta-IA", "🤖V4"),
-            ("TONY2", "🧬 Tony (v2)", "🧬Tv2"),
-            ("TONY", "📐 Tony (v1)", "📐Tv1"),
+            ("V9", "🧬 V9", "🧬V9"),
+            ("V8", "🌌 V8", "🌌V8"),
+            ("V7", "👑 V7", "👑V7"),
+            ("V6", "⚛️ V6", "⚛️V6"),
+            ("V5", "🦖 V5", "🦖V5"),
+            ("V4", "🤖 V4", "🤖V4"),
+            ("TONY2", "🧬 Tv2", "🧬Tv2"),
+            ("TONY", "📐 Tv1", "📐Tv1"),
         ]
         noms_dispo = [n for _, n, _ in all_moteurs]
-        sel_noms = st.multiselect(
+        sel_noms = st.pills(
             "🤖 Participants (min. 2)",
             noms_dispo,
-            default=["🧬 V9 Genesis", "🌌 V8 Oracle", "👑 V7 Apex", "🦖 V5 Darwin", "🧬 Tony (v2)"],
-            key="t_participants",
-        )
+            default=["🧬 V9", "🌌 V8", "👑 V7", "🦖 V5", "🧬 Tv2"],
+            selection_mode="multi",
+            key="t_pills_moteurs",
+        ) or []
         moteurs_actifs = [(k, n, sh) for k, n, sh in all_moteurs if n in sel_noms]
 
-        c1, c2 = st.columns(2)
-        zone = c1.selectbox("🌍 Zone", ["🇪🇺 Europe (Top 17)", "🌍 Monde (37 ligues)", "🎲 Aléatoire"], key="t_zone")
-        nb_l = c2.slider("🏟️ Nombre de ligues", 1, 15, 5, key="t_nbl")
-        t_dnb = st.toggle("🔄 Remboursé si Nul (DNB)", False, key="t_dnb")
+        zone = st.segmented_control(
+            "🌍 Zone",
+            ["🇪🇺 Europe", "🌍 Monde", "🎲 Aléatoire"],
+            default="🇪🇺 Europe",
+            selection_mode="single",
+            label_visibility="collapsed",
+            width="stretch",
+            key="t_zone_seg",
+        ) or "🇪🇺 Europe"
+
+        c1, c2 = st.columns([2, 1])
+        nb_l = c1.slider("🏟️ Ligues", 1, 15, 5, key="t_nbl")
+        t_dnb = c2.toggle("🔄 DNB", False, key="t_dnb")
 
         cur_t = jobs.get("active_tournoi")
         if isinstance(cur_t, dict) and cur_t.get("run"):
             _poll_tournoi_progress(jobs)
-            if st.button("⏹️ Arrêter le tournoi", use_container_width=True, key="stop_tournoi"):
+            if st.button("⏹️ Arrêter", use_container_width=True, key="stop_tournoi"):
                 cur_t["stop"] = True
                 cur_t["run"] = False
                 st.rerun()
             return
 
-        if st.button("🚀 Lancer le Tournoi en arrière-plan", type="primary", use_container_width=True, key="btn_start_tournoi"):
+        if st.button("🚀 Lancer le Tournoi", type="primary", use_container_width=True, key="btn_start_tournoi"):
             if len(moteurs_actifs) < 2:
                 st.warning("Sélectionne au moins 2 participants.")
                 return
@@ -64,11 +73,12 @@ def render_tournoi(db: dict, jobs: dict):
             else:
                 ligs = pool[:min(nb_l, len(pool))]
 
+            zone_lbl = f"{zone} ({len(ligs)})"
             job_obj = {"run": True, "stop": False, "pct": 5, "msg": "Initialisation...", "res": None, "err": ""}
             jobs["active_tournoi"] = job_obj
             th = threading.Thread(
                 target=run_tournoi_worker,
-                args=(job_obj, dict(db), moteurs_actifs, ligs, zone, t_dnb),
+                args=(job_obj, dict(db), moteurs_actifs, ligs, zone_lbl, t_dnb),
                 daemon=False,
             )
             th.start()
