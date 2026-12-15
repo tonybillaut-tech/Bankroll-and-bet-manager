@@ -12,10 +12,30 @@ def _sync_lambdas(t1, t2, l1, l2):
     r = max(0.25, min(4.0, (float(t1) / max(1.0, float(t2))) ** 0.55))
     return round(tot_l * r / (1.0 + r), 2), round(tot_l / (1.0 + r), 2)
 
+def _render_panier_shortcut(u: dict, fr: bool):
+    plist = u.get("paris") if isinstance(u, dict) else []
+    nb_pan = sum(1 for p in (plist or []) if isinstance(p, dict) and ("🛒" in str(p.get("Statut", "")) or "Panier" in str(p.get("Statut", ""))))
+    lbl = (
+        f"🛒 Aller au Panier ({nb_pan} match{'s' if nb_pan > 1 else ''})"
+        if fr else
+        f"🛒 Go to Bet Slip ({nb_pan} match{'es' if nb_pan > 1 else ''})"
+    )
+    if st.button(lbl, key="ana_go_panier_btn", use_container_width=True):
+        for nav_k in ("nav_tab", "active_tab", "menu", "tab", "page", "onglet"):
+            if nav_k in st.session_state:
+                st.session_state[nav_k] = "🛒 Panier"
+        st.session_state["_jump_to_panier"] = True
+        st.query_params["tab"] = "panier"
+        st.rerun()
+
 def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res):
     fr = (get_lang() == "fr")
+    flash = st.session_state.pop("flash_msg", None)
+    if flash:
+        st.toast(flash, icon="✅")
+        st.success(flash)
+
     eq1, eq2, ko = res["eq1"], res["eq2"], str(res.get("kickoff") or "").strip()
-    mot_used = str(res.get("moteur") or "—")
     m_lbl = f"{eq1} vs {eq2} ({ko})" if ko else f"{eq1} vs {eq2}"
     code_val = res.get("code") or code_fd
     cup_cfg = res.get("cup_cfg") if isinstance(res.get("cup_cfg"), dict) else None
@@ -23,8 +43,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     c3 = [round(float(res["c1"]), 2), round(float(res["cn"]), 2), round(float(res["c2"]), 2)]
     t1, tn, t2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["c1"], res["cn"], res["c2"], res["dnb"]
     l1, l2 = _sync_lambdas(t1, t2, res["l1"], res["l2"])
-
-    st.markdown(f"**🧠 {'Résultat calculé avec' if fr else 'Result computed with'} : `{mot_used}`**" + (f" • 🕒 `{ko}`" if ko else ""))
+    if ko: st.caption(f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** {ko}")
     if res.get("q_info"): st.caption(res["q_info"])
     m1, mn, m2 = st.columns(3)
     fw = "Juste" if fr else "Fair"
@@ -63,26 +82,27 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         )
         (st.warning if eff < 1.0 else st.success)(banner_txt)
         ab1, ab2 = st.columns(2)
-        base = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": mot_used, "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise, **extra}
+        base = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": res.get("moteur", "—"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise, **extra}
         ep, ev = {**base, "Statut": "🛒 Panier"}, {**base, "Statut": "⏳ En cours"}
-        ab1.button("🛒 Panier" if fr else "🛒 Bet Slip", key=f"br_{code_val}_{eq1}_{eq2}_0", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ep, f"🛒 Panier : {disp}"))
+        ab1.button("🛒 Panier" if fr else "🛒 Bet Slip", key=f"br_{code_val}_{eq1}_{eq2}_0", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ep, f"🛒 Ajouté au panier : {disp}" if fr else f"🛒 Added to slip: {disp}"))
         if mise <= 0:
             ab2.button("🛑 Bloqué (0 €)" if fr else "🛑 Blocked", key=f"sb_{code_val}_{eq1}_{eq2}_0", disabled=True, use_container_width=True)
         else:
-            ab2.button(f"{'⚠️' if eff < 1.0 else '📥'} {'Valider' if fr else 'Bet'} ({mise:.2f} €)", key=f"sb_{code_val}_{eq1}_{eq2}_0", type="primary", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ev, f"✅ Validé : {disp}"))
+            ab2.button(f"{'⚠️' if eff < 1.0 else '📥'} {'Valider' if fr else 'Bet'} ({mise:.2f} €)", key=f"sb_{code_val}_{eq1}_{eq2}_0", type="primary", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ev, f"✅ Pari validé : {disp} ({mise:.2f} €)" if fr else f"✅ Bet placed: {disp} (€{mise:.2f})"))
     else:
         st.info(
             f"🛡️ **Signal bloqué ({disp})** — {reason_sig}."
             if fr else
             f"🛡️ **Signal filtered ({disp})** — {reason_sig}."
         )
-        ew = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": mot_used, "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(float(c_re), 2), "Cote_init": round(float(c_re), 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": 0.0, "Statut": "🛒 Panier", **extra}
-        st.button(f"🛒 {'Ajouter au panier IA' if fr else 'Add to AI slip'} ({disp} @{c_re:.2f})", key=f"bw_{code_val}_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ew, f"🛒 Panier IA : {disp}"))
+        ew = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": res.get("moteur", "🤖 IA"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(float(c_re), 2), "Cote_init": round(float(c_re), 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": 0.0, "Statut": "🛒 Panier", **extra}
+        st.button(f"🛒 {'Ajouter au panier IA' if fr else 'Add to AI slip'} ({disp} @{c_re:.2f})", key=f"bw_{code_val}_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ew, f"🛒 Ajouté au panier IA : {disp}" if fr else f"🛒 Added to AI slip: {disp}"))
 
     if not cross_league and isinstance(df, pd.DataFrame) and len(df) >= 10:
         render_tony_v1_box(db, user, u, cap, dd_m, df, eq1, eq2, c1_b, cn_b, c2_b, code_val, m_lbl, ko, c3, dt_now, extra, lbl_db, fr)
 
-    manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_val, ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)))
+    manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_val, ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)), cup_cfg=cup_cfg)
     if is_pro: render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
     score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
+    _render_panier_shortcut(u, fr)
     
