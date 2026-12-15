@@ -3,6 +3,13 @@ from moteur import CHAMPIONNATS, fetch_matches
 from custom_algo import DEFAULT_GENES, backtest_custom_algo
 from algo_studio_io import mobile_download_link, persist_custom_algos, render_json_box
 
+def _clamp(val, lo, hi, default):
+    try:
+        v = float(val)
+        return v if lo <= v <= hi else default
+    except (TypeError, ValueError):
+        return default
+
 def _reset_studio_fields(fr: bool):
     st.session_state["_st_loaded_name"] = ""
     st.session_state["st_algo_name"] = "Mon Modèle #1" if fr else "My Model #1"
@@ -16,10 +23,27 @@ def _reset_studio_fields(fr: bool):
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Créateur d'Algorithme Personnel" if fr else "### 🧬 Custom Algorithm Builder")
     st.caption(
-        "Configure tes propres facteurs, teste ton modèle sur une ligue réelle puis enregistre-le dans ton espace personnel pour l'utiliser dans **Analyse**."
+        "Configure tes propres facteurs, teste ton modèle sur une ligue réelle puis enregistre-le pour l'utiliser dans **Analyse**."
         if fr else
-        "Configure your own factors, backtest on a real league, then save it to your personal space to use in **Analysis**."
+        "Configure your own factors, backtest on a real league, then save it to use in **Analysis**."
     )
+
+    with st.expander("📖 Mode d'emploi : comment régler chaque paramètre ?" if fr else "📖 User Guide: how to tune each parameter?"):
+        st.markdown(
+            "- **📅 Fenêtre (5 à 16 matchs)** : Nombre de matchs récents étudiés pour chaque équipe (`10` = équilibre idéal ; `6` = forme très récente ; `15` = tendance de fond).\n"
+            "- **⚖️ Poids V/N/D (0 à 100 %)** : Équilibre entre les **résultats bruts** (Victoires, Nuls, Défaites) et la **force offensive/défensive** (buts marqués/encaissés). À `60 %`, les résultats V/N/D dominent.\n"
+            "- **🏠 Avantage Domicile (0.80 à 1.50)** : Multiplicateur accordé à l'équipe qui reçoit (`1.15` = avantage terrain standard ; `1.00` = terrain neutre).\n"
+            "- **🤝 Sensibilité Nul (0.70 à 1.35)** : Ajuste la fréquence des matchs nuls détectés (`1.00` = normal ; `1.15` = idéal pour les ligues fermées comme la Ligue 2 ou la Serie B).\n"
+            "- **⏳ Oubli temporel (0.85 à 1.00)** : Donne plus d'importance aux derniers matchs (`0.94` = recommandé ; `1.00` = tous les matchs de la fenêtre comptent à égalité).\n"
+            "- **🎯 Proba min (45 à 65 %)** : Seuil minimal de confiance pour déclencher un pari (`50 %` recommandé : le modèle ne parie que si l'issue dépasse 50 % de probabilité, sécurisé par la mise Kelly pondérée)."
+            if fr else
+            "- **📅 Window (5–16 matches)**: Recent matches analyzed per team (`10` = balanced; `6` = short-term form; `15` = long-term trend).\n"
+            "- **⚖️ W/D/L Weight (0–100%)**: Balance between **raw W/D/L results** and **goals scored/conceded** (`60%` favors W/D/L).\n"
+            "- **🏠 Home Boost (0.80–1.50)**: Multiplier for the home team (`1.15` = standard home edge; `1.00` = neutral).\n"
+            "- **🤝 Draw Sensitivity (0.70–1.35)**: Adjusts draw detection (`1.00` = standard; `1.15` = great for tight leagues).\n"
+            "- **⏳ Time Decay (0.85–1.00)**: Weights recent games higher (`0.94` = recommended; `1.00` = equal weight).\n"
+            "- **🎯 Min Prob (45–65%)**: Minimum probability required to trigger a bet (`50%` recommended, protected by weighted Kelly staking)."
+        )
 
     saved_algos = dict(u_data.get("custom_algos") or {})
     if isinstance(st.session_state.get("_local_custom_algos"), dict):
@@ -42,28 +66,35 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.session_state["_st_loaded_name"] = sel_edit
         st.session_state["st_algo_name"] = sel_edit
         g_load = {**DEFAULT_GENES, **saved_algos[sel_edit]}
-        st.session_state["st_win"] = int(g_load["window"])
-        st.session_state["st_vnd"] = int(round(g_load["vnd_weight"] * 100))
-        st.session_state["st_home"] = float(g_load["home_boost"])
-        st.session_state["st_draw"] = float(g_load["draw_sens"])
-        st.session_state["st_dec"] = float(g_load["decay"])
-        st.session_state["st_minp"] = float(g_load["min_prob"])
+        st.session_state["st_win"] = int(_clamp(g_load["window"], 5, 16, 10))
+        st.session_state["st_vnd"] = int(_clamp(round(float(g_load["vnd_weight"]) * 100), 0, 100, 60))
+        st.session_state["st_home"] = _clamp(g_load["home_boost"], 0.80, 1.50, 1.15)
+        st.session_state["st_draw"] = _clamp(g_load["draw_sens"], 0.70, 1.35, 1.00)
+        st.session_state["st_dec"] = _clamp(g_load["decay"], 0.85, 1.00, 0.94)
+        st.session_state["st_minp"] = _clamp(g_load["min_prob"], 45.0, 65.0, 50.0)
+
+    v_win = int(_clamp(st.session_state.get("st_win"), 5, 16, 10))
+    v_vnd = int(_clamp(st.session_state.get("st_vnd"), 0, 100, 60))
+    v_home = _clamp(st.session_state.get("st_home"), 0.80, 1.50, 1.15)
+    v_draw = _clamp(st.session_state.get("st_draw"), 0.70, 1.35, 1.00)
+    v_dec = _clamp(st.session_state.get("st_dec"), 0.85, 1.00, 0.94)
+    v_minp = _clamp(st.session_state.get("st_minp"), 45.0, 65.0, 50.0)
+    st.session_state["st_minp"] = v_minp
 
     with st.form("st_studio_form", border=True):
         algo_name_in = st.text_input("🏷️ Nom de ton algorithme" if fr else "🏷️ Algorithm name", value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"))
         c1, c2 = st.columns(2, vertical_alignment="bottom")
-        win_n = c1.number_input("📅 Fenêtre (5–16m)" if fr else "📅 Window (5–16m)", 5, 16, int(st.session_state.get("st_win") or 10), step=1, help="Nombre de derniers matchs analysés (5 à 16)." if fr else "Recent matches analyzed (5 to 16).")
-        vnd_pct = c2.number_input("⚖️ Poids V/N/D (0–100%)" if fr else "⚖️ W/D/L (0–100%)", 0, 100, int(st.session_state.get("st_vnd") if st.session_state.get("st_vnd") is not None else 60), step=5, help="Poids des résultats V/N/D face aux buts." if fr else "Weight of W/D/L results vs goals.")
+        win_n = c1.number_input("📅 Fenêtre (5–16m)" if fr else "📅 Window (5–16m)", 5, 16, value=v_win, step=1)
+        vnd_pct = c2.number_input("⚖️ Poids V/N/D (0–100%)" if fr else "⚖️ W/D/L (0–100%)", 0, 100, value=v_vnd, step=5)
 
         c3, c4 = st.columns(2, vertical_alignment="bottom")
-        home_b = c3.number_input("🏠 Avantage Dom. (0.8–1.5)" if fr else "🏠 Home Boost (0.8–1.5)", 0.80, 1.50, float(st.session_state.get("st_home") or 1.15), step=0.05, format="%.2f", help="Bonus terrain domicile (1.00 = neutre)." if fr else "Home advantage multiplier (1.00 = neutral).")
-        draw_s = c4.number_input("🤝 Sensibilité Nul (0.7–1.35)" if fr else "🤝 Draw Sens. (0.7–1.35)", 0.70, 1.35, float(st.session_state.get("st_draw") or 1.00), step=0.05, format="%.2f", help="Sensibilité aux matchs nuls (1.00 = normal)." if fr else "Draw sensitivity (1.00 = normal).")
+        home_b = c3.number_input("🏠 Avantage Dom. (0.8–1.5)" if fr else "🏠 Home Boost (0.8–1.5)", 0.80, 1.50, value=v_home, step=0.05, format="%.2f")
+        draw_s = c4.number_input("🤝 Sensibilité Nul (0.7–1.35)" if fr else "🤝 Draw Sens. (0.7–1.35)", 0.70, 1.35, value=v_draw, step=0.05, format="%.2f")
 
         c5, c6 = st.columns(2, vertical_alignment="bottom")
-        decay = c5.number_input("⏳ Oubli (0.85–1.00)" if fr else "⏳ Decay (0.85–1.00)", 0.85, 1.00, float(st.session_state.get("st_dec") or 0.94), step=0.01, format="%.2f", help="0.90 privilégie les derniers matchs, 1.00 pèse tout à égalité." if fr else "0.90 favors recent matches, 1.00 weights equally.")
-        min_p = c6.number_input("🎯 Proba min (45–65%)" if fr else "🎯 Min Prob (45–65%)", 45.0, 65.0, float(st.session_state.get("st_minp") or 50.0), step=1.0, format="%.1f", help="Seuil minimal autorisé : 45 % à 65 % (50 % recommandé)." if fr else "Allowed range: 45% to 65% (50% recommended).")
+        decay = c5.number_input("⏳ Oubli (0.85–1.00)" if fr else "⏳ Decay (0.85–1.00)", 0.85, 1.00, value=v_dec, step=0.01, format="%.2f")
+        min_p = c6.number_input("🎯 Proba min (45–65%)" if fr else "🎯 Min Prob (45–65%)", 45.0, 65.0, value=v_minp, step=1.0, format="%.1f")
 
-        st.caption("ℹ️ **Guide rapide :** **Proba min** doit être comprise entre **45 % et 65 %** (50 % recommandé). Les plages autorisées sont indiquées entre parenthèses." if fr else "ℹ️ **Quick guide:** **Min Prob** must be between **45% and 65%** (50% recommended). Allowed ranges are shown in parentheses.")
         lig_test = st.selectbox("🏟️ Ligue de test (150 matchs)" if fr else "🏟️ Test league (150 matches)", list(CHAMPIONNATS.keys()), key="st_test_lig")
 
         fb1, fb2 = st.columns(2)
@@ -72,12 +103,12 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
     algo_name = str(algo_name_in or "").strip()
     genes_cur = {
-        "window": int(win_n if win_n is not None else 10),
-        "vnd_weight": round(float(vnd_pct if vnd_pct is not None else 60) / 100.0, 2),
-        "home_boost": round(float(home_b if home_b is not None else 1.15), 2),
-        "draw_sens": round(float(draw_s if draw_s is not None else 1.00), 2),
-        "decay": round(float(decay if decay is not None else 0.94), 2),
-        "min_prob": round(float(min_p if min_p is not None else 50.0), 1),
+        "window": int(_clamp(win_n, 5, 16, 10)),
+        "vnd_weight": round(_clamp(vnd_pct, 0, 100, 60) / 100.0, 2),
+        "home_boost": round(_clamp(home_b, 0.80, 1.50, 1.15), 2),
+        "draw_sens": round(_clamp(draw_s, 0.70, 1.35, 1.00), 2),
+        "decay": round(_clamp(decay, 0.85, 1.00, 0.94), 2),
+        "min_prob": round(_clamp(min_p, 45.0, 65.0, 50.0), 1),
     }
 
     if sub_test or sub_save:
@@ -118,4 +149,4 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.button("🗑️ Supprimer ce modèle" if fr else "🗑️ Delete this model", use_container_width=True, key="st_btn_del", on_click=_on_del_click)
 
     render_json_box(db, ukey, saved_algos, algo_name, genes_cur, fr)
-        
+
