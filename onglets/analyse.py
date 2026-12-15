@@ -113,11 +113,12 @@ def render_analyse(*args):
         st.session_state["ana_ko_in"] = str(st.session_state.get("_keep_kickoff", "") or "")
 
     with st.form(f"ana_form_{code_fd}_{eq1}_{eq2}", clear_on_submit=False):
+        st.info(f"🧠 **{'Moteur actif' if fr else 'Active engine'} :** `{algo}`")
         k1, kn, k2 = st.columns(3)
         c1_b, cn_b, c2_b = k1.number_input("Cote 1" if fr else "Odds 1", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05), kn.number_input("Cote N" if fr else "Odds X", 1.01, 50.0, value=kcn, placeholder="3.30", step=0.05), k2.number_input("Cote 2" if fr else "Odds 2", 1.01, 50.0, value=kc2, placeholder="3.40", step=0.05)
         ko_in = st.text_input("🕒 Coup d'envoi" if fr else "🕒 Kickoff", key="ana_ko_in", placeholder="09/12 21:00")
         dnb = st.toggle("🔄 Remboursé si Nul" if fr else "🔄 Draw No Bet (DNB)", False)
-        submitted = st.form_submit_button("🚀 Lancer l'analyse & trouver les cotes avantageuses" if fr else "🚀 Run analysis & detect Value Bets", type="primary", use_container_width=True)
+        submitted = st.form_submit_button(f"🚀 {'Analyser avec' if fr else 'Analyze with'} {algo}", type="primary", use_container_width=True)
 
     if submitted:
         if not (c1_b and cn_b and c2_b): st.warning("⚠️ Saisis les 3 cotes avant de valider." if fr else "⚠️ Enter all 3 odds before submitting."); return
@@ -136,4 +137,4 @@ def render_analyse(*args):
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2: render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
-    
+        
