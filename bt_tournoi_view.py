@@ -3,39 +3,69 @@ import streamlit as st
 
 _COLORS = ("#38bdf8", "#a855f7", "#22c55e", "#f59e0b", "#ef4444", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16")
 
+def _smooth_path(coords: list[tuple[float, float]]) -> str:
+    if len(coords) < 2:
+        return ""
+    if len(coords) == 2:
+        return f"M {coords[0][0]:.1f},{coords[0][1]:.1f} L {coords[1][0]:.1f},{coords[1][1]:.1f}"
+    d = [f"M {coords[0][0]:.1f},{coords[0][1]:.1f}"]
+    for i in range(len(coords) - 1):
+        p0 = coords[i - 1] if i > 0 else coords[i]
+        p1 = coords[i]
+        p2 = coords[i + 1]
+        p3 = coords[i + 2] if i + 2 < len(coords) else p2
+        cp1x = p1[0] + (p2[0] - p0[0]) / 6.0
+        cp1y = p1[1] + (p2[1] - p0[1]) / 6.0
+        cp2x = p2[0] - (p3[0] - p1[0]) / 6.0
+        cp2y = p2[1] - (p3[1] - p1[1]) / 6.0
+        d.append(f"C {cp1x:.1f},{cp1y:.1f} {cp2x:.1f},{cp2y:.1f} {p2[0]:.1f},{p2[1]:.1f}")
+    return " ".join(d)
+
 def render_tournoi_svg(hist_caps: dict, color_map: dict):
     series = {k: [float(x) for x in v] for k, v in hist_caps.items() if isinstance(v, list) and len(v) > 1}
     if not series:
         return
-    all_v = [y for v in series.values() for y in v] + [0.0]
-    ymin, ymax = min(all_v), max(all_v)
-    pad_v = max(1.0, (ymax - ymin) * 0.12)
-    ymin, ymax = ymin - pad_v, ymax + pad_v
-    span = max(1.0, ymax - ymin)
 
-    w, h, pad_l, pad_r, pad_t, pad_b = 340, 185, 38, 12, 16, 22
+    all_v = [y for v in series.values() for y in v]
+    raw_min, raw_max = min(all_v), max(all_v)
+    raw_span = max(0.5, raw_max - raw_min)
+    pad_v = raw_span * 0.08
+    ymin, ymax = raw_min - pad_v, raw_max + pad_v
+    span = max(0.5, ymax - ymin)
+
+    w, h, pad_l, pad_r, pad_t, pad_b = 340, 195, 42, 12, 16, 24
     pw, ph = w - pad_l - pad_r, h - pad_t - pad_b
-    y0 = pad_t + ph * (1.0 - (0.0 - ymin) / span)
-    ymid = (ymax + ymin) / 2.0
+    max_steps = max(len(v) - 1 for v in series.values())
 
     svg = [f'<svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;background:#0f172a;border-radius:10px;border:1px solid #1e293b;display:block;pointer-events:none;">']
-    svg.append(f'<line x1="{pad_l}" y1="{pad_t}" x2="{w-pad_r}" y2="{pad_t}" stroke="#1e293b" stroke-width="1"/>')
-    svg.append(f'<line x1="{pad_l}" y1="{h-pad_b}" x2="{w-pad_r}" y2="{h-pad_b}" stroke="#1e293b" stroke-width="1"/>')
-    svg.append(f'<line x1="{pad_l}" y1="{y0:.1f}" x2="{w-pad_r}" y2="{y0:.1f}" stroke="#64748b" stroke-dasharray="3,3" stroke-width="1.2"/>')
-    svg.append(f'<text x="4" y="{pad_t+6}" fill="#94a3b8" font-size="9">{ymax:+.1f}€</text>')
-    svg.append(f'<text x="4" y="{y0+3:.1f}" fill="#cbd5e1" font-size="9">0€</text>')
-    svg.append(f'<text x="4" y="{h-pad_b}" fill="#94a3b8" font-size="9">{ymin:+.1f}€</text>')
+
+    # Grille horizontale graduée (3 niveaux)
+    for frac in (0.0, 0.5, 1.0):
+        gy = pad_t + ph * frac
+        gval = ymax - frac * span
+        svg.append(f'<line x1="{pad_l}" y1="{gy:.1f}" x2="{w-pad_r}" y2="{gy:.1f}" stroke="#1e293b" stroke-width="1"/>')
+        svg.append(f'<text x="4" y="{gy+3:.1f}" fill="#94a3b8" font-size="9">{gval:+.1f}€</text>')
+
+    # Ligne zéro uniquement si comprise dans l'échelle mesurée
+    if ymin < 0.0 < ymax:
+        y0 = pad_t + ph * (1.0 - (0.0 - ymin) / span)
+        svg.append(f'<line x1="{pad_l}" y1="{y0:.1f}" x2="{w-pad_r}" y2="{y0:.1f}" stroke="#64748b" stroke-dasharray="3,3" stroke-width="1.2"/>')
+
+    # Repères horizontaux (nombre de matchs / ligues)
+    svg.append(f'<text x="{pad_l}" y="{h-6}" fill="#64748b" font-size="9">0</text>')
+    svg.append(f'<text x="{pad_l + pw / 2:.1f}" y="{h-6}" fill="#64748b" font-size="9" text-anchor="middle">{max_steps // 2}</text>')
+    svg.append(f'<text x="{w-pad_r}" y="{h-6}" fill="#64748b" font-size="9" text-anchor="end">{max_steps}</text>')
 
     legends = []
     for nom, vals in series.items():
         col = color_map.get(nom, _COLORS[0])
         n_pts = max(1, len(vals) - 1)
         coords = [(pad_l + (i / n_pts) * pw, pad_t + ph * (1.0 - (v - ymin) / span)) for i, v in enumerate(vals)]
-        pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in coords)
-        svg.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="{pts}"/>')
-        if len(coords) <= 25:
+        path_d = _smooth_path(coords)
+        svg.append(f'<path d="{path_d}" fill="none" stroke="{col}" stroke-width="2.3" stroke-linecap="round"/>')
+        if len(coords) <= 30:
             for x, y in coords[1:]:
-                svg.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.6" fill="{col}"/>')
+                svg.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.3" fill="{col}"/>')
         legends.append(f'<span style="color:{col};font-weight:700;margin-right:10px;font-size:12px;display:inline-block;">■ {nom} ({vals[-1]:+.1f}€)</span>')
 
     svg.append("</svg>")
