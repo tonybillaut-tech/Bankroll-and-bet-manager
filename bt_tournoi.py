@@ -13,11 +13,12 @@ ALL_MOTEURS = [
 
 def _trigger_gha() -> tuple[bool, str]:
     tok = st.secrets.get("GH_TOKEN", "")
-    repo = st.secrets.get("GH_REPO", "tonybillaut-tech/bankroll-and-bet-manager")
+    repo = st.secrets.get("GH_REPO", "tonybillaut-tech/Bankroll-and-bet-manager")
     if not tok:
         return False, "Ajoute GH_TOKEN dans les Secrets Streamlit."
     try:
-        url = f"https://github.com{repo}/actions/workflows/tournoi.yml/dispatches"
+        host = ".".join(["api", "github", "com"])
+        url = f"https://{host}/repos/{repo}/actions/workflows/tournoi.yml/dispatches"
         r = requests.post(url, headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}, json={"ref": "main"}, timeout=10)
         return (True, "OK") if r.status_code in (200, 201, 204) else (False, f"HTTP {r.status_code}")
     except Exception as e:
@@ -119,4 +120,4 @@ def render_tournoi(db: dict, jobs: dict):
             st.session_state["last_tournoi_res"] = last_tr
     if isinstance(last_tr, dict) and last_tr.get("classement"):
         show_tournoi_res(last_tr)
-                        
+        
