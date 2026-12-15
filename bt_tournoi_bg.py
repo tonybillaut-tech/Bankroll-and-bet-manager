@@ -1,11 +1,14 @@
 import re, copy
-import pandas as pd
 import streamlit as st
 from datetime import datetime
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, get_v4_params, fetch_matches
 from bt_core import fetch_odds_df, simuler_duel_rapide
 from bt_tournoi_view import show_tournoi_res
+from ana_core import eval_match
+from tony_v1 import calc_tony_v1
+from tony_v2 import calc_tony_v2
+from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
 
 _CODE_TO_FD = {str(next(iter(v))): v for v in CHAMPIONNATS.values() if v}
 
@@ -16,78 +19,68 @@ def get_user_settled_bets(db: dict) -> list[dict]:
     paris = (db.get(ukey, {}) if ukey else {}).get("paris") or []
     return [p for p in paris if isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu")) and str(p.get("Code", "")) not in ("CUP", "MIX", "") and isinstance(p.get("Cotes3"), (list, tuple)) and len(p["Cotes3"]) >= 3]
 
-@st.cache_data(ttl=900, show_spinner=False)
-def _cached_virtual_df(sig: tuple) -> pd.DataFrame:
-    rows, cache = [], {}
-    for eq1, eq2, code, st_p, prono, c1, cn, c2 in sig:
-        if code not in _CODE_TO_FD: continue
-        if code not in cache:
-            try: cache[code] = fetch_matches(_CODE_TO_FD[code])[0]
-            except Exception: cache[code] = pd.DataFrame()
-        df_l = cache[code]
-        if df_l is None or len(df_l) < 15: continue
-        sub = df_l[(df_l["HomeTeam"] == eq1) & (df_l["AwayTeam"] == eq2)]
-        actual = str(sub.iloc[-1].get("FTR", "")).strip() if not sub.empty else ""
-        if actual not in ("H", "D", "A") and ("✅" in st_p or "Gagné" in st_p):
-            actual = "H" if ("(1)" in prono or f"Victoire {eq1}" in prono) else ("A" if ("(2)" in prono or f"Victoire {eq2}" in prono) else ("D" if ("(N)" in prono or "Nul" in prono) else ""))
-        if actual in ("H", "D", "A"):
-            rows.append({"HomeTeam": eq1, "AwayTeam": eq2, "FTHG": int(actual == "H"), "FTAG": int(actual == "A"), "FTR": actual, "B365H": c1, "B365D": cn, "B365A": c2})
-    if not rows: return pd.DataFrame()
-    base = cache.get(sig[0][2], pd.DataFrame()).head(60).copy()
-    for col, v in (("B365H", 2.25), ("B365D", 3.30), ("B365A", 3.10)):
-        if col not in base.columns: base[col] = v
-    return pd.concat([base, pd.DataFrame(rows)], ignore_index=True)
-
-def build_bankroll_virtual_league(bets: list[dict]) -> pd.DataFrame:
-    items = [(re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).split(" vs ", 1)[0].strip(), re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).split(" vs ", 1)[1].strip(), str(p.get("Code", "")), str(p.get("Statut", "")), str(p.get("Pronostic", "")), float(p["Cotes3"][0]), float(p["Cotes3"][1]), float(p["Cotes3"][2])) for p in bets if " vs " in re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", "")))]
-    return _cached_virtual_df(tuple(items)) if items else pd.DataFrame()
-
 def _build_snapshot(zone: str, dnb: bool, jouees: list, pending: list, moteurs: list, scores: dict, journees: list, hist_caps: dict) -> dict:
     sc_clean = {str(k): {"nom": str(d["nom"]), "pts": int(d["pts"]), "cap": round(float(d["cap"]), 2), "rois": [round(float(x), 1) for x in d["rois"]], "paris": int(d["paris"])} for k, d in scores.items()}
     cl = sorted([{"nom": d["nom"], "pts": d["pts"], "cap": d["cap"], "roi": round(sum(d["rois"]) / max(1, len(d["rois"])), 1), "paris": d["paris"]} for d in sc_clean.values()], key=lambda x: (x["pts"], x["cap"]), reverse=True)
     return {"zone": str(zone), "date": datetime.now().strftime("%d/%m/%Y à %H:%M"), "dnb": bool(dnb), "ligues": list(jouees), "pending_ligs": list(pending), "moteurs": [list(m) for m in moteurs], "scores": sc_clean, "classement": cl, "journees": list(journees), "hist_caps": copy.deepcopy(hist_caps), "in_progress": bool(pending)}
 
-def run_tournoi_worker(job: dict, db_snap: dict, moteurs: list, ligs: list, zone: str, dnb: bool, virt_df=None, resume_tr: dict = None):
-    try:
-        meta = db_snap.get("_v4_meta", {}) if isinstance(db_snap, dict) else {}
-        codes = tuple(k for k, _, _ in moteurs)
-        res_ok = isinstance(resume_tr, dict) and isinstance(resume_tr.get("scores"), dict)
-        scores = copy.deepcopy(resume_tr["scores"]) if res_ok else {k: {"nom": n, "pts": 0, "cap": 0.0, "rois": [], "paris": 0} for k, n, _ in moteurs}
-        journees, jouees = (list(resume_tr.get("journees") or []), list(resume_tr.get("ligues") or [])) if res_ok else ([], [])
-        hist_caps = copy.deepcopy(resume_tr["hist_caps"]) if (res_ok and isinstance(resume_tr.get("hist_caps"), dict)) else {n: [0.0] for _, n, _ in moteurs}
-        offset, tot_j, pts_bar = len(jouees), max(1, len(jouees) + len(ligs)), [len(moteurs) - 1 - i for i in range(len(moteurs))]
+def run_bankroll_tournoi(db: dict, moteurs: list, sel_bets: list) -> dict:
+    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
+    migrants = meta.get("_v9_migrants", [])
+    scores = {k: {"nom": n, "pts": 0, "cap": 100.0, "rois": [], "paris": 0, "mise": 0.0} for k, n, _ in moteurs}
+    hist_caps, cache, valid_n = {n: [0.0] for _, n, _ in moteurs}, {}, 0
 
-        for idx, lg in enumerate(ligs):
-            if job.get("stop"): job["run"] = False; return
-            cur = offset + idx + 1
-            job["pct"], job["msg"] = max(5, int(((cur - 0.8) / tot_j) * 100)), f"Ligue {cur}/{tot_j}"
-            try:
-                if str(lg).startswith("📋") and virt_df is not None and not virt_df.empty:
-                    dfw, v4c = virt_df, {"_v9_migrants": meta.get("_v9_migrants", [])}
-                else:
-                    fd = CHAMPIONNATS.get(lg)
-                    dfw = fetch_odds_df(fd) if fd else None
-                    if dfw is None or len(dfw) < 65: continue
-                    v4c = {**get_v4_params(db_snap, fd), "_v9_migrants": meta.get("_v9_migrants", [])}
-                sim = simuler_duel_rapide(dfw, 100.0, 10.0, dnb, codes, v4c, on_step=lambda f: job.update(pct=min(98, max(5, int(((offset + idx + f) / tot_j) * 100)))))
-            except Exception: continue
+    for p in sel_bets:
+        clean = re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).strip()
+        if " vs " not in clean: continue
+        eq1, eq2 = [x.strip() for x in clean.split(" vs ", 1)]
+        code = str(p.get("Code", ""))
+        if code not in _CODE_TO_FD: continue
+        if code not in cache:
+            try: cache[code] = fetch_matches(_CODE_TO_FD[code])[0]
+            except Exception: cache[code] = None
+        df_l = cache[code]
+        if df_l is None or len(df_l) < 15: continue
 
-            jouees.append(lg)
-            res_j = sorted([(sim[k][0], sim[k][1], sim[k][2], k, n, sh) for k, n, sh in moteurs if k in sim], key=lambda x: (x[0], x[1]), reverse=True)
-            for pos, (cf, rf, np, k, n, _) in enumerate(res_j):
-                scores[k]["pts"] += pts_bar[pos]; scores[k]["cap"] = round(scores[k]["cap"] + float(cf), 2); scores[k]["rois"].append(float(rf)); scores[k]["paris"] += int(np)
-                hist_caps.setdefault(n, [0.0]).append(round(scores[k]["cap"] - (100.0 * len(jouees)), 2))
-            journees.append(f"**{cur}. {lg}** : " + " | ".join(f"{sh} **{cf:.1f}€** (+{pts_bar[pos]}pt)" for pos, (cf, _, _, _, _, sh) in enumerate(res_j)))
+        sub = df_l[(df_l["HomeTeam"] == eq1) & (df_l["AwayTeam"] == eq2)]
+        actual = str(sub.iloc[-1].get("FTR", "")).strip() if not sub.empty else ""
+        if actual not in ("H", "D", "A") and ("✅" in str(p.get("Statut", "")) or "Gagné" in str(p.get("Statut", ""))):
+            pr = str(p.get("Pronostic", ""))
+            actual = "H" if ("(1)" in pr or f"Victoire {eq1}" in pr) else ("A" if ("(2)" in pr or f"Victoire {eq2}" in pr) else ("D" if ("(N)" in pr or "Nul" in pr) else ""))
+        if actual not in ("H", "D", "A"): continue
 
-            snap = _build_snapshot(zone, dnb, jouees, ligs[idx + 1:], moteurs, scores, journees, hist_caps)
-            job["res"] = snap
-            try:
-                fresh = load_db() or db_snap
-                if isinstance(fresh, dict): fresh.setdefault("_v4_meta", {})["_last_tournoi"] = snap; save_db(fresh)
-            except Exception: pass
+        cut_idx = int(sub.index[-1]) if not sub.empty else len(df_l)
+        df_b = df_l.iloc[:max(15, cut_idx)].reset_index(drop=True)
+        c1_o, cn_o, c2_o = float(p["Cotes3"][0]), float(p["Cotes3"][1]), float(p["Cotes3"][2])
+        valid_n += 1
+        v4c = {**meta.get(code, {}), "_v9_migrants": migrants}
+        dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
 
-        if len(jouees) == offset and ligs: job["res"] = _build_snapshot(zone, dnb, jouees, [], moteurs, scores, journees, hist_caps)
-        job["pct"], job["run"] = 100, False
-    except Exception as e:
-        job["err"], job["run"] = str(e), False
-                                                                        
+        for k, n, _ in moteurs:
+            if k == "TONY2":
+                tv2 = calc_tony_v2(df_b, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=scores[k]["cap"], tony_params=v4c.get("tony_v2_params"))
+                t1, tn, t2 = tv2["p1"] * 100.0, tv2["pn"] * 100.0, tv2["p2"] * 100.0
+            elif k == "TONY":
+                tv = calc_tony_v1(df_b, eq1, eq2, c1=c1_o, cn=cn_o, c2=c2_o, capital=scores[k]["cap"])
+                t1, tn, t2 = tv["p1"] * 100.0, tv["pn"] * 100.0, tv["p2"] * 100.0
+            else:
+                t1, tn, t2, _, _, _ = eval_match(k, df_b, eq1, eq2, c1_o, cn_o, c2_o, dg, qc, ac, v4c)
+
+            tot = max(1.0, t1 + tn + t2)
+            top_side, top_p, c_th, c_re = max([("H", t1, tot / max(1.0, t1), c1_o), ("D", tn, tot / max(1.0, tn), cn_o), ("A", t2, tot / max(1.0, t2), c2_o)], key=lambda x: x[1])
+            if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX and scores[k]["cap"] > 1.0:
+                cr_safe = max(1.01, c_re)
+                m = min(scores[k]["cap"], ((scores[k]["cap"] / 20.0) / (cr_safe - 1.0)) * (float(c_th) / cr_safe))
+                scores[k]["paris"] += 1
+                scores[k]["mise"] += m
+                scores[k]["cap"] += m * (cr_safe - 1.0) if actual == top_side else -m
+            hist_caps[n].append(round(scores[k]["cap"] - 100.0, 2))
+
+    if valid_n == 0: return {}
+    pts_bar = [len(moteurs) - 1 - i for i in range(len(moteurs))]
+    res_j = sorted([(scores[k]["cap"], ((scores[k]["cap"] - 100.0) / max(1.0, scores[k]["mise"])) * 100.0, scores[k]["paris"], k, n, sh) for k, n, sh in moteurs], key=lambda x: (x[0], x[1]), reverse=True)
+    for pos, (cf, rf, _, k, _, _) in enumerate(res_j):
+        scores[k]["pts"], scores[k]["rois"] = pts_bar[pos], [round(rf, 1)]
+    j_txt = [f"**1. Bankroll ({valid_n} matchs)** : " + " | ".join(f"{sh} **{cf:.1f}€** (+{pts_bar[pos]}pt)" for pos, (cf, _, _, _, _, sh) in enumerate(res_j))]
+    return _build_snapshot(f"📋 Bankroll ({valid_n} matchs)", False, ["Bankroll"], [], moteurs, scores, j_txt, hist_caps)
+                         
