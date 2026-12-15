@@ -6,15 +6,42 @@ from bt_core import fetch_odds_df, simuler_duel_rapide
 
 def show_tournoi_res(tr: dict):
     nb_j = len(tr.get("journees", [])) or 1
+    en_cours = bool(tr.get("in_progress", False))
     with st.container(border=True):
-        st.markdown(f"**🏆 Classement Final ({nb_j} {'ligue' if nb_j == 1 else 'ligues'})**")
-        st.caption(f"💾 Dernière simulation : **{tr.get('zone', '🇪🇺 Europe')}** le **{tr.get('date', '—')}** *(Remboursé si nul : {'Oui' if tr.get('dnb') else 'Non'})*")
+        titre = f"**⏳ Simulation en cours ({nb_j} {'ligue' if nb_j == 1 else 'ligues'} traitées)**" if en_cours else f"**🏆 Classement Final ({nb_j} {'ligue' if nb_j == 1 else 'ligues'})**"
+        st.markdown(titre)
+        st.caption(f"💾 Sauvegarde auto : **{tr.get('zone', '🇪🇺 Europe')}** le **{tr.get('date', '—')}** *(Remboursé si nul : {'Oui' if tr.get('dnb') else 'Non'})*")
         for rk, r in enumerate(tr.get("classement", []), 1):
             med = "🥇" if rk == 1 else ("🥈" if rk == 2 else ("🥉" if rk == 3 else f"{rk}️⃣"))
             st.markdown(f"{med} **{r['nom']}** — **{r['pts']} pts** *(Capital : **{r['cap']} €** • Rendement moy. : **{r['roi']:+.1f}%** • {r['paris']} paris)*")
         with st.expander(f"📋 Détail par championnat ({nb_j})", expanded=(nb_j == 1)):
             for j_txt in tr.get("journees", []):
                 st.write(j_txt)
+
+def _build_snapshot(zone_lbl: str, t_dnb: bool, ligues_jouees: list, scores: dict, journees_txt: list, in_progress: bool) -> dict:
+    cl = sorted(
+        [
+            {
+                "nom": d["nom"],
+                "pts": d["pts"],
+                "cap": round(d["cap"], 2),
+                "roi": round(sum(d["rois"]) / max(1, len(d["rois"])), 1),
+                "paris": d["paris"],
+            }
+            for d in scores.values()
+        ],
+        key=lambda x: (x["pts"], x["cap"]),
+        reverse=True,
+    )
+    return {
+        "zone": zone_lbl,
+        "date": datetime.now().strftime("%d/%m/%Y à %H:%M"),
+        "dnb": t_dnb,
+        "ligues": ligues_jouees,
+        "classement": cl,
+        "journees": journees_txt,
+        "in_progress": in_progress,
+    }
 
 def run_tournoi_worker(job: dict, db_snap: dict, moteurs_actifs: list, ligs: list, zone_lbl: str, t_dnb: bool):
     try:
@@ -55,22 +82,22 @@ def run_tournoi_worker(job: dict, db_snap: dict, moteurs_actifs: list, ligs: lis
                 ligne_j.append(f"{sh} **{c_f:.1f}€** (+{pts_bar[pos]}pt)")
             journees_txt.append(f"**{idx+1}. {lg}** : " + " | ".join(ligne_j))
 
+            # Sauvegarde intermédiaire dans Supabase après chaque ligue
+            is_last = (idx == tot_j - 1)
+            snap_step = _build_snapshot(zone_lbl, t_dnb, ligues_jouees, scores, journees_txt, in_progress=not is_last)
+            job["res"] = snap_step
+            fresh = load_db() or db_snap
+            if isinstance(fresh, dict):
+                fresh.setdefault("_v4_meta", {})["_last_tournoi"] = snap_step
+                save_db(fresh)
+
         if job.get("stop"):
             job["run"] = False
             return
 
-        cl = sorted([{"nom": d["nom"], "pts": d["pts"], "cap": round(d["cap"], 2), "roi": round(sum(d["rois"]) / max(1, len(d["rois"])), 1), "paris": d["paris"]} for d in scores.values()], key=lambda x: (x["pts"], x["cap"]), reverse=True)
-        tr_snap = {"zone": zone_lbl, "date": datetime.now().strftime("%d/%m/%Y à %H:%M"), "dnb": t_dnb, "ligues": ligues_jouees, "classement": cl, "journees": journees_txt}
-
-        fresh = load_db() or db_snap
-        if isinstance(fresh, dict):
-            fresh.setdefault("_v4_meta", {})["_last_tournoi"] = tr_snap
-            save_db(fresh)
-
-        job["res"] = tr_snap
         job["pct"] = 100
         job["run"] = False
     except Exception as e:
         job["err"] = str(e)
         job["run"] = False
-          
+                
