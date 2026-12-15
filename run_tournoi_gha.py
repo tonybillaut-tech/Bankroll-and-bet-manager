@@ -41,19 +41,24 @@ def main():
             scores[k]["rois"].append(float(rf))
             scores[k]["paris"] += int(np)
             hist_caps.setdefault(n, [0.0]).append(round(scores[k]["cap"] - (100.0 * len(jouees)), 2))
-        journees.append(f"**{idx+1}. {lg}** : " + " | ".join(f"{sh} **{cf:.1f}€** (+{pts_bar[pos]}pt)" for pos, (cf, _, _, _, _, sh) in enumerate(res_j)))
+        journees.append(f"**{len(jouees)}. {lg}** : " + " | ".join(f"{sh} **{cf:.1f}€** (+{pts_bar[pos]}pt)" for pos, (cf, _, _, _, _, sh) in enumerate(res_j)))
 
-        is_last = (idx == tot_j - 1)
-        snap = _build_snapshot(zone, dnb, jouees, [] if is_last else ligs[idx + 1:], moteurs, scores, journees, hist_caps)
+        snap = _build_snapshot(zone, dnb, jouees, ligs[idx + 1:], moteurs, scores, journees, hist_caps)
         fresh = (load_db() or {}).get("_v4_meta", {})
         if isinstance(fresh, dict):
             fresh["_last_tournoi"] = snap
-            if is_last:
-                fresh.pop("_pending_tournoi", None)
             push_sb(fresh)
+
+    # Clôture définitive même si les dernières ligues tirées au sort ont été ignorées
+    final_snap = _build_snapshot(zone, dnb, jouees, [], moteurs, scores, journees, hist_caps)
+    fresh = (load_db() or {}).get("_v4_meta", {})
+    if isinstance(fresh, dict):
+        fresh["_last_tournoi"] = final_snap
+        fresh.pop("_pending_tournoi", None)
+        push_sb(fresh)
 
     print("🏆 Tournoi terminé sur GitHub Actions !", flush=True)
 
 if __name__ == "__main__":
     main()
-      
+    
