@@ -15,6 +15,7 @@ def _poll_tournoi_progress(jobs: dict):
     else:
         st.rerun()
 
+@st.fragment
 def render_tournoi(db: dict, jobs: dict):
     all_moteurs = [
         ("V9", "🧬 V9", "🧬V9"), ("V8", "🌌 V8", "🌌V8"), ("V7", "👑 V7", "👑V7"), ("V6", "⚛️ V6", "⚛️V6"), ("V5", "🦖 V5", "🦖V5"),
@@ -33,7 +34,7 @@ def render_tournoi(db: dict, jobs: dict):
                 active = code in sel_codes
                 if cols[idx].button(lbl, type="primary" if active else "secondary", use_container_width=True, key=f"t_btn_{code}"):
                     sel_codes.discard(code) if active else sel_codes.add(code)
-                    st.rerun()
+                    st.rerun(scope="fragment")
 
         mode_lig = st.selectbox("🏟️ Mode", ["🎯 Ligue simple", f"🎲 Aléatoire (2 à {tot_ligues} ligues)", "📋 Historique Bankroll"], label_visibility="collapsed", key="t_fmt_sel")
         lig_cible, nb_rand, sel_bk_bets = None, 5, []
@@ -57,7 +58,7 @@ def render_tournoi(db: dict, jobs: dict):
             _poll_tournoi_progress(jobs)
             if st.button("⏹️ Arrêter", use_container_width=True, key="stop_tournoi"):
                 cur_t["stop"], cur_t["run"] = True, False
-                st.rerun()
+                st.rerun(scope="fragment")
             return
 
         if st.button("🚀 Lancer le Tournoi", type="primary", use_container_width=True, key="btn_start_tournoi"):
@@ -84,7 +85,7 @@ def render_tournoi(db: dict, jobs: dict):
             job_obj = {"run": True, "stop": False, "pct": 5, "msg": "Initialisation...", "res": None, "err": ""}
             jobs["active_tournoi"] = job_obj
             threading.Thread(target=run_tournoi_worker, args=(job_obj, dict(db), moteurs_actifs, ligs, zone_lbl, False, df_virt), daemon=False).start()
-            st.rerun()
+            st.rerun(scope="fragment")
 
     if isinstance(cur_t, dict) and cur_t.get("err"): st.error(f"⚠️ Erreur Tournoi : {cur_t['err']}")
     if isinstance(cur_t, dict) and isinstance(cur_t.get("res"), dict): st.session_state["last_tournoi_res"] = cur_t["res"]
