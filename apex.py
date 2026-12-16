@@ -4,11 +4,20 @@ from symbolic_gp import _rand_tree, tree_size, eval_tree, mutate_tree, crossover
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
 
 DEFAULT_GP_CFG = {
-    "mode": "symbolic_gp",
-    "tree_h": ["-", ["+", "v1", "d2"], "vd1"],
+    "mode": "symbolic_gp_sym",
+    "tree_win": ["-", ["+", "v1", "d2"], "vd1"],
     "tree_d": ["*", ["+", "n1", "n2"], "0.5"],
-    "tree_a": ["-", ["+", "v2", "d1"], "ve2"],
+    "home_bias": 0.25,
 }
+
+def _mirror_env(env: dict) -> dict:
+    return {
+        "v1": env["v2"], "n1": env["n2"], "d1": env["d2"],
+        "v2": env["v1"], "n2": env["n1"], "d2": env["d1"],
+        "vd1": env["ve2"], "ve2": env["vd1"],
+        "gf1": env["gf2"], "ga1": env["ga2"],
+        "gf2": env["gf1"], "ga2": env["ga1"],
+    }
 
 def _scores_to_probs(sh: float, sd: float, sa: float) -> tuple[float, float, float]:
     vals = [max(-8.0, min(8.0, float(x))) for x in (sh, sd, sa)]
@@ -16,17 +25,22 @@ def _scores_to_probs(sh: float, sd: float, sa: float) -> tuple[float, float, flo
     tot = max(1e-6, sum(exps))
     return exps[0] / tot, exps[1] / tot, exps[2] / tot
 
+def _eval_pair(cfg: dict, env: dict, env_m: dict) -> tuple[float, float, float]:
+    tw = cfg.get("tree_win", DEFAULT_GP_CFG["tree_win"])
+    td = cfg.get("tree_d", DEFAULT_GP_CFG["tree_d"])
+    hb = float(cfg.get("home_bias", 0.25))
+    sh = eval_tree(tw, env) + hb
+    sa = eval_tree(tw, env_m)
+    sd = eval_tree(td, env)
+    return _scores_to_probs(sh, sd, sa)
+
 def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=None, apex_params=None, pre_v5=None, pre_v6=None):
     if df is None or len(df) < 10 or not home_team or not away_team:
         return None
 
-    cfg = apex_params if (isinstance(apex_params, dict) and apex_params.get("mode") == "symbolic_gp") else DEFAULT_GP_CFG
+    cfg = apex_params if (isinstance(apex_params, dict) and apex_params.get("mode") == "symbolic_gp_sym") else DEFAULT_GP_CFG
     env = extract_match_features(df, home_team, away_team)
-    sh = eval_tree(cfg.get("tree_h", DEFAULT_GP_CFG["tree_h"]), env)
-    sd = eval_tree(cfg.get("tree_d", DEFAULT_GP_CFG["tree_d"]), env)
-    sa = eval_tree(cfg.get("tree_a", DEFAULT_GP_CFG["tree_a"]), env)
-
-    p1, pn, p2 = _scores_to_probs(sh, sd, sa)
+    p1, pn, p2 = _eval_pair(cfg, env, _mirror_env(env))
     lam_h = round(max(0.4, min(3.5, 1.35 + (p1 - p2) * 1.1)), 2)
     lam_a = round(max(0.4, min(3.5, 1.15 + (p2 - p1) * 1.1)), 2)
 
@@ -36,14 +50,14 @@ def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=No
         "p2": round(p2, 4),
         "lam_h": lam_h,
         "lam_a": lam_a,
-        "w_d": round(float(tree_size(cfg.get("tree_h", []))) / 20.0, 2),
+        "w_d": round(float(tree_size(cfg.get("tree_win", []))) / 20.0, 2),
         "consensus": round(max(p1, pn, p2), 2),
         "rest_days": (None, None),
     }
 
 def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter=45):
     if df is None or len(df) < 55:
-        fb = seed_apex if (isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp") else dict(DEFAULT_GP_CFG)
+        fb = seed_apex if (isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp_sym") else dict(DEFAULT_GP_CFG)
         return fb, 0.0, 0
 
     sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(160).reset_index(drop=True)
@@ -54,13 +68,13 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
         if row["FTR"] not in ("H", "D", "A"):
             continue
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
-        cache.append((row["FTR"], c1_o, cn_o, c2_o, extract_match_features(sub.iloc[:i], row["HomeTeam"], row["AwayTeam"])))
+        env = extract_match_features(sub.iloc[:i], row["HomeTeam"], row["AwayTeam"])
+        cache.append((row["FTR"], c1_o, cn_o, c2_o, env, _mirror_env(env)))
 
     def _eval_ind(ind):
         cap, mise_tot, paris, gagnes = 100.0, 0.0, 0, 0
-        th, td, ta = ind["tree_h"], ind["tree_d"], ind["tree_a"]
-        for ftr, c1_o, cn_o, c2_o, env in cache:
-            p1, pn, p2 = _scores_to_probs(eval_tree(th, env), eval_tree(td, env), eval_tree(ta, env))
+        for ftr, c1_o, cn_o, c2_o, env, env_m in cache:
+            p1, pn, p2 = _eval_pair(ind, env, env_m)
             side, top_p, c_th, c_re = max([("H", p1 * 100.0, 1.0 / max(0.01, p1), c1_o), ("D", pn * 100.0, 1.0 / max(0.01, pn), cn_o), ("A", p2 * 100.0, 1.0 / max(0.01, p2), c2_o)], key=lambda x: x[1])
             if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
                 cr_s = max(1.01, c_re)
@@ -76,17 +90,22 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
             return -25.0, 0.0, paris
         roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0
         wr = (gagnes / paris) * 100.0
-        bloat_pen = 0.35 * (tree_size(th) + tree_size(td) + tree_size(ta))
+        bloat_pen = 0.40 * (tree_size(ind["tree_win"]) + tree_size(ind["tree_d"]))
         return roi + (wr - 50.0) * 0.35 - bloat_pen, round(roi, 1), paris
 
     rng = np.random.default_rng()
     pop = [dict(DEFAULT_GP_CFG)]
-    if isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp":
+    if isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp_sym":
         pop.append(dict(seed_apex))
 
     pop_sz = max(16, min(32, int(n_iter)))
     while len(pop) < pop_sz:
-        pop.append({"mode": "symbolic_gp", "tree_h": _rand_tree(rng, 0, 3), "tree_d": _rand_tree(rng, 0, 2), "tree_a": _rand_tree(rng, 0, 3)})
+        pop.append({
+            "mode": "symbolic_gp_sym",
+            "tree_win": _rand_tree(rng, 0, 3),
+            "tree_d": _rand_tree(rng, 0, 2),
+            "home_bias": round(float(np.clip(rng.normal(0.25, 0.25), -0.30, 0.90)), 3),
+        })
 
     best_ind, best_sc, best_roi, best_p = dict(DEFAULT_GP_CFG), -999.0, 0.0, 0
     n_gens = 1 if n_iter <= 2 else 8
@@ -104,14 +123,15 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
         next_p = [dict(e) for e in elites]
         while len(next_p) < pop_sz:
             p1_e, p2_e = elites[int(rng.integers(0, len(elites)))], elites[int(rng.integers(0, len(elites)))]
+            hb_c = 0.5 * (float(p1_e.get("home_bias", 0.25)) + float(p2_e.get("home_bias", 0.25))) + float(rng.normal(0.0, 0.08))
             child = {
-                "mode": "symbolic_gp",
-                "tree_h": mutate_tree(crossover_tree(p1_e["tree_h"], p2_e["tree_h"], rng), rng, 3),
+                "mode": "symbolic_gp_sym",
+                "tree_win": mutate_tree(crossover_tree(p1_e["tree_win"], p2_e["tree_win"], rng), rng, 3),
                 "tree_d": mutate_tree(crossover_tree(p1_e["tree_d"], p2_e["tree_d"], rng), rng, 2),
-                "tree_a": mutate_tree(crossover_tree(p1_e["tree_a"], p2_e["tree_a"], rng), rng, 3),
+                "home_bias": round(float(np.clip(hb_c, -0.30, 0.90)), 3),
             }
             next_p.append(child)
         pop = next_p
 
     return best_ind, best_roi, best_p
-    
+                    
