@@ -104,7 +104,9 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
             elif a == "V5": t3v, t3n, t3d = p5[:3]
             elif a == "V4": t3v, t3n, t3d = p4[:3]
             elif a == "V3": t3v, t3n, t3d = calc_v3_dixon_coles(df_w.iloc[:max(25, (i // 20) * 20)], h, aw)[:3]
-            else: t3v, t3n, t3d = calc_v2(df_w.iloc[:i], h, aw)[:3]
+            else:
+                v2_r = calc_v2(df_w.iloc[:i], h, aw)[:3]
+                t3v, t3n, t3d = (v2_r[0] * 100.0, v2_r[1] * 100.0, v2_r[2] * 100.0) if sum(v2_r) <= 1.5 else v2_r
 
             tot = max(1.0, t3v + t3n + t3d)
             top_p = max(t3v, t3d) if dnb else max(t3v, t3n, t3d)
@@ -135,5 +137,4 @@ def entrainer_csv(db, df, cap_init, marge_pct, dnb):
     gn_list = [round(float(x), 4) for x in gn_g]
     tv2_p, _, _ = evolve_tony_v2(df, seed_params=old_cfg.get("tony_v2_params"), n_iter=20, n_gen_evo=8)
     res = simuler_duel_rapide(df, cap_init, marge_pct, dnb, ("V4", "V5", "V6", "V7", "V8", "V9", "TONY2"), {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "tony_v2_params": list(tv2_p), "_v9_migrants": migrants})
-    db["_v4_meta"]["CUSTOM_CSV"] = {**meta_t, "oracle_params": or_cfg, "genesis_genes": gn_list, "tony_v2_params": list(tv2_p), "trained": True, "roi_bt": res["V4"][1], "darwin_roi": res["V5"][1], "quant_roi": res["V6"][1], "apex_roi": res["V7"][1], "oracle_roi": res["V8"][1], "genesis_roi": res["V9"][1], "tony_v2_roi": res["TONY2"][1]}
-                                 
+        
