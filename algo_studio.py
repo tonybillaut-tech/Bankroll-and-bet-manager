@@ -5,6 +5,18 @@ from algo_studio_io import mobile_download_link
 from algo_studio_lab import optimize_custom_algo, replay_custom_on_bankroll
 from algo_studio_res import clamp_val, apply_genes_to_state, reset_studio_fields, render_studio_results_and_actions
 
+def _pick_no_kb(titre: str, opts: list, key: str) -> str:
+    if key not in st.session_state or st.session_state[key] not in opts:
+        st.session_state[key] = opts[0]
+    cur = st.session_state[key]
+    with st.expander(f"{titre} : {cur}", expanded=False):
+        cols = st.columns(2) if len(opts) > 10 else [st.container()]
+        for i, op in enumerate(opts):
+            if cols[i % len(cols)].button(op, key=f"b_{key}_{i}", type="primary" if cur == op else "secondary", use_container_width=True):
+                st.session_state[key] = op
+                st.rerun()
+    return st.session_state[key]
+
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Studio IA & Banc d'Essai" if fr else "### 🧬 AI Studio & Test Bench")
     st.caption(
@@ -22,7 +34,8 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
     opt_new = "✨ Nouveau modèle vierge" if fr else "✨ New blank model"
     c_sel, c_new = st.columns([3, 1], vertical_alignment="bottom")
-    sel_edit = c_sel.selectbox(f"📂 {'Mes algorithmes' if fr else 'My algorithms'} ({len(saved_algos)})", [opt_new] + list(saved_algos.keys()), key="st_edit_sel")
+    with c_sel:
+        sel_edit = _pick_no_kb(f"📂 {'Mes algorithmes' if fr else 'My algorithms'} ({len(saved_algos)})", [opt_new] + list(saved_algos.keys()), "st_edit_sel")
 
     def _on_new_click():
         reset_studio_fields(fr)
@@ -42,6 +55,8 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     v_dec = clamp_val(st.session_state.get("st_dec"), 0.85, 1.00, 0.94)
     v_minp = clamp_val(st.session_state.get("st_minp"), 45.0, 65.0, 50.0)
     st.session_state["st_minp"] = v_minp
+
+    lig_test = _pick_no_kb("🏟️ Ligue de calibration / test" if fr else "🏟️ Calibration / test league", list(CHAMPIONNATS.keys()), "st_test_lig")
 
     with st.form("st_studio_form", border=True):
         algo_name_in = st.text_input("🏷️ Nom de ton algorithme" if fr else "🏷️ Algorithm name", value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"))
@@ -69,8 +84,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         with c6:
             min_p = st.number_input("🎯 Proba minimale (%)" if fr else "🎯 Min Probability (%)", 45.0, 65.0, value=v_minp, step=1.0, format="%.1f", key="st_in_minp_v2")
             st.caption("Limites : **45.0 % à 65.0 %** (50.0 % conseillé)" if fr else "Limits: **45.0% to 65.0%** (50.0% advised)")
-
-        lig_test = st.selectbox("🏟️ Ligue de calibration / test" if fr else "🏟️ Calibration / test league", list(CHAMPIONNATS.keys()), key="st_test_lig")
 
         fb1, fb2 = st.columns(2)
         sub_opt = fb1.form_submit_button("✨ Optimiser (1 clic)" if fr else "✨ Auto-Optimize", use_container_width=True)
@@ -116,4 +129,4 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.session_state["st_last_bk"] = (algo_name or "Modèle Perso", bk_res)
 
     render_studio_results_and_actions(db, ukey, saved_algos, algo_name, genes_cur, sub_save, opt_new, fr)
-                                    
+        
