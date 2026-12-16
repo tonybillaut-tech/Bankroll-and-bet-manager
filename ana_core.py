@@ -74,8 +74,7 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
     if "V7" in algo:
         ax = predict_v7_apex(df_s, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac)
         if ax:
-            wd, cs = int(round(ax["w_d"] * 100)), int(round(ax["consensus"] * 100))
-            return _safe_probs((ax["p1"]*100.0, ax["pn"]*100.0, ax["p2"]*100.0, ax["lam_h"], ax["lam_a"], f"👑 Apex • Fusion : {wd}% 🦖 / {100-wd}% ⚛️ • Consensus : {cs}%"))
+            return _safe_probs((ax["p1"]*100.0, ax["pn"]*100.0, ax["p2"]*100.0, ax["lam_h"], ax["lam_a"], "🧪 V7 Symbolic • Programmation Génétique"))
     elif "V6" in algo:
         qr = predict_v6_quant(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, cloud_params=qc)
         if qr:
@@ -95,7 +94,7 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
     r7 = float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -996.0
     r8 = float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -995.0
     r9 = float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -994.0
-    top3 = sorted([(r4, "🤖 V4"), (r5, "🦖 V5"), (r6, "⚛️ V6"), (r7, "👑 V7"), (r8, "🌌 V8"), (r9, "🧬 V9")], reverse=True)[:3]
+    top3 = sorted([(r4, "🤖 V4"), (r5, "🦖 V5"), (r6, "⚛️ V6"), (r7, "🧪 V7"), (r8, "🌌 V8"), (r9, "🧬 V9")], reverse=True)[:3]
     out = []
     for roi_m, name_m in top3:
         t1, tn, t2, _, _, _ = eval_match(name_m, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c)
@@ -109,4 +108,4 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
         vb = (round(edge_top, 1), top_lbl, round(top_ct, 2), top_cr) if (edge_top >= 8.0 and top_cr >= 1.50) else None
         out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": vb})
     return out
-        
+                        
