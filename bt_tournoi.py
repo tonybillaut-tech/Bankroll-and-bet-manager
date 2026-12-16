@@ -25,12 +25,19 @@ def _trigger_gha() -> tuple[bool, str]:
 
 @st.fragment
 def render_tournoi(db: dict, jobs: dict):
+    all_codes = {c for c, _, _ in ALL_MOTEURS}
     if not isinstance(st.session_state.get("t_sel_codes"), set):
-        st.session_state["t_sel_codes"] = {"V9", "V8", "V7", "V5", "TONY2"}
+        st.session_state["t_sel_codes"] = set(all_codes)
     sel_codes, tot_ligues = st.session_state["t_sel_codes"], len(CHAMPIONNATS)
 
     with st.container(border=True):
-        st.markdown("**🏟️ Tournoi Multi-IA**")
+        c_tit, c_all = st.columns([3, 2])
+        c_tit.markdown("**🏟️ Tournoi Multi-IA**")
+        all_on = (sel_codes == all_codes)
+        if c_all.button("🧹 Tout vider" if all_on else "✅ Tous (10)", use_container_width=True, key="t_btn_toggle_all"):
+            st.session_state["t_sel_codes"] = set() if all_on else set(all_codes)
+            st.rerun(scope="fragment")
+
         for chunk in (ALL_MOTEURS[:5], ALL_MOTEURS[5:]):
             cols = st.columns(5)
             for idx, (code, lbl, _) in enumerate(chunk):
@@ -101,4 +108,4 @@ def render_tournoi(db: dict, jobs: dict):
             st.session_state["last_tournoi_res"] = last_tr
     if isinstance(last_tr, dict) and last_tr.get("classement"):
         show_tournoi_res(last_tr)
-            
+        
