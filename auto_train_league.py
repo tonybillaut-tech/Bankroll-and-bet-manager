@@ -75,7 +75,13 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
     pv3, rv3 = _eval_static_oos(df, split_idx, "v3")
     ptv1, rtv1 = _eval_static_oos(df, split_idx, "tv1")
 
-    bc, ba = max(GRILLE_V4, key=lambda ca: reliable_score(rt, pt) if (pt := simuler_v4(df_train, ca[0], ca[1], start_idx=45)[0]) >= 8 else -9999.0)
+    best_sc, best_r = -9999.0, GRILLE_V4[0]
+    for ct, at in GRILLE_V4:
+        pt, rt = simuler_v4(df_train, ct, at, start_idx=45)
+        sc = reliable_score(rt, pt) if pt >= 8 else (rt - 50.0)
+        if sc > best_sc:
+            best_sc, best_r = sc, (ct, at)
+    bc, ba = best_r
     bp, broi = simuler_v4(df, bc, ba, start_idx=split_idx)
     if old.get("trained") and not is_better(broi, bp, old.get("roi_bt"), old.get("paris_bt"), True):
         bc, ba, bp, broi = old.get("C", bc), old.get("alpha", ba), old.get("paris_bt", bp), float(old.get("roi_bt", broi))
@@ -124,4 +130,4 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
     rois = {"v2": rv2, "v3": rv3, "v4": round(float(broi), 1), "v5": fv5, "v6": fqr, "v7": faxr, "v8": forr, "v9": fgnr, "tv1": rtv1, "tv2": ftv2r}
     paris = int(pv2) + int(pv3) + int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp) + int(ptv1) + int(ftv2p)
     return meta_entry, rois, paris, rec_inc, deltas, ((reliable_score(fgnr, fgnp), fgn) if fgnp >= MIN_BETS_OOS else None)
-      
+                                                    
