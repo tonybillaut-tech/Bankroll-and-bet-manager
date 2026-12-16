@@ -15,7 +15,7 @@ def build_algo_choices(v4c: dict, custom_algos: dict, is_pro: bool, fr: bool) ->
     if is_pro:
         pool.extend([
             ("V6", "⚛️ V6 Quant", float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0),
-            ("V7", "👑 V7 Apex", float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0),
+            ("V7", "🧪 V7 Symbolic", float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0),
             ("V8", "🌌 V8 Oracle", float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0),
             ("V9", "🧬 V9 Genesis", float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0),
         ])
