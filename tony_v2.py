@@ -3,6 +3,8 @@ import streamlit as st
 from sizing import PROB_MIN_PCT
 from tony_v2_evo import DEF_TONY_V2, tony_v2_raw, evolve_tony_v2
 
+_DEF_TONY_V2 = DEF_TONY_V2
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def _evolve_tony_cached(df_hash: str, sub: pd.DataFrame):
     g, _, _ = evolve_tony_v2(sub, n_iter=20, n_gen_evo=8)
