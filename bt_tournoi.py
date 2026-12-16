@@ -6,7 +6,7 @@ from moteur import CHAMPIONNATS
 from bt_tournoi_bg import show_tournoi_res, get_user_settled_bets
 
 ALL_MOTEURS = [
-    ("V9", "🧬 V9", "🧬V9"), ("V8", "🌌 V8", "🌌V8"), ("V7", "👑 V7", "👑V7"), ("V6", "⚛️ V6", "⚛️V6"), ("V5", "🦖 V5", "🦖V5"),
+    ("V9", "🧬 V9", "🧬V9"), ("V8", "🌌 V8", "🌌V8"), ("V7", "🧪 V7", "🧪V7"), ("V6", "⚛️ V6", "⚛️V6"), ("V5", "🦖 V5", "🦖V5"),
     ("V4", "🤖 V4", "🤖V4"), ("V3", "🧬 V3", "🧬V3"), ("V2", "⚡ V2", "⚡V2"), ("TONY2", "🧬 Tv2", "🧬Tv2"), ("TONY", "📐 Tv1", "📐Tv1"),
 ]
 
@@ -101,4 +101,4 @@ def render_tournoi(db: dict, jobs: dict):
             st.session_state["last_tournoi_res"] = last_tr
     if isinstance(last_tr, dict) and last_tr.get("classement"):
         show_tournoi_res(last_tr)
-                    
+            
