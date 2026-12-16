@@ -52,7 +52,7 @@ def fetch_data(fd_code, csv_code):
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
         try:
-            r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=(5, 12))
+            r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=(8, 25))
             if r.status_code == 200:
                 df = _prep_df(r.content.decode("utf-8", errors="replace"))
                 if len(df) >= 65: return df, True
@@ -61,7 +61,7 @@ def fetch_data(fd_code, csv_code):
         dfs = []
         for s in _saisons_auto():
             try:
-                r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=(5, 12))
+                r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=(8, 25))
                 if r.status_code == 200:
                     d_s = _prep_df(r.content.decode("cp1252", errors="replace"))
                     if not d_s.empty: dfs.append(d_s)
@@ -71,7 +71,7 @@ def fetch_data(fd_code, csv_code):
             if len(df_all) >= 65: return df_all, True
     rows = []
     try:
-        r = requests.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=(5, 12))
+        r = requests.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=(8, 20))
         if r.status_code == 200:
             for m in r.json().get("matches", []):
                 ft = m.get("score", {}).get("fullTime", {})
@@ -85,7 +85,7 @@ def fetch_data(fd_code, csv_code):
     return pd.DataFrame(rows).tail(140).reset_index(drop=True), False
 
 def push_sb(meta_dict):
-    r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_dict}, timeout=(5, 25))
+    r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_dict}, timeout=(8, 25))
     print(f"Supabase HTTP {r.status_code}", flush=True)
     if r.status_code not in (200, 201, 204): raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
-        
+         
