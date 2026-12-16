@@ -1,11 +1,13 @@
 import math
+import time
 import numpy as np
-import streamlit as st
 from database import load_db
 from moteur import calc_v4_meta, calc_v5_darwin
 from genesis import predict_v9_genesis
 from tony_v2 import calc_tony_v2
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
+
+_MEM_CONST = {"ts": 0.0, "cfg": None}
 
 def _weighted_median(values: list, weights: list) -> float:
     if not values:
@@ -19,10 +21,13 @@ def _weighted_median(values: list, weights: list) -> float:
             return float(val)
     return float(pairs[-1][0])
 
-@st.cache_data(ttl=1800, show_spinner=False)
-def _extract_universal_constants() -> dict:
-    db = load_db() or {}
-    meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
+def _extract_universal_constants(db: dict = None) -> dict:
+    now = time.time()
+    if db is None and _MEM_CONST["cfg"] is not None and (now - _MEM_CONST["ts"]) < 1800:
+        return _MEM_CONST["cfg"]
+
+    src_db = db if isinstance(db, dict) else (load_db() or {})
+    meta = src_db.get("_v4_meta", {}) if isinstance(src_db, dict) else {}
 
     v9_rows, v9_w = [], []
     v5_rows, v5_w = [], []
@@ -33,7 +38,6 @@ def _extract_universal_constants() -> dict:
         if str(key).startswith("_") or not isinstance(entry, dict):
             continue
 
-        # 1. Champions V9 Genesis rentables OOS
         g9 = entry.get("genesis_genes")
         r9 = float(entry.get("genesis_roi") or 0.0)
         p9 = int(entry.get("genesis_paris") or 0)
@@ -41,7 +45,6 @@ def _extract_universal_constants() -> dict:
             v9_rows.append([float(x) for x in g9[:11]])
             v9_w.append(r9 * math.sqrt(p9))
 
-        # 2. Champions V5 Darwin rentables OOS
         g5 = entry.get("darwin_genes")
         r5 = float(entry.get("darwin_roi") or 0.0)
         p5 = int(entry.get("darwin_paris") or 0)
@@ -49,7 +52,6 @@ def _extract_universal_constants() -> dict:
             v5_rows.append([float(x) for x in g5[:8]])
             v5_w.append(r5 * math.sqrt(p5))
 
-        # 3. Champions Tony v2 rentables OOS
         gt2 = entry.get("tony_v2_params")
         rt2 = float(entry.get("tony_v2_roi") or 0.0)
         pt2 = int(entry.get("tony_v2_paris") or 0)
@@ -57,7 +59,6 @@ def _extract_universal_constants() -> dict:
             tv2_rows.append([float(x) for x in gt2])
             tv2_w.append(rt2 * math.sqrt(pt2))
 
-        # 4. Constantes V4 Méta-IA rentables OOS
         r4 = float(entry.get("roi_bt") or 0.0)
         p4 = int(entry.get("paris_bt") or 0)
         if entry.get("trained") and r4 > 0.0 and p4 >= 5:
@@ -77,7 +78,7 @@ def _extract_universal_constants() -> dict:
         round(_weighted_median([r[1] for r in v4_rows], v4_w), 2),
     ) if v4_rows else (0.5, 0.80)
 
-    return {
+    cfg = {
         "mode": "universal_constants",
         "v9_const": const_v9,
         "v5_const": const_v5,
@@ -85,6 +86,9 @@ def _extract_universal_constants() -> dict:
         "v4_const": list(const_v4),
         "n_sources": len(v9_rows) + len(v5_rows) + len(tv2_rows) + len(v4_rows),
     }
+    _MEM_CONST["ts"] = now
+    _MEM_CONST["cfg"] = cfg
+    return cfg
 
 def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=None, apex_params=None, pre_v5=None, pre_v6=None):
     if df is None or len(df) < 10 or not home_team or not away_team:
@@ -96,21 +100,17 @@ def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=No
     c_tv2 = cfg.get("tv2_const") or (11, 6, 1.0, 1.0)
     c_v4 = cfg.get("v4_const") or (0.5, 0.80)
 
-    # 1. V4 Méta-IA avec constantes universelles
     p4_1, p4_n, p4_2, l4_1, l4_2 = calc_v4_meta(df, home_team, away_team, C_val=float(c_v4[0]), alpha=float(c_v4[1]))
     s4 = max(1.0, p4_1 + p4_n + p4_2)
     vec_v4 = np.array([p4_1 / s4, p4_n / s4, p4_2 / s4], dtype=float)
 
-    # 2. V5 Darwin avec constantes universelles
     p5_1, p5_n, p5_2, l5_1, l5_2 = calc_v5_darwin(df, home_team, away_team, cloud_genome=c_v5)
     s5 = max(1.0, p5_1 + p5_n + p5_2)
     vec_v5 = np.array([p5_1 / s5, p5_n / s5, p5_2 / s5], dtype=float)
 
-    # 3. Tony v2 avec constantes universelles
     tv2_res = calc_tony_v2(df, home_team, away_team, tony_params=c_tv2)
     vec_tv2 = np.array([tv2_res["p1"], tv2_res["pn"], tv2_res["p2"]], dtype=float)
 
-    # 4. V9 Genesis avec constantes universelles (si disponibles)
     gn_res = predict_v9_genesis(df, home_team, away_team, genesis_genes=c_v9) if c_v9 else None
     if gn_res:
         vec_v9 = np.array([gn_res["p1"], gn_res["pn"], gn_res["p2"]], dtype=float)
@@ -125,8 +125,6 @@ def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=No
         vecs = [vec_v5, vec_v4, vec_tv2]
 
     p_blend = p_blend / max(1e-6, p_blend.sum())
-
-    # Mesure l'accord entre les 4 familles exécutées avec les constantes universelles
     diffs = [0.5 * float(np.abs(vecs[i] - vecs[j]).sum()) for i in range(len(vecs)) for j in range(i + 1, len(vecs))]
     consensus = float(np.clip(1.0 - (sum(diffs) / max(1, len(diffs))), 0.0, 1.0))
 
@@ -142,7 +140,6 @@ def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=No
     }
 
 def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter=70):
-    # Apex n'évolue pas par lui-même : il hérite directement des constantes universelles des aînés
     cfg = _extract_universal_constants()
     if df is None or len(df) < 65:
         return cfg, 0.0, 0
@@ -150,7 +147,7 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
     has_odds = {"B365H", "B365D", "B365A"}.issubset(df.columns)
     cap, mise_tot, paris = 100.0, 0.0, 0
 
-    for i in range(60, len(df)):
+    for i in range(60, len(df), 2):
         row = df.iloc[i]
         ftr = row["FTR"]
         if ftr not in ("H", "D", "A"):
@@ -180,4 +177,4 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
 
     roi = round(((cap - 100.0) / max(1.0, mise_tot)) * 100.0, 1) if paris > 0 else 0.0
     return cfg, roi, paris
-        
+    
