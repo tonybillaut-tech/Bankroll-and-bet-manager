@@ -13,7 +13,7 @@ _CUP_ALGOS = [
     "🤝 Compromis Auto (2 ligues)",
     "🧬 Tony (v2) • Évolutif",
     "📐 Tony (v1) • Heuristique 11m/6m",
-    "👑 V7 • Apex (Constantes Universelles)",
+    "🧪 V7 Symbolic • Programmation Génétique",
     "🧬 V3 • Dixon-Coles",
     "🤖 V4 • Méta-IA",
     "🧬 V9 • Genesis (Inter-Ligues)",
@@ -140,4 +140,4 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             if spread_val >= 8.0:
                 st.warning("⚠️ Désaccord fort entre les deux référentiels : à lire comme un indicateur, pas comme une mise.")
         render_cup_result(db, user, u, cap, True, r_pct, dd_m, df, v4c, res)
-    
+        
