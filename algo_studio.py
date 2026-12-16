@@ -1,8 +1,8 @@
 import streamlit as st
-from moteur import CHAMPIONNATS, fetch_matches
-from custom_algo import DEFAULT_GENES, backtest_custom_algo
+from moteur import CHAMPIONNATS
+from custom_algo import DEFAULT_GENES
 from algo_studio_io import mobile_download_link
-from algo_studio_lab import optimize_custom_algo, replay_custom_on_bankroll
+from algo_studio_bg import launch_studio_job, poll_studio_job
 from algo_studio_res import clamp_val, apply_genes_to_state, reset_studio_fields, render_studio_results_and_actions
 
 def _pick_no_kb(titre: str, opts: list, key: str) -> str:
@@ -20,9 +20,9 @@ def _pick_no_kb(titre: str, opts: list, key: str) -> str:
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Studio IA & Banc d'Essai" if fr else "### 🧬 AI Studio & Test Bench")
     st.caption(
-        "Crée un modèle sur mesure, auto-optimise ses paramètres en 1 clic et compare-le sur ton propre historique de bankroll."
+        "Crée un modèle sur mesure, auto-optimise ses paramètres en tâche de fond et compare-le sur ton historique de bankroll."
         if fr else
-        "Build a custom model, auto-optimize parameters in 1 click, and benchmark it against your real bankroll history."
+        "Build a custom model, auto-optimize parameters in the background, and benchmark it against your real bankroll."
     )
 
     saved_algos = dict(u_data.get("custom_algos") or {})
@@ -31,6 +31,8 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
     if st.session_state.get("_st_flash"):
         st.success(st.session_state.pop("_st_flash"))
+
+    is_running = poll_studio_job(fr)
 
     opt_new = "✨ Nouveau modèle vierge" if fr else "✨ New blank model"
     c_sel, c_new = st.columns([3, 1], vertical_alignment="bottom")
@@ -86,12 +88,12 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             st.caption("Limites : **45.0 % à 65.0 %** (50.0 % conseillé)" if fr else "Limits: **45.0% to 65.0%** (50.0% advised)")
 
         fb1, fb2 = st.columns(2)
-        sub_opt = fb1.form_submit_button("✨ Optimiser (1 clic)" if fr else "✨ Auto-Optimize", use_container_width=True)
-        sub_bk = fb2.form_submit_button("📋 Tester sur ma Bankroll" if fr else "📋 Test on my Bankroll", use_container_width=True)
+        sub_opt = fb1.form_submit_button("✨ Optimiser (1 clic)" if fr else "✨ Auto-Optimize", disabled=is_running, use_container_width=True)
+        sub_bk = fb2.form_submit_button("📋 Tester sur ma Bankroll" if fr else "📋 Test on my Bankroll", disabled=is_running, use_container_width=True)
 
         fb3, fb4 = st.columns(2)
-        sub_test = fb3.form_submit_button("▶️ Tester sur la ligue" if fr else "▶️ Test on league", use_container_width=True)
-        sub_save = fb4.form_submit_button("💾 Enregistrer" if fr else "💾 Save", type="primary", use_container_width=True)
+        sub_test = fb3.form_submit_button("▶️ Tester sur la ligue" if fr else "▶️ Test on league", disabled=is_running, use_container_width=True)
+        sub_save = fb4.form_submit_button("💾 Enregistrer" if fr else "💾 Save", type="primary", disabled=is_running, use_container_width=True)
 
     algo_name = str(algo_name_in or "").strip()
     genes_cur = {
@@ -103,30 +105,19 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         "min_prob": round(clamp_val(min_p, 45.0, 65.0, 50.0), 1),
     }
 
-    if sub_opt:
-        with st.spinner("Auto-optimisation Walk-Forward..." if fr else "Walk-Forward optimization..."):
-            df_t, _ = fetch_matches(CHAMPIONNATS.get(lig_test))
-            best_g, oos_r = optimize_custom_algo(df_t, genes_cur, n_iter=32)
-        st.session_state["st_algo_name"] = algo_name
-        apply_genes_to_state(best_g)
-        st.session_state["st_last_bt"] = (f"{lig_test} (OOS Optimisé)", oos_r)
-        st.session_state["_st_flash"] = "✨ Paramètres optimisés sur matchs jamais vus !" if fr else "✨ Parameters optimized on unseen matches!"
-        st.rerun()
-
-    if sub_test or sub_save or sub_bk:
+    if sub_opt or sub_test or sub_bk or sub_save:
         st.session_state["st_algo_name"] = algo_name
         apply_genes_to_state(genes_cur)
 
-    if sub_test:
-        with st.spinner("Simulation..." if fr else "Simulating..."):
-            df_t, _ = fetch_matches(CHAMPIONNATS.get(lig_test))
-            res_bt = backtest_custom_algo(df_t, genes_cur)
-        st.session_state["st_last_bt"] = (lig_test, res_bt)
-
-    if sub_bk:
-        with st.spinner("Rejeu sur ton historique bankroll..." if fr else "Replaying on your bankroll..."):
-            bk_res = replay_custom_on_bankroll(db, u_data, genes_cur)
-        st.session_state["st_last_bk"] = (algo_name or "Modèle Perso", bk_res)
+    if sub_opt and not is_running:
+        launch_studio_job("opt", db, u_data, lig_test, algo_name, genes_cur, fr)
+        st.rerun()
+    elif sub_test and not is_running:
+        launch_studio_job("test", db, u_data, lig_test, algo_name, genes_cur, fr)
+        st.rerun()
+    elif sub_bk and not is_running:
+        launch_studio_job("bk", db, u_data, lig_test, algo_name, genes_cur, fr)
+        st.rerun()
 
     render_studio_results_and_actions(db, ukey, saved_algos, algo_name, genes_cur, sub_save, opt_new, fr)
-        
+                                    
