@@ -1,14 +1,27 @@
 import pandas as pd
 import streamlit as st
-from database import save_db
 from moteur import CHAMPIONNATS, fetch_matches
 from ana_core import pick_opt
 from ana_cup_view import render_cup_result
-from ana_cup_helpers import TIER, cup_adj, scan_cup_teams, find_cup_exact_then_fuzzy
+from ana_cup_helpers import TIER, cup_adj
 from ana_cup_engine import compute_cup_consensus, load_v4_pair, pick_cup_algo, short_algo
+from ana_cup_prefill import handle_cup_prefill
 from quotas import get_daily_quota_status, consume_daily_quota
 from i18n import get_lang
 
+_CUP_ALGOS = [
+    "🤝 Compromis Auto (2 ligues)",
+    "🧬 Tony (v2) • Évolutif",
+    "📐 Tony (v1) • Heuristique 11m/6m",
+    "👑 V7 • Apex (Constantes Universelles)",
+    "🧬 V3 • Dixon-Coles",
+    "🤖 V4 • Méta-IA",
+    "🧬 V9 • Genesis (Inter-Ligues)",
+    "🌌 V8 • Oracle (Consensus)",
+    "⚛️ V6 • Quant (Fatigue/Elo)",
+    "🦖 V5 • Darwin (Génétique)",
+    "⚡ V2 • Poisson",
+]
 
 def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     fr = (get_lang() == "fr")
@@ -16,55 +29,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     r_pct = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0))
     all_l = list(CHAMPIONNATS.keys())
 
-    reopen = st.session_state.pop("_reopen_draft", None)
-    if isinstance(reopen, dict):
-        st.session_state.pop("last_cup", None)
-        st.session_state.pop("_cup_ocr_missing", None)
-        cfg = reopen.get("cup_cfg") if isinstance(reopen.get("cup_cfg"), dict) else {}
-        l1_d, l2_d = cfg.get("l1"), cfg.get("l2")
-        eq1_d = str(cfg.get("eq1") or reopen.get("eq1") or "").strip()
-        eq2_d = str(cfg.get("eq2") or reopen.get("eq2") or "").strip()
-        if l1_d in all_l and l2_d in all_l and eq1_d and eq2_d:
-            st.session_state["a_cup_l1"], st.session_state["a_cup_e1"] = l1_d, eq1_d
-            st.session_state["a_cup_l2"], st.session_state["a_cup_e2"] = l2_d, eq2_d
-        elif eq1_d or eq2_d:
-            lig1, m1, lig2, m2 = find_cup_exact_then_fuzzy(eq1_d, eq2_d, all_l)
-            if lig1 and m1:
-                st.session_state["a_cup_l1"], st.session_state["a_cup_e1"] = lig1, m1
-            if lig2 and m2:
-                st.session_state["a_cup_l2"], st.session_state["a_cup_e2"] = lig2, m2
-        if "dnb" in cfg:
-            st.session_state["cup_dnb_in"] = bool(cfg["dnb"])
-        c3 = cfg.get("c3") or reopen.get("c3") or [None, None, None]
-        st.session_state["_keep_cotes"] = (c3[0], c3[1], c3[2])
-
-    ocr_t = st.session_state.pop("_ocr_teams_cup", None) or st.session_state.pop("_ocr_teams", None)
-    if isinstance(ocr_t, tuple) and len(ocr_t) >= 2:
-        h_raw, a_raw = ocr_t[0], ocr_t[1]
-        if len(ocr_t) >= 3 and ocr_t[2]:
-            st.session_state["_keep_kickoff"] = ocr_t[2]
-        lig1, m1, lig2, m2 = scan_cup_teams(h_raw, a_raw, all_l)
-        missing = []
-        if lig1 and m1:
-            st.session_state["a_cup_l1"], st.session_state["a_cup_e1"] = lig1, m1
-        elif h_raw:
-            missing.append(h_raw)
-        if lig2 and m2:
-            st.session_state["a_cup_l2"], st.session_state["a_cup_e2"] = lig2, m2
-        elif a_raw:
-            missing.append(a_raw)
-        if missing:
-            st.session_state["_cup_ocr_missing"] = missing
-        else:
-            st.session_state.pop("_cup_ocr_missing", None)
-            st.success(f"📸 **Match de Coupe reconnu :** {m1} ({lig1}) vs {m2} ({lig2})")
-
-    if st.session_state.get("_cup_ocr_missing"):
-        miss_str = ", ".join(st.session_state["_cup_ocr_missing"])
-        st.error(f"⛔ **Club(s) absent(s) :** **{miss_str}**. Choisis un autre match ou importe un CSV.")
-        if st.button("✍️ Ignorer et choisir manuellement", use_container_width=True):
-            st.session_state.pop("_cup_ocr_missing", None)
-            st.rerun()
+    if handle_cup_prefill(all_l):
         return
 
     l1_n = pick_opt("🏠 Ligue Domicile", all_l, "a_cup_l1", 0)
@@ -75,6 +40,13 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     gap = TIER.get(c1_f, 1) - TIER.get(c2_f, 1)
     v4c_1, v4c_2 = load_v4_pair(db, fd1, fd2)
     v4c = v4c_1 if gap <= 0 else v4c_2
+
+    custom_algos = dict(u.get("custom_algos") or {})
+    if isinstance(st.session_state.get("_local_custom_algos"), dict):
+        custom_algos.update(st.session_state["_local_custom_algos"])
+    v4c_1, v4c_2 = dict(v4c_1), dict(v4c_2)
+    v4c_1["_user_custom_algos"] = custom_algos
+    v4c_2["_user_custom_algos"] = custom_algos
 
     with st.spinner("Chargement des deux ligues..."):
         df1, e1 = fetch_matches(fd1)
@@ -90,9 +62,18 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
     if gap != 0:
         st.info(f"⚖️ **Écart hiérarchique (D{TIER.get(c1_f, 1)} vs D{TIER.get(c2_f, 1)})** : ajustement actif.")
 
-    algo_home = pick_cup_algo(v4c_1, True)
-    algo_away = algo_home if same_league else pick_cup_algo(v4c_2, True)
-    moteur_label = short_algo(algo_home) if algo_home == algo_away else f"{short_algo(algo_home)} ↔ {short_algo(algo_away)}"
+    cup_opts = _CUP_ALGOS + [f"🛠️ {k}" for k in custom_algos.keys()]
+    sel_cup_m = pick_opt("🧠 Moteur IA (Coupe)" if fr else "🧠 AI Engine (Cup)", cup_opts, "a_cup_moteur", 0)
+
+    if sel_cup_m.startswith("🤝"):
+        algo_home = pick_cup_algo(v4c_1, True)
+        algo_away = algo_home if same_league else pick_cup_algo(v4c_2, True)
+        pair_txt = short_algo(algo_home) if algo_home == algo_away else f"{short_algo(algo_home)} ↔ {short_algo(algo_away)}"
+        moteur_label = f"🤝 Compromis Coupe ({pair_txt})"
+    else:
+        algo_home = algo_away = sel_cup_m
+        moteur_label = short_algo(sel_cup_m)
+
     st.session_state["_ana_last_lig"] = f"cup:{c1_f}:{c2_f}"
     st.session_state["ana_moteur"] = moteur_label
 
@@ -122,11 +103,7 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             st.warning("⚠️ Saisis les 3 cotes.")
             return
         if not consume_daily_quota(db, user, u):
-            st.error(
-                f"🔒 **Quota quotidien atteint ({q_limit}/{q_limit} analyses utilisées aujourd'hui en offre {tier}).** Reviens demain à minuit ou passe à l'offre supérieure dans l'onglet **👑 VIP** !"
-                if fr else
-                f"🔒 **Daily quota reached ({q_limit}/{q_limit} analyses used today on {tier} plan).** Come back tomorrow at midnight or upgrade in the **👑 VIP** tab!"
-            )
+            st.error(f"🔒 **Quota quotidien atteint ({q_limit}/{q_limit}).** Reviens demain ou passe en **👑 VIP** !" if fr else f"🔒 **Daily quota reached ({q_limit}/{q_limit}).** Come back tomorrow or upgrade to **👑 VIP**!")
             return
         c1_val, cn_val, c2_val = float(c1_b), float(cn_b), float(c2_b)
         st.session_state["_keep_cotes"] = (c1_val, cn_val, c2_val)
@@ -163,4 +140,4 @@ def render_cup(db, user, u, cap, is_pro, essai, dd_m):
             if spread_val >= 8.0:
                 st.warning("⚠️ Désaccord fort entre les deux référentiels : à lire comme un indicateur, pas comme une mise.")
         render_cup_result(db, user, u, cap, True, r_pct, dd_m, df, v4c, res)
-            
+    
