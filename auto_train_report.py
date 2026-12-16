@@ -4,7 +4,7 @@ from cloud_io import LIGUES
 
 KEYS_10 = ("v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "tv1", "tv2")
 LABELS_10 = (
-    ("🧬 V9", "v9"), ("🌌 V8", "v8"), ("👑 V7", "v7"), ("⚛️ V6", "v6"),
+    ("🧬 V9", "v9"), ("🌌 V8", "v8"), ("🧪 V7", "v7"), ("⚛️ V6", "v6"),
     ("🦖 V5", "v5"), ("🤖 V4", "v4"), ("🧬 V3", "v3"), ("⚡ V2", "v2"),
     ("🧬 Tony v2", "tv2"), ("📐 Tony v1", "tv1"),
 )
@@ -54,7 +54,7 @@ def build_report_and_logs(db, fm, t0, ligues_ok, ligues_skipped, records, total_
     rapport = (
         f"📋 {now_utc.strftime('%d/%m/%Y • %H:%M UTC')} — {ligues_ok}/{len(LIGUES)} ligues{skip_tag} • {records} records • {total_paris} paris OOS\n"
         f"⚡ V2: {means['v2']:+.1f}% | 🧬 V3: {means['v3']:+.1f}% | 🤖 V4: {means['v4']:+.1f}% ({rec_m['v4']} rec) | 🦖 V5: {means['v5']:+.1f}% ({rec_m['v5']} rec)\n"
-        f"⚛️ V6: {means['v6']:+.1f}% ({rec_m['v6']} rec) | 👑 V7: {means['v7']:+.1f}% ({rec_m['v7']} rec) | 🌌 V8: {means['v8']:+.1f}% ({rec_m['v8']} rec)\n"
+        f"⚛️ V6: {means['v6']:+.1f}% ({rec_m['v6']} rec) | 🧪 V7: {means['v7']:+.1f}% ({rec_m['v7']} rec) | 🌌 V8: {means['v8']:+.1f}% ({rec_m['v8']} rec)\n"
         f"🧬 V9: {means['v9']:+.1f}% ({rec_m['v9']} rec, {n_migrants} mig) | 🧬 Tony v2: {means['tv2']:+.1f}% ({rec_m['tv2']} rec) | 📐 Tony v1: {means['tv1']:+.1f}%\n"
         f"🏆 Podium : {top3_str}"
         f"{bloc_transp}"
@@ -73,4 +73,4 @@ def build_report_and_logs(db, fm, t0, ligues_ok, ligues_skipped, records, total_
     hist.insert(0, {"date": now_utc.strftime("%d/%m/%Y"), "duree": f"{dur_min} min", "heure": now_utc.strftime("%H:%M UTC")})
     db["_v4_meta"]["_train_history"] = hist[:30]
     return dur_min, rapport
-          
+    
