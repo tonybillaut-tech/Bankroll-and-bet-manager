@@ -1,0 +1,127 @@
+from moteur import calc_v2, calc_v3_dixon_coles
+from algo_v5 import run_evolution
+from quant import evolve_quant
+from apex import evolve_apex
+from oracle import evolve_oracle
+from genesis import evolve_genesis
+from tony_v1 import calc_tony_v1
+from tony_v2 import evolve_tony_v2
+from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
+from sim_utils import MIN_BETS_OOS, reliable_score, is_better, simuler_v4, eval_darwin
+
+GRILLE_V4 = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
+MIN_NEW_MATCHES = 4
+
+def match_sig(row) -> str:
+    return f"{str(row.get('Date', ''))[:10]}|{str(row.get('HomeTeam', '')).strip()}|{str(row.get('AwayTeam', '')).strip()}"
+
+def get_unseen_split(df, old: dict) -> tuple[int, int, str]:
+    latest_sig = match_sig(df.iloc[-1])
+    last_sig = str(old.get("last_trained_sig") or "").strip()
+    if not last_sig:
+        split_idx = max(65, int(len(df) * 0.70))
+        return split_idx, len(df) - split_idx, latest_sig
+    found_idx = next((i for i in range(len(df) - 1, -1, -1) if match_sig(df.iloc[i]) == last_sig), -1)
+    if found_idx == -1:
+        split_idx = max(65, int(len(df) * 0.70))
+        return split_idx, len(df) - split_idx, latest_sig
+    return max(65, found_idx + 1), (len(df) - 1) - found_idx, latest_sig
+
+def _eval_static_oos(df, start_idx: int, kind: str) -> tuple[int, float]:
+    has_odds = {"B365H", "B365D", "B365A"}.issubset(df.columns)
+    cap, mise_tot, paris = 100.0, 0.0, 0
+    for i in range(start_idx, len(df)):
+        row = df.iloc[i]
+        ftr = row["FTR"]
+        if ftr not in ("H", "D", "A"):
+            continue
+        c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
+        sub = df.iloc[:i]
+        if kind == "v2":
+            t1, tn, t2 = calc_v2(sub, row["HomeTeam"], row["AwayTeam"])[:3]
+        elif kind == "v3":
+            t1, tn, t2 = calc_v3_dixon_coles(sub.tail(120), row["HomeTeam"], row["AwayTeam"])[:3]
+        else:
+            tv = calc_tony_v1(sub, row["HomeTeam"], row["AwayTeam"], c1=c1_o, cn=cn_o, c2=c2_o)
+            t1, tn, t2 = tv["p1"] * 100.0, tv["pn"] * 100.0, tv["p2"] * 100.0
+        tot = max(1.0, t1 + tn + t2)
+        side, top_p, c_th, c_re = max([("H", t1, tot / max(1.0, t1), c1_o), ("D", tn, tot / max(1.0, tn), cn_o), ("A", t2, tot / max(1.0, t2), c2_o)], key=lambda x: x[1])
+        if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
+            cr_s = max(1.01, c_re)
+            m = min(cap, ((cap / 20.0) / (cr_s - 1.0)) * (c_th / cr_s))
+            paris += 1
+            mise_tot += m
+            cap += m * (cr_s - 1.0) if ftr == side else -m
+    return paris, (round(((cap - 100.0) / max(1.0, mise_tot)) * 100.0, 1) if paris > 0 else 0.0)
+
+def _pick_rec(fd, old, k_rec, k_g, k_r, k_p, new_g, new_r, new_p, rec_inc, deltas, is_list=False):
+    if old.get(k_g) and not is_better(new_r, new_p, old.get(k_r), old.get(k_p), True):
+        fg, fr, fp = old[k_g], float(old.get(k_r, new_r)), int(old.get(k_p, new_p))
+    else:
+        fg = [round(float(x), 4) for x in new_g] if is_list else (list(new_g) if isinstance(new_g, tuple) else new_g)
+        fr, fp = round(float(new_r), 1), int(new_p)
+        rec_inc[k_rec] = 1
+    if k_r in old and round(fr - float(old[k_r]), 1) != 0:
+        deltas[k_rec] = (round(fr - float(old[k_r]), 1), fd, fp - int(old.get(k_p, fp)))
+    return fg, fr, fp
+
+def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, db=None):
+    df_train = df.iloc[:split_idx].reset_index(drop=True)
+    df_oos = df.iloc[max(0, split_idx - 60):].reset_index(drop=True)
+    rec_inc = {k: 0 for k in ("v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "tv1", "tv2")}
+    deltas = {}
+
+    pv2, rv2 = _eval_static_oos(df, split_idx, "v2")
+    pv3, rv3 = _eval_static_oos(df, split_idx, "v3")
+    ptv1, rtv1 = _eval_static_oos(df, split_idx, "tv1")
+
+    bc, ba = max(GRILLE_V4, key=lambda ca: reliable_score(rt, pt) if (pt := simuler_v4(df_train, ca[0], ca[1], start_idx=45)[0]) >= 8 else -9999.0)
+    bp, broi = simuler_v4(df, bc, ba, start_idx=split_idx)
+    if old.get("trained") and not is_better(broi, bp, old.get("roi_bt"), old.get("paris_bt"), True):
+        bc, ba, bp, broi = old.get("C", bc), old.get("alpha", ba), old.get("paris_bt", bp), float(old.get("roi_bt", broi))
+    else:
+        rec_inc["v4"] = 1
+    if "roi_bt" in old and round(float(broi) - float(old["roi_bt"]), 1) != 0:
+        deltas["v4"] = (round(float(broi) - float(old["roi_bt"]), 1), fd, int(bp) - int(old.get("paris_bt", bp)))
+
+    bg, elo = run_evolution(df_train, n_pop=45, n_gen=25, seed_genome=old.get("darwin_genes"))
+    pv5, rv5 = eval_darwin(df, bg, elo, start_idx=split_idx)
+    fg, fv5, fp5 = _pick_rec(fd, old, "v5", "darwin_genes", "darwin_roi", "darwin_paris", bg, rv5, pv5, rec_inc, deltas, is_list=True)
+
+    bqc, _, _ = evolve_quant(df_train, seed_params=old.get("quant_params"), n_iter=55)
+    _, rqc, pqc = evolve_quant(df_oos, seed_params=bqc, n_iter=1)
+    fq, fqr, fqp = _pick_rec(fd, old, "v6", "quant_params", "quant_roi", "quant_paris", bqc, rqc, pqc, rec_inc, deltas)
+
+    bax, _, _ = evolve_apex(df_train, darwin_genes=fg, quant_params=fq, seed_apex=old.get("apex_params"), n_iter=45)
+    _, rax, pax = evolve_apex(df_oos, darwin_genes=fg, quant_params=fq, seed_apex=bax, n_iter=1)
+    fax, faxr, faxp = _pick_rec(fd, old, "v7", "apex_params", "apex_roi", "apex_paris", bax, rax, pax, rec_inc, deltas)
+
+    mt = {"C": float(bc), "alpha": round(float(ba), 2), "darwin_genes": fg, "quant_params": fq, "apex_params": fax}
+    bor, _, _ = evolve_oracle(df_train, v4c=mt, seed_oracle=old.get("oracle_params"), n_iter=40)
+    _, ror, por = evolve_oracle(df_oos, v4c=mt, seed_oracle=bor, n_iter=1)
+    for_, forr, forp = _pick_rec(fd, old, "v8", "oracle_params", "oracle_roi", "oracle_paris", bor, ror, por, rec_inc, deltas)
+
+    bgn, rgn_tr, pgn_tr = evolve_genesis(df_train, seed_genes=old.get("genesis_genes"), migrant_pool=migrant_pool, n_pop=45, n_gen=30, mode="ab_test")
+    _, rgn, pgn = evolve_genesis(df_oos, seed_genes=bgn, migrant_pool=[bgn], n_pop=4, n_gen=1, mode="v9_adaptive")
+    if pgn < 4:
+        rgn, pgn = rgn_tr, pgn_tr
+    fgn, fgnr, fgnp = _pick_rec(fd, old, "v9", "genesis_genes", "genesis_roi", "genesis_paris", bgn, rgn, pgn, rec_inc, deltas, is_list=True)
+
+    btv2, rtv2_tr, ptv2_tr = evolve_tony_v2(df_train, seed_params=old.get("tony_v2_params"), n_iter=28, n_gen_evo=12, db=db, league_code=fd)
+    _, rtv2, ptv2 = evolve_tony_v2(df_oos, seed_params=btv2, n_iter=1, n_gen_evo=1, db=db, league_code=fd)
+    if ptv2 < 3:
+        rtv2, ptv2 = rtv2_tr, ptv2_tr
+    ftv2, ftv2r, ftv2p = _pick_rec(fd, old, "tv2", "tony_v2_params", "tony_v2_roi", "tony_v2_paris", btv2, rtv2, ptv2, rec_inc, deltas)
+
+    meta_entry = {
+        "C": float(bc), "alpha": round(float(ba), 2), "trained": True, "last_trained_sig": latest_sig,
+        "v2_roi": rv2, "v2_paris": int(pv2), "v3_roi": rv3, "v3_paris": int(pv3), "tony_v1_roi": rtv1, "tony_v1_paris": int(ptv1),
+        "roi_bt": round(float(broi), 1), "paris_bt": int(bp), "darwin_genes": fg, "darwin_roi": fv5, "darwin_paris": fp5,
+        "quant_params": fq, "quant_roi": fqr, "quant_paris": fqp, "apex_params": fax, "apex_roi": faxr, "apex_paris": faxp,
+        "oracle_params": for_, "oracle_roi": forr, "oracle_paris": forp, "genesis_genes": fgn, "genesis_roi": fgnr, "genesis_paris": fgnp,
+        "tony_v2_params": ftv2, "tony_v2_roi": ftv2r, "tony_v2_paris": ftv2p,
+    }
+    rois = {"v2": rv2, "v3": rv3, "v4": round(float(broi), 1), "v5": fv5, "v6": fqr, "v7": faxr, "v8": forr, "v9": fgnr, "tv1": rtv1, "tv2": ftv2r}
+    paris = int(pv2) + int(pv3) + int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp) + int(ptv1) + int(ftv2p)
+    return meta_entry, rois, paris, rec_inc, deltas, ((reliable_score(fgnr, fgnp), fgn) if fgnp >= MIN_BETS_OOS else None)
+      
