@@ -8,7 +8,7 @@ from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
 
 _CODE_TO_FD = {str(next(iter(v))): v for v in CHAMPIONNATS.values() if v}
 
-def optimize_custom_algo(df: pd.DataFrame, base_genes: dict, n_iter: int = 32) -> tuple[dict, dict]:
+def optimize_custom_algo(df: pd.DataFrame, base_genes: dict, n_iter: int = 32, on_progress=None) -> tuple[dict, dict]:
     if df is None or len(df) < 65:
         return dict(base_genes), {"paris": 0, "wr": 0.0, "roi": 0.0, "gain": 0.0}
 
@@ -32,8 +32,11 @@ def optimize_custom_algo(df: pd.DataFrame, base_genes: dict, n_iter: int = 32) -
         }
         candidates.append(cand)
 
+    tot_steps = len(candidates) + 6
     scored = []
-    for c in candidates:
+    for idx_c, c in enumerate(candidates):
+        if on_progress:
+            on_progress(min(0.85, (idx_c + 1) / tot_steps), f"Exploration ({idx_c + 1}/{len(candidates)})")
         r_tr = backtest_custom_algo(df_tr, c)
         sc = (r_tr["roi"] + (r_tr["wr"] - 50.0) * 0.3) if r_tr["paris"] >= 3 else -50.0
         scored.append((sc, c))
@@ -43,7 +46,9 @@ def optimize_custom_algo(df: pd.DataFrame, base_genes: dict, n_iter: int = 32) -
     best_oos_sc = -999.0
     best_oos_res = backtest_custom_algo(df_oos, cur)
 
-    for _, c in scored[:6]:
+    for idx_v, (_, c) in enumerate(scored[:6]):
+        if on_progress:
+            on_progress(min(0.99, (len(candidates) + idx_v + 1) / tot_steps), f"Validation OOS ({idx_v + 1}/6)")
         r_val = backtest_custom_algo(df_oos, c)
         sc_v = (r_val["roi"] + (r_val["wr"] - 50.0) * 0.3) if r_val["paris"] >= 2 else -50.0
         if sc_v > best_oos_sc:
@@ -53,7 +58,7 @@ def optimize_custom_algo(df: pd.DataFrame, base_genes: dict, n_iter: int = 32) -
 
     return best_g, best_oos_res
 
-def replay_custom_on_bankroll(db: dict, u_data: dict, genes: dict) -> dict | None:
+def replay_custom_on_bankroll(db: dict, u_data: dict, genes: dict, on_progress=None) -> dict | None:
     paris_raw = (u_data or {}).get("paris") or []
     settled = [
         p for p in paris_raw
@@ -75,8 +80,11 @@ def replay_custom_on_bankroll(db: dict, u_data: dict, genes: dict) -> dict | Non
     cache_l = {}
     meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
     valid_m = 0
+    n_tot = len(settled)
 
-    for p in settled:
+    for idx_p, p in enumerate(settled):
+        if on_progress:
+            on_progress((idx_p + 1) / max(1, n_tot), f"Match {idx_p + 1}/{n_tot} : {p.get('Match', '')[:24]}")
         clean_m = re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).strip()
         if " vs " not in clean_m:
             continue
@@ -137,3 +145,4 @@ def replay_custom_on_bankroll(db: dict, u_data: dict, genes: dict) -> dict | Non
         wr = (v["gagnes"] / v["paris"] * 100.0) if v["paris"] > 0 else 0.0
         out[k] = {"paris": v["paris"], "wr": round(wr, 1), "roi": round(roi, 1), "gain": round(v["cap"] - cap_init, 2)}
     return out
+            
