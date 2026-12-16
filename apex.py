@@ -1,180 +1,120 @@
 import math
-import time
 import numpy as np
-from database import load_db
-from moteur import calc_v4_meta, calc_v5_darwin
-from genesis import predict_v9_genesis
-from tony_v2 import calc_tony_v2
+from symbolic_gp import _rand_tree, tree_size, tree_to_str, eval_tree, mutate_tree, crossover_tree, extract_match_features
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
 
-_MEM_CONST = {"ts": 0.0, "cfg": None}
+DEFAULT_GP_CFG = {
+    "mode": "symbolic_gp",
+    "tree_h": ["-", ["+", "v1", "d2"], "vd1"],
+    "tree_d": ["*", ["+", "n1", "n2"], "0.5"],
+    "tree_a": ["-", ["+", "v2", "d1"], "ve2"],
+}
 
-def _weighted_median(values: list, weights: list) -> float:
-    if not values:
-        return 0.0
-    pairs = sorted(zip(values, weights), key=lambda x: x[0])
-    tot_w = sum(max(1e-6, w) for _, w in pairs)
-    acc = 0.0
-    for val, w in pairs:
-        acc += max(1e-6, w)
-        if acc >= 0.5 * tot_w:
-            return float(val)
-    return float(pairs[-1][0])
-
-def _extract_universal_constants(db: dict = None) -> dict:
-    now = time.time()
-    if db is None and _MEM_CONST["cfg"] is not None and (now - _MEM_CONST["ts"]) < 1800:
-        return _MEM_CONST["cfg"]
-
-    src_db = db if isinstance(db, dict) else (load_db() or {})
-    meta = src_db.get("_v4_meta", {}) if isinstance(src_db, dict) else {}
-
-    v9_rows, v9_w = [], []
-    v5_rows, v5_w = [], []
-    tv2_rows, tv2_w = [], []
-    v4_rows, v4_w = [], []
-
-    for key, entry in meta.items():
-        if str(key).startswith("_") or not isinstance(entry, dict):
-            continue
-
-        g9 = entry.get("genesis_genes")
-        r9 = float(entry.get("genesis_roi") or 0.0)
-        p9 = int(entry.get("genesis_paris") or 0)
-        if isinstance(g9, list) and len(g9) >= 11 and r9 > 0.0 and p9 >= 4:
-            v9_rows.append([float(x) for x in g9[:11]])
-            v9_w.append(r9 * math.sqrt(p9))
-
-        g5 = entry.get("darwin_genes")
-        r5 = float(entry.get("darwin_roi") or 0.0)
-        p5 = int(entry.get("darwin_paris") or 0)
-        if isinstance(g5, list) and len(g5) >= 8 and r5 > 0.0 and p5 >= 4:
-            v5_rows.append([float(x) for x in g5[:8]])
-            v5_w.append(r5 * math.sqrt(p5))
-
-        gt2 = entry.get("tony_v2_params")
-        rt2 = float(entry.get("tony_v2_roi") or 0.0)
-        pt2 = int(entry.get("tony_v2_paris") or 0)
-        if isinstance(gt2, list) and len(gt2) == 4 and rt2 > 0.0 and pt2 >= 3:
-            tv2_rows.append([float(x) for x in gt2])
-            tv2_w.append(rt2 * math.sqrt(pt2))
-
-        r4 = float(entry.get("roi_bt") or 0.0)
-        p4 = int(entry.get("paris_bt") or 0)
-        if entry.get("trained") and r4 > 0.0 and p4 >= 5:
-            v4_rows.append([float(entry.get("C", 0.5)), float(entry.get("alpha", 0.80))])
-            v4_w.append(r4 * math.sqrt(p4))
-
-    const_v9 = [round(_weighted_median([r[i] for r in v9_rows], v9_w), 4) for i in range(11)] if v9_rows else None
-    const_v5 = [round(_weighted_median([r[i] for r in v5_rows], v5_w), 4) for i in range(8)] if v5_rows else None
-    const_tv2 = (
-        int(round(_weighted_median([r[0] for r in tv2_rows], tv2_w))),
-        int(round(_weighted_median([r[1] for r in tv2_rows], tv2_w))),
-        round(_weighted_median([r[2] for r in tv2_rows], tv2_w), 3),
-        round(_weighted_median([r[3] for r in tv2_rows], tv2_w), 3),
-    ) if tv2_rows else (11, 6, 1.0, 1.0)
-    const_v4 = (
-        round(_weighted_median([r[0] for r in v4_rows], v4_w), 2),
-        round(_weighted_median([r[1] for r in v4_rows], v4_w), 2),
-    ) if v4_rows else (0.5, 0.80)
-
-    cfg = {
-        "mode": "universal_constants",
-        "v9_const": const_v9,
-        "v5_const": const_v5,
-        "tv2_const": list(const_tv2),
-        "v4_const": list(const_v4),
-        "n_sources": len(v9_rows) + len(v5_rows) + len(tv2_rows) + len(v4_rows),
-    }
-    _MEM_CONST["ts"] = now
-    _MEM_CONST["cfg"] = cfg
-    return cfg
+def _scores_to_probs(sh: float, sd: float, sa: float) -> tuple[float, float, float]:
+    vals = [max(-8.0, min(8.0, float(x))) for x in (sh, sd, sa)]
+    exps = [math.exp(v * 0.45) for v in vals]
+    tot = max(1e-6, sum(exps))
+    return exps[0] / tot, exps[1] / tot, exps[2] / tot
 
 def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=None, apex_params=None, pre_v5=None, pre_v6=None):
     if df is None or len(df) < 10 or not home_team or not away_team:
         return None
 
-    cfg = apex_params if (isinstance(apex_params, dict) and apex_params.get("mode") == "universal_constants") else _extract_universal_constants()
-    c_v9 = cfg.get("v9_const")
-    c_v5 = cfg.get("v5_const") or darwin_genes
-    c_tv2 = cfg.get("tv2_const") or (11, 6, 1.0, 1.0)
-    c_v4 = cfg.get("v4_const") or (0.5, 0.80)
+    cfg = apex_params if (isinstance(apex_params, dict) and apex_params.get("mode") == "symbolic_gp") else DEFAULT_GP_CFG
+    env = extract_match_features(df, home_team, away_team)
+    sh = eval_tree(cfg.get("tree_h", DEFAULT_GP_CFG["tree_h"]), env)
+    sd = eval_tree(cfg.get("tree_d", DEFAULT_GP_CFG["tree_d"]), env)
+    sa = eval_tree(cfg.get("tree_a", DEFAULT_GP_CFG["tree_a"]), env)
 
-    p4_1, p4_n, p4_2, l4_1, l4_2 = calc_v4_meta(df, home_team, away_team, C_val=float(c_v4[0]), alpha=float(c_v4[1]))
-    s4 = max(1.0, p4_1 + p4_n + p4_2)
-    vec_v4 = np.array([p4_1 / s4, p4_n / s4, p4_2 / s4], dtype=float)
-
-    p5_1, p5_n, p5_2, l5_1, l5_2 = calc_v5_darwin(df, home_team, away_team, cloud_genome=c_v5)
-    s5 = max(1.0, p5_1 + p5_n + p5_2)
-    vec_v5 = np.array([p5_1 / s5, p5_n / s5, p5_2 / s5], dtype=float)
-
-    tv2_res = calc_tony_v2(df, home_team, away_team, tony_params=c_tv2)
-    vec_tv2 = np.array([tv2_res["p1"], tv2_res["pn"], tv2_res["p2"]], dtype=float)
-
-    gn_res = predict_v9_genesis(df, home_team, away_team, genesis_genes=c_v9) if c_v9 else None
-    if gn_res:
-        vec_v9 = np.array([gn_res["p1"], gn_res["pn"], gn_res["p2"]], dtype=float)
-        lam_h = 0.35 * float(gn_res["lam_h"]) + 0.35 * float(l5_1) + 0.30 * float(l4_1)
-        lam_a = 0.35 * float(gn_res["lam_a"]) + 0.35 * float(l5_2) + 0.30 * float(l4_2)
-        p_blend = 0.35 * vec_v9 + 0.25 * vec_v5 + 0.20 * vec_v4 + 0.20 * vec_tv2
-        vecs = [vec_v9, vec_v5, vec_v4, vec_tv2]
-    else:
-        lam_h = 0.55 * float(l5_1) + 0.45 * float(l4_1)
-        lam_a = 0.55 * float(l5_2) + 0.45 * float(l4_2)
-        p_blend = 0.40 * vec_v5 + 0.35 * vec_v4 + 0.25 * vec_tv2
-        vecs = [vec_v5, vec_v4, vec_tv2]
-
-    p_blend = p_blend / max(1e-6, p_blend.sum())
-    diffs = [0.5 * float(np.abs(vecs[i] - vecs[j]).sum()) for i in range(len(vecs)) for j in range(i + 1, len(vecs))]
-    consensus = float(np.clip(1.0 - (sum(diffs) / max(1, len(diffs))), 0.0, 1.0))
+    p1, pn, p2 = _scores_to_probs(sh, sd, sa)
+    lam_h = round(max(0.4, min(3.5, 1.35 + (p1 - p2) * 1.1)), 2)
+    lam_a = round(max(0.4, min(3.5, 1.15 + (p2 - p1) * 1.1)), 2)
+    eq_str = tree_to_str(cfg.get("tree_h", DEFAULT_GP_CFG["tree_h"]))
 
     return {
-        "p1": round(float(p_blend.item(0)), 4),
-        "pn": round(float(p_blend.item(1)), 4),
-        "p2": round(float(p_blend.item(2)), 4),
-        "lam_h": round(float(lam_h), 2),
-        "lam_a": round(float(lam_a), 2),
-        "w_d": round(float(cfg.get("n_sources", 0)) / 100.0, 2),
-        "consensus": round(consensus, 2),
+        "p1": round(p1, 4),
+        "pn": round(pn, 4),
+        "p2": round(p2, 4),
+        "lam_h": lam_h,
+        "lam_a": lam_a,
+        "w_d": round(float(tree_size(cfg.get("tree_h", []))) / 20.0, 2),
+        "consensus": round(max(p1, pn, p2), 2),
+        "formula": eq_str,
         "rest_days": (None, None),
     }
 
-def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter=70):
-    cfg = _extract_universal_constants()
-    if df is None or len(df) < 65:
-        return cfg, 0.0, 0
+def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter=45):
+    if df is None or len(df) < 55:
+        fb = seed_apex if (isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp") else dict(DEFAULT_GP_CFG)
+        return fb, 0.0, 0
 
-    has_odds = {"B365H", "B365D", "B365A"}.issubset(df.columns)
-    cap, mise_tot, paris = 100.0, 0.0, 0
-
-    for i in range(60, len(df), 2):
-        row = df.iloc[i]
-        ftr = row["FTR"]
-        if ftr not in ("H", "D", "A"):
+    sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(160).reset_index(drop=True)
+    has_odds = {"B365H", "B365D", "B365A"}.issubset(sub.columns)
+    cache = []
+    for i in range(35, len(sub)):
+        row = sub.iloc[i]
+        if row["FTR"] not in ("H", "D", "A"):
             continue
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
-        res = predict_v7_apex(df.iloc[:i], row["HomeTeam"], row["AwayTeam"], apex_params=cfg)
-        if not res:
-            continue
+        cache.append((row["FTR"], c1_o, cn_o, c2_o, extract_match_features(sub.iloc[:i], row["HomeTeam"], row["AwayTeam"])))
 
-        cands = [
-            ("H", res["p1"] * 100.0, 1.0 / max(0.01, res["p1"]), c1_o),
-            ("D", res["pn"] * 100.0, 1.0 / max(0.01, res["pn"]), cn_o),
-            ("A", res["p2"] * 100.0, 1.0 / max(0.01, res["p2"]), c2_o),
-        ]
-        top_side, top_p, c_th, c_re = max(cands, key=lambda x: x[1])
+    def _eval_ind(ind):
+        cap, mise_tot, paris, gagnes = 100.0, 0.0, 0, 0
+        th, td, ta = ind["tree_h"], ind["tree_d"], ind["tree_a"]
+        for ftr, c1_o, cn_o, c2_o, env in cache:
+            p1, pn, p2 = _scores_to_probs(eval_tree(th, env), eval_tree(td, env), eval_tree(ta, env))
+            side, top_p, c_th, c_re = max([("H", p1 * 100.0, 1.0 / max(0.01, p1), c1_o), ("D", pn * 100.0, 1.0 / max(0.01, pn), cn_o), ("A", p2 * 100.0, 1.0 / max(0.01, p2), c2_o)], key=lambda x: x[1])
+            if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
+                cr_s = max(1.01, c_re)
+                m = min(cap, ((cap / 20.0) / (cr_s - 1.0)) * (c_th / cr_s))
+                paris += 1
+                mise_tot += m
+                if ftr == side:
+                    gagnes += 1
+                    cap += m * (cr_s - 1.0)
+                else:
+                    cap -= m
+        if paris < 3:
+            return -25.0, 0.0, paris
+        roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0
+        wr = (gagnes / paris) * 100.0
+        bloat_pen = 0.35 * (tree_size(th) + tree_size(td) + tree_size(ta))
+        return roi + (wr - 50.0) * 0.35 - bloat_pen, round(roi, 1), paris
 
-        if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
-            cr_safe = max(1.01, float(c_re))
-            mkt_ratio = float(c_th) / cr_safe
-            mise = min(cap, ((cap / 20.0) / (cr_safe - 1.0)) * mkt_ratio)
-            paris += 1
-            mise_tot += mise
-            if ftr == top_side:
-                cap += mise * (cr_safe - 1.0)
-            else:
-                cap -= mise
+    rng = np.random.default_rng()
+    pop = [dict(DEFAULT_GP_CFG)]
+    if isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp":
+        pop.append(dict(seed_apex))
 
-    roi = round(((cap - 100.0) / max(1.0, mise_tot)) * 100.0, 1) if paris > 0 else 0.0
-    return cfg, roi, paris
+    pop_sz = max(16, min(32, int(n_iter)))
+    while len(pop) < pop_sz:
+        pop.append({"mode": "symbolic_gp", "tree_h": _rand_tree(rng, 0, 3), "tree_d": _rand_tree(rng, 0, 2), "tree_a": _rand_tree(rng, 0, 3)})
+
+    best_ind, best_sc, best_roi, best_p = dict(DEFAULT_GP_CFG), -999.0, 0.0, 0
+    n_gens = 1 if n_iter <= 2 else 8
+    for _ in range(n_gens):
+        scored = []
+        for ind in pop:
+            sc, r_i, p_i = _eval_ind(ind)
+            scored.append((sc, r_i, p_i, ind))
+            if sc > best_sc:
+                best_sc, best_roi, best_p, best_ind = sc, r_i, p_i, ind
+        if n_gens == 1:
+            break
+        scored.sort(key=lambda x: x[0], reverse=True)
+        elites = [x[3] for x in scored[:4]]
+        next_p = [dict(e) for e in elites]
+        while len(next_p) < pop_sz:
+            p1_e, p2_e = elites[int(rng.integers(0, len(elites)))], elites[int(rng.integers(0, len(elites)))]
+            child = {
+                "mode": "symbolic_gp",
+                "tree_h": mutate_tree(crossover_tree(p1_e["tree_h"], p2_e["tree_h"], rng), rng, 3),
+                "tree_d": mutate_tree(crossover_tree(p1_e["tree_d"], p2_e["tree_d"], rng), rng, 2),
+                "tree_a": mutate_tree(crossover_tree(p1_e["tree_a"], p2_e["tree_a"], rng), rng, 3),
+            }
+            next_p.append(child)
+        pop = next_p
+
+    best_ind["formula"] = tree_to_str(best_ind["tree_h"])
+    return best_ind, best_roi, best_p
     
