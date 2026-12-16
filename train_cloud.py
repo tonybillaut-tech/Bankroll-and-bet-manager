@@ -25,7 +25,7 @@ def main():
     for idx_l, (fd, csv) in enumerate(LIGUES.items(), 1):
         print(f"⏳ [{idx_l}/{len(LIGUES)}] {fd}...", flush=True)
         df, real = fetch_data(fd, csv)
-        if len(df) >= 95:
+        if len(df) >= 65:
             ligues_ok += 1
             old = db["_v4_meta"].get(fd, {})
             split_idx, n_new, latest_sig = get_unseen_split(df, old)
@@ -86,4 +86,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-                
+    
