@@ -54,7 +54,8 @@ def simuler_duel_rapide(df, cap_init, marge_pct, dnb, algos, cfg, on_step=None):
             elif a == "V3": t3v, t3n, t3d = calc_v3_dixon_coles(df_raw.iloc[:max(25, (i // 20) * 20)], h, aw)[:3]
             else:
                 v2_r = calc_v2(df_raw.iloc[:i], h, aw)[:3]
-                t3v, t3n, t3d = (v2_r[0] * 100.0, v2_r[1] * 100.0, v2_r[2] * 100.0) if sum(v2_r) <= 1.5 else v2_r
+                s2 = max(0.01, sum(v2_r))
+                t3v, t3n, t3d = (v2_r[0] / s2) * 100.0, (v2_r[1] / s2) * 100.0, (v2_r[2] / s2) * 100.0
 
             tot = max(1.0, t3v + t3n + t3d)
             top_p = max(t3v, t3d) if dnb else max(t3v, t3n, t3d)
