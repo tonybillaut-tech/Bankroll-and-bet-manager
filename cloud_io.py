@@ -27,7 +27,6 @@ def _prep_df(txt):
     if not {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns):
         return pd.DataFrame()
 
-    # Priorité absolue aux cotes de clôture Pinnacle (PSCH/D/A), puis Moyenne marché (AvgH/D/A), puis Bet365
     for target, cands in (
         ("B365H", ("PSCH", "AvgH", "B365H", "MaxH")),
         ("B365D", ("PSCD", "AvgD", "B365D", "MaxD")),
@@ -53,7 +52,7 @@ def fetch_data(fd_code, csv_code):
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
         try:
-            r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=15)
+            r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=(5, 12))
             if r.status_code == 200:
                 df = _prep_df(r.content.decode("utf-8", errors="replace"))
                 if len(df) >= 65: return df, True
@@ -62,7 +61,7 @@ def fetch_data(fd_code, csv_code):
         dfs = []
         for s in _saisons_auto():
             try:
-                r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=15)
+                r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=(5, 12))
                 if r.status_code == 200:
                     d_s = _prep_df(r.content.decode("cp1252", errors="replace"))
                     if not d_s.empty: dfs.append(d_s)
@@ -70,19 +69,23 @@ def fetch_data(fd_code, csv_code):
         if dfs:
             df_all = pd.concat(dfs[::-1], ignore_index=True).tail(140).reset_index(drop=True)
             if len(df_all) >= 65: return df_all, True
-    r = requests.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=20)
     rows = []
-    if r.status_code == 200:
-        for m in r.json().get("matches", []):
-            ft = m.get("score", {}).get("fullTime", {})
-            hg, ag = ft.get("home"), ft.get("away")
-            if hg is not None and ag is not None:
-                rows.append({"Date": str(m.get("utcDate", ""))[:10], "HomeTeam": m["homeTeam"].get("shortName") or m["homeTeam"]["name"], "AwayTeam": m["awayTeam"].get("shortName") or m["awayTeam"]["name"], "FTHG": int(hg), "FTAG": int(ag), "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
-    else: print(f"  API {fd_code} HTTP {r.status_code}", flush=True)
+    try:
+        r = requests.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=(5, 12))
+        if r.status_code == 200:
+            for m in r.json().get("matches", []):
+                ft = m.get("score", {}).get("fullTime", {})
+                hg, ag = ft.get("home"), ft.get("away")
+                if hg is not None and ag is not None:
+                    rows.append({"Date": str(m.get("utcDate", ""))[:10], "HomeTeam": m["homeTeam"].get("shortName") or m["homeTeam"]["name"], "AwayTeam": m["awayTeam"].get("shortName") or m["awayTeam"]["name"], "FTHG": int(hg), "FTAG": int(ag), "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
+        else:
+            print(f"  API {fd_code} HTTP {r.status_code}", flush=True)
+    except Exception as e:
+        print(f"  err API {fd_code}: {e}", flush=True)
     return pd.DataFrame(rows).tail(140).reset_index(drop=True), False
 
 def push_sb(meta_dict):
-    r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_dict}, timeout=35)
+    r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_dict}, timeout=(5, 25))
     print(f"Supabase HTTP {r.status_code}", flush=True)
     if r.status_code not in (200, 201, 204): raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
-    
+        
