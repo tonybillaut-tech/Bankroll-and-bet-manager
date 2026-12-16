@@ -5,7 +5,8 @@ from apex import evolve_apex
 
 def run_init_v7():
     print("🚀 Démarrage Initialisation Unique : V7 Symbolic Symétrique", flush=True)
-    raw = load_db("_v4_meta") or {}
+    db = load_db() or {}
+    raw = db.get("_v4_meta") or {}
     meta = raw.get("v4_meta") if isinstance(raw.get("v4_meta"), dict) else raw
     if not isinstance(meta, dict):
         meta = {}
