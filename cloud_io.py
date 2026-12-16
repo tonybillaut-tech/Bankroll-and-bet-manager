@@ -42,7 +42,7 @@ def _prep_df(txt):
 
     if "Date" in df.columns:
         dt_parsed = pd.to_datetime(df["Date"], dayfirst=True, errors="coerce")
-        cutoff = datetime.now() - timedelta(days=210)
+        cutoff = datetime.now() - timedelta(days=320)
         df = df[dt_parsed.isna() | (dt_parsed >= cutoff)].copy()
 
     req = [c for c in ("HomeTeam", "AwayTeam", "FTR", "B365H", "B365D", "B365A") if c in df.columns]
@@ -88,4 +88,4 @@ def push_sb(meta_dict):
     r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_dict}, timeout=(5, 25))
     print(f"Supabase HTTP {r.status_code}", flush=True)
     if r.status_code not in (200, 201, 204): raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
-        
+            
