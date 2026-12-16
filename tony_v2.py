@@ -1,9 +1,12 @@
 import pandas as pd
 import streamlit as st
 from sizing import PROB_MIN_PCT
-from tony_v2_evo import DEF_TONY_V2, tony_v2_raw, evolve_tony_v2
+from tony_v2_evo import DEF_TONY_V2, tony_v2_raw, evolve_tony_v2 as _evolve_tony_v2_impl
 
 _DEF_TONY_V2 = DEF_TONY_V2
+
+def evolve_tony_v2(df: pd.DataFrame, seed_params=None, n_iter: int = 24, n_gen_evo: int = 10, seed: int = 42, db=None, league_code: str = None):
+    return _evolve_tony_v2_impl(df, seed_params=seed_params, n_iter=n_iter, n_gen_evo=n_gen_evo, seed=seed, db=db, league_code=league_code)
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def _evolve_tony_cached(df_hash: str, sub: pd.DataFrame):
