@@ -9,11 +9,12 @@ def pick_cup_algo(v4c, is_pro):
     cb = [
         (float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0, "🦖 V5 Darwin"),
         (float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0, "🤖 V4 Méta-IA"),
+        (float(v4c["tony_v2_roi"]) if v4c.get("tony_v2_roi") is not None else -997.0, "🧬 Tony (v2)"),
     ]
     if is_pro:
         cb.extend([
             (float(v4c["quant_roi"]) if v4c.get("quant_roi") is not None else -999.0, "⚛️ V6 Quant"),
-            (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, "👑 V7 Apex"),
+            (float(v4c["apex_roi"]) if v4c.get("apex_roi") is not None else -999.0, "🧪 V7 Symbolic"),
             (float(v4c["oracle_roi"]) if v4c.get("oracle_roi") is not None else -999.0, "🌌 V8 Oracle"),
             (float(v4c["genesis_roi"]) if v4c.get("genesis_roi") is not None else -999.0, "🧬 V9 Genesis"),
         ])
@@ -91,3 +92,4 @@ def compute_cup_consensus(algo_home, algo_away, v4c_1, v4c_2, same_league, df, e
     )
     q_info = p_home["q_info"] if gap <= 0 else p_away["q_info"]
     return p_home, p_away, t1, tn, t2, l1, l2, spread, ratio, q_info
+    
