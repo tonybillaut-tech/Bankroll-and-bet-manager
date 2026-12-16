@@ -1,6 +1,6 @@
 import math
 import numpy as np
-from symbolic_gp import _rand_tree, tree_size, tree_to_str, eval_tree, mutate_tree, crossover_tree, extract_match_features
+from symbolic_gp import _rand_tree, tree_size, eval_tree, mutate_tree, crossover_tree, extract_match_features
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
 
 DEFAULT_GP_CFG = {
@@ -29,7 +29,6 @@ def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=No
     p1, pn, p2 = _scores_to_probs(sh, sd, sa)
     lam_h = round(max(0.4, min(3.5, 1.35 + (p1 - p2) * 1.1)), 2)
     lam_a = round(max(0.4, min(3.5, 1.15 + (p2 - p1) * 1.1)), 2)
-    eq_str = tree_to_str(cfg.get("tree_h", DEFAULT_GP_CFG["tree_h"]))
 
     return {
         "p1": round(p1, 4),
@@ -39,7 +38,6 @@ def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=No
         "lam_a": lam_a,
         "w_d": round(float(tree_size(cfg.get("tree_h", []))) / 20.0, 2),
         "consensus": round(max(p1, pn, p2), 2),
-        "formula": eq_str,
         "rest_days": (None, None),
     }
 
@@ -115,6 +113,5 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
             next_p.append(child)
         pop = next_p
 
-    best_ind["formula"] = tree_to_str(best_ind["tree_h"])
     return best_ind, best_roi, best_p
     
