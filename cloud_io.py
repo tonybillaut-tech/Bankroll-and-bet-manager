@@ -40,13 +40,17 @@ def _prep_df(txt):
                 else:
                     df[target] = s_num.fillna(pd.to_numeric(df[target], errors="coerce"))
 
-    if "Date" in df.columns:
-        dt_parsed = pd.to_datetime(df["Date"], dayfirst=True, errors="coerce")
-        cutoff = datetime.now() - timedelta(days=550)
-        df = df[dt_parsed.isna() | (dt_parsed >= cutoff)].copy()
-
     req = [c for c in ("HomeTeam", "AwayTeam", "FTR", "B365H", "B365D", "B365A") if c in df.columns]
-    return df.dropna(subset=req).tail(140).reset_index(drop=True)
+    df_clean = df.dropna(subset=req).copy()
+
+    if "Date" in df_clean.columns:
+        dt_parsed = pd.to_datetime(df_clean["Date"], dayfirst=True, errors="coerce")
+        cutoff = datetime.now() - timedelta(days=550)
+        df_recent = df_clean[dt_parsed.isna() | (dt_parsed >= cutoff)]
+        if len(df_recent) >= 65:
+            df_clean = df_recent
+
+    return df_clean.tail(140).reset_index(drop=True)
 
 def fetch_data(fd_code, csv_code):
     if str(csv_code).startswith("NEW:"):
@@ -88,4 +92,4 @@ def push_sb(meta_dict):
     r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_dict}, timeout=(8, 25))
     print(f"Supabase HTTP {r.status_code}", flush=True)
     if r.status_code not in (200, 201, 204): raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
-         
+    
