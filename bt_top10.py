@@ -19,17 +19,23 @@ def render_top10(db: dict, fr: bool):
     key_map = [
         ("🧬 V9", "genesis_roi"), ("🌌 V8", "oracle_roi"), ("👑 V7", "apex_roi"),
         ("⚛️ V6", "quant_roi"), ("🦖 V5", "darwin_roi"), ("🤖 V4", "roi_bt"),
-        ("🧬 V3", "v3_roi"), ("⚡ V2", "v2_roi"), ("🧬 Tony v2", "tony_v2_roi"), ("📐 Tony v1", "tony_v1_roi"),
+        ("🧬 V3", "v3_roi"), ("⚡ V2", "v2_roi"), ("🧬 Tv2", "tony_v2_roi"), ("📐 Tv1", "tony_v1_roi"),
     ]
     for n, c in CHAMPIONNATS.items():
         p = get_v4_params(db, c)
         vals_row = {lbl: p.get(k) for lbl, k in key_map}
-        v4_f = round(float(vals_row["🤖 V4"] or 0.0), 1)
+        is_tr = bool(p.get("trained"))
+        v4_f = round(float(vals_row["🤖 V4"]), 1) if (is_tr and vals_row["🤖 V4"] is not None) else None
         vals_row["🤖 V4"] = v4_f
-        _, lead = max([(v4_f, "🤖 V4")] + [(float(v), lb) for lb, v in vals_row.items() if v is not None])
-        rows.append({col_lig: n, "Leader": lead, **vals_row})
+        valid_pairs = [(float(v), lb) for lb, v in vals_row.items() if v is not None]
+        if valid_pairs:
+            top_val, lead = max(valid_pairs)
+            max_disp = round(top_val, 1)
+        else:
+            lead, max_disp = "—", None
+        rows.append({col_lig: n, "Leader": lead, "Max": max_disp, **vals_row})
 
-    df_top = pd.DataFrame(rows).sort_values("🧬 V9", ascending=False, na_position="last")
+    df_top = pd.DataFrame(rows).sort_values("Max", ascending=False, na_position="last")
     meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
     trained_items = [v for k, v in meta.items() if not str(k).startswith("_") and isinstance(v, dict) and v.get("trained")]
 
@@ -90,7 +96,7 @@ def render_top10(db: dict, fr: bool):
                 st.divider()
                 st.markdown(f"**🔍 {'Transparence (vs cycle précédent)' if fr else 'Transparency (vs previous cycle)'}**")
                 d_oos = int(cur.get("paris_oos", 0)) - int(prev.get("paris_oos", 0))
-                all_m = [("🧬 V9", "v9"), ("🌌 V8", "v8"), ("👑 V7", "v7"), ("⚛️ V6", "v6"), ("🦖 V5", "v5"), ("🤖 V4", "v4"), ("🧬 V3", "v3"), ("⚡ V2", "v2"), ("🧬 Tony v2", "tv2"), ("📐 Tony v1", "tv1")]
+                all_m = [("🧬 V9", "v9"), ("🌌 V8", "v8"), ("👑 V7", "v7"), ("⚛️ V6", "v6"), ("🦖 V5", "v5"), ("🤖 V4", "v4"), ("🧬 V3", "v3"), ("⚡ V2", "v2"), ("🧬 Tv2", "tv2"), ("📐 Tv1", "tv1")]
                 all_m.sort(key=lambda x: float(cur.get(x[1], 0)), reverse=True)
                 for lbl_m, k_m in all_m:
                     if cur.get(k_m) is None:
@@ -114,4 +120,4 @@ def render_top10(db: dict, fr: bool):
                     st.markdown(f"- {lbl_m} : `{v_old:+.1f}%` → **`{v_now:+.1f}%`** (`{diff:+.1f} pt` · {why}{lig_tag})")
     elif isinstance(meta.get("_last_report"), str) and meta.get("_last_report"):
         st.info(meta["_last_report"])
-        
+    
