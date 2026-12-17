@@ -46,7 +46,7 @@ def _run_eval_raw(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
         tv2 = calc_tony_v2(df, eq1, eq2, c1=c1, cn=cn, c2=c2, tony_params=v4c.get("tony_v2_params"))
         p1, pn, p2 = tv2["p1"] * 100.0, tv2["pn"] * 100.0, tv2["p2"] * 100.0
         g2 = tv2.get("detail", {}).get("params", (11, 6, 1.0, 1.0))
-        return _safe_probs((p1, pn, p2, *_probs_to_lambdas(p1, p2), f"🧬 Tony (v2) • Fenêtre {g2[0]}m/{g2[1]}m • Terrain {g2[2]}"))
+        return _safe_probs((p1, pn, p2, *_probs_to_lambdas(p1, p2), f"🎯 Tony (v2) • Fenêtre {g2[0]}m/{g2[1]}m • Terrain {g2[2]}"))
     if "Tony (v1)" in algo or "TONY" in algo:
         tv1 = calc_tony_v1(df, eq1, eq2, c1=c1, cn=cn, c2=c2)
         p1, pn, p2 = tv1["p1"] * 100.0, tv1["pn"] * 100.0, tv1["p2"] * 100.0
@@ -99,3 +99,4 @@ def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
         vb = (round(edge_top, 1), top_lbl, round(top_ct, 2), top_cr) if (edge_top >= 8.0 and top_cr >= 1.50) else None
         out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": vb})
     return out
+
