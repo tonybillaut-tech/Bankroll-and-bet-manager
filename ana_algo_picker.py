@@ -8,9 +8,9 @@ def build_algo_choices(v4c: dict, custom_algos: dict, is_pro: bool, fr: bool) ->
     pool = [
         ("V5", "🦖 V5 Darwin", float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0),
         ("V4", m4, float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0),
-        ("V3", "🧬 V3 Dixon", -995.0),
+        ("V3", "📈 V3 Dixon", -995.0),
         ("TONY", "📐 Tony (v1)", -994.0),
-        ("TONY2", "🧬 Tony (v2)", float(v4c["tony_v2_roi"]) if v4c.get("tony_v2_roi") is not None else -993.0),
+        ("TONY2", "🎯 Tony (v2)", float(v4c["tony_v2_roi"]) if v4c.get("tony_v2_roi") is not None else -993.0),
     ]
     if is_pro:
         pool.extend([
@@ -47,4 +47,3 @@ def select_analysis_algo(ligue: str, v4c: dict, custom_algos: dict, is_pro: bool
 
     sel_disp = pick_opt("🧠 Algorithme" if fr else "🧠 Algorithm", disp_opts, "ana_algo_sel", 0)
     return disp_to_base[sel_disp]
-    
