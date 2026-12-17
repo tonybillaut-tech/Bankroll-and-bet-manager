@@ -1,9 +1,8 @@
-import gc, io, os, urllib3
+import io, urllib3
 from datetime import datetime
 import pandas as pd
-import requests
 import streamlit as st
-from database import load_db, save_db, SUPABASE_URL, _sb_headers
+from database import load_db, save_db, SUPABASE_URL, _sb_headers, HTTP_SESS
 from algo_v2 import calc_v2
 from algo_v3 import calc_v3_dixon_coles
 from algo_v4 import calc_v4_meta
@@ -55,7 +54,7 @@ def _parse_csv_df(txt: str) -> pd.DataFrame:
     ren = {"Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR", "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A", "AvgH": "B365H", "AvgD": "B365D", "AvgA": "B365A", "MaxH": "B365H", "MaxD": "B365D", "MaxA": "B365A"}
     df = df.rename(columns={k: v for k, v in ren.items() if k in df.columns and v not in df.columns})
     if not {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns): return pd.DataFrame()
-    df = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"])
+    df = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).copy()
     df["HomeTeam"] = df["HomeTeam"].map(_fix_txt)
     df["AwayTeam"] = df["AwayTeam"].map(_fix_txt)
     return df.reset_index(drop=True)
@@ -80,19 +79,19 @@ def save_v4_params(db: dict, league_code, C_val: float, alpha_val: float, roi_bt
     key = next(iter(league_code)) if isinstance(league_code, (tuple, list)) else str(league_code)
     db.setdefault("_v4_meta", {})[key] = {"C": float(C_val), "alpha": round(float(alpha_val), 2), "trained": True, "roi_bt": round(float(roi_bt), 1), "paris_bt": int(paris_bt)}
     try:
-        r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": db["_v4_meta"]}, timeout=8)
+        r = HTTP_SESS.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": db["_v4_meta"]}, timeout=8)
         if r.status_code not in (200, 201, 204): st.error(f"Erreur Supabase ({r.status_code})")
         else: st.rerun()
     except Exception as e: st.error(f"Erreur réseau Supabase : {e}")
 
-@st.cache_data(ttl=1800, max_entries=2, show_spinner=False)
-def _fetch_matches_cached(codes):
+@st.cache_data(ttl=3600, max_entries=12, show_spinner=False)
+def fetch_matches(codes):
     fd_code, csv_code = codes
     err_api = ""
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
         try:
-            rc = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=12, verify=False)
+            rc = HTTP_SESS.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=12, verify=False)
             if rc.status_code == 200:
                 df = _parse_csv_df(rc.content.decode("utf-8", errors="replace")).tail(380).reset_index(drop=True)
                 if len(df) >= 20: return df, ""
@@ -101,7 +100,7 @@ def _fetch_matches_cached(codes):
         dfs = []
         for s in _saisons_auto():
             try:
-                rc = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=12, verify=False)
+                rc = HTTP_SESS.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=12, verify=False)
                 if rc.status_code == 200:
                     d_s = _parse_csv_df(rc.content.decode("cp1252", errors="replace"))
                     if not d_s.empty: dfs.append(d_s)
@@ -109,27 +108,14 @@ def _fetch_matches_cached(codes):
         if dfs:
             df_all = pd.concat(dfs[::-1], ignore_index=True).tail(380).reset_index(drop=True)
             if len(df_all) >= 20: return df_all, ""
-
     try:
-        r = requests.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=12, verify=False)
+        r = HTTP_SESS.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=12, verify=False)
         if r.status_code == 200:
-            rows = []
-            for m in r.json().get("matches", []):
-                ft = m.get("score", {}).get("fullTime", {})
-                hg, ag = ft.get("home"), ft.get("away")
-                if hg is not None and ag is not None:
-                    rows.append({"HomeTeam": _fix_txt(m["homeTeam"].get("shortName") or m["homeTeam"]["name"]), "AwayTeam": _fix_txt(m["awayTeam"].get("shortName") or m["awayTeam"]["name"]), "FTHG": int(hg), "FTAG": int(ag), "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
+            rows = [{"HomeTeam": _fix_txt(m["homeTeam"].get("shortName") or m["homeTeam"]["name"]), "AwayTeam": _fix_txt(m["awayTeam"].get("shortName") or m["awayTeam"]["name"]), "FTHG": int(m["score"]["fullTime"]["home"]), "FTAG": int(m["score"]["fullTime"]["away"]), "FTR": "H" if m["score"]["fullTime"]["home"] > m["score"]["fullTime"]["away"] else ("A" if m["score"]["fullTime"]["away"] > m["score"]["fullTime"]["home"] else "D")} for m in r.json().get("matches", []) if m.get("score", {}).get("fullTime", {}).get("home") is not None and m.get("score", {}).get("fullTime", {}).get("away") is not None]
             if rows: return pd.DataFrame(rows), ""
         else: err_api = f"HTTP {r.status_code}"
     except Exception as e: err_api = str(e)
     return pd.DataFrame(), err_api
 
-def fetch_matches(codes):
-    hist = st.session_state.setdefault("_cached_league_list", [])
-    if codes not in hist:
-        if len(hist) >= 2: _fetch_matches_cached.clear(); hist.clear(); gc.collect()
-        hist.append(codes)
-    return _fetch_matches_cached(codes)
-
 from tracker import poisson_score, check_results
-        
+
