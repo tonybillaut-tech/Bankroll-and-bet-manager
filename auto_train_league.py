@@ -4,6 +4,7 @@ from quant import evolve_quant
 from apex import evolve_apex
 from oracle import evolve_oracle
 from genesis import evolve_genesis
+from genesis_core import _eval_single_genome
 from tony_v1 import calc_tony_v1
 from tony_v2 import evolve_tony_v2
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
@@ -49,13 +50,12 @@ def _eval_static_oos(df, start_idx: int, kind: str) -> tuple[int, float]:
         if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
             cr_s = max(1.01, c_re)
             m = min(cap, ((cap / 20.0) / (cr_s - 1.0)) * (c_th / cr_s))
-            paris += 1
-            mise_tot += m
+            paris += 1; mise_tot += m
             cap += m * (cr_s - 1.0) if ftr == side else -m
     return paris, (round(((cap - 100.0) / max(1.0, mise_tot)) * 100.0, 1) if paris > 0 else 0.0)
 
-def _pick_rec(fd, old, k_rec, k_g, k_r, k_p, new_g, new_r, new_p, rec_inc, deltas, is_list=False):
-    if old.get(k_g) and not is_better(new_r, new_p, old.get(k_r), old.get(k_p), True):
+def _pick_rec(fd, old, k_rec, k_g, k_r, k_p, new_g, new_r, new_p, rec_inc, deltas, is_list=False, extra_ok=True):
+    if (old.get(k_g) and not is_better(new_r, new_p, old.get(k_r), old.get(k_p), True)) or not extra_ok:
         fg, fr, fp = old[k_g], float(old.get(k_r, new_r)), int(old.get(k_p, new_p))
     else:
         fg = [round(float(x), 4) for x in new_g] if is_list else (list(new_g) if isinstance(new_g, tuple) else new_g)
@@ -65,7 +65,19 @@ def _pick_rec(fd, old, k_rec, k_g, k_r, k_p, new_g, new_r, new_p, rec_inc, delta
         deltas[k_rec] = (round(fr - float(old[k_r]), 1), fd, fp - int(old.get(k_p, fp)))
     return fg, fr, fp
 
-def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, db=None):
+def _check_polyvalence(fd, genes, local_roi, ref_datasets: dict) -> tuple[bool, float]:
+    others = [ds for k, ds in (ref_datasets or {}).items() if k != fd]
+    if not others:
+        return True, local_roi
+    poly_w = float(genes[12]) if len(genes) >= 13 else 0.35
+    cross_rois = [_eval_single_genome(genes, f, t, o)[1] for f, t, o in others[:4]]
+    avg_cross = sum(cross_rois) / len(cross_rois)
+    if avg_cross < -12.0:
+        return False, avg_cross
+    blended = (1.0 - poly_w) * local_roi + poly_w * avg_cross
+    return blended > 0.0, round(avg_cross, 1)
+
+def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, db=None, ref_datasets=None):
     df_train = df.iloc[:split_idx].reset_index(drop=True)
     df_oos = df.iloc[max(0, split_idx - 60):].reset_index(drop=True)
     rec_inc = {k: 0 for k in ("v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "tv1", "tv2")}
@@ -111,7 +123,10 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
     _, rgn, pgn = evolve_genesis(df_oos, seed_genes=bgn, migrant_pool=[bgn], n_pop=4, n_gen=1, mode="v9_adaptive")
     if pgn < 4:
         rgn, pgn = rgn_tr, pgn_tr
-    fgn, fgnr, fgnp = _pick_rec(fd, old, "v9", "genesis_genes", "genesis_roi", "genesis_paris", bgn, rgn, pgn, rec_inc, deltas, is_list=True)
+    poly_ok, avg_cross = _check_polyvalence(fd, bgn, rgn, ref_datasets)
+    if not poly_ok:
+        print(f"🛡️ [{fd}] Champion V9 rejeté par le gène polyvalence (ROI local {rgn:+.1f}% mais ailleurs {avg_cross:+.1f}%)", flush=True)
+    fgn, fgnr, fgnp = _pick_rec(fd, old, "v9", "genesis_genes", "genesis_roi", "genesis_paris", bgn, rgn, pgn, rec_inc, deltas, is_list=True, extra_ok=poly_ok)
 
     btv2, rtv2_tr, ptv2_tr = evolve_tony_v2(df_train, seed_params=old.get("tony_v2_params"), n_iter=28, n_gen_evo=12, db=db, league_code=fd)
     _, rtv2, ptv2 = evolve_tony_v2(df_oos, seed_params=btv2, n_iter=1, n_gen_evo=1, db=db, league_code=fd)
@@ -129,5 +144,5 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
     }
     rois = {"v2": rv2, "v3": rv3, "v4": round(float(broi), 1), "v5": fv5, "v6": fqr, "v7": faxr, "v8": forr, "v9": fgnr, "tv1": rtv1, "tv2": ftv2r}
     paris = int(pv2) + int(pv3) + int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp) + int(ptv1) + int(ftv2p)
-    return meta_entry, rois, paris, rec_inc, deltas, ((reliable_score(fgnr, fgnp), fgn) if fgnp >= MIN_BETS_OOS else None)
-                                                    
+    return meta_entry, rois, paris, rec_inc, deltas, ((reliable_score(fgnr, fgnp), fgn) if (fgnp >= MIN_BETS_OOS and poly_ok) else None)
+
