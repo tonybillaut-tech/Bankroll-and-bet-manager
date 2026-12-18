@@ -119,8 +119,8 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
     _, ror, por = evolve_oracle(df_oos, v4c=mt, seed_oracle=bor, n_iter=1)
     for_, forr, forp = _pick_rec(fd, old, "v8", "oracle_params", "oracle_roi", "oracle_paris", bor, ror, por, rec_inc, deltas)
 
-    bgn, rgn_tr, pgn_tr = evolve_genesis(df_train, seed_genes=old.get("genesis_genes"), migrant_pool=migrant_pool, n_pop=45, n_gen=30, mode="ab_test")
-    _, rgn, pgn = evolve_genesis(df_oos, seed_genes=bgn, migrant_pool=[bgn], n_pop=4, n_gen=1, mode="v9_adaptive")
+    bgn, rgn_tr, pgn_tr = evolve_genesis(df_train, seed_genes=old.get("genesis_genes"), migrant_pool=migrant_pool, n_pop=45, n_gen=30, mode="v9_adaptive")
+    _, rgn, pgn = evolve_genesis(df_oos, seed_genes=bgn, migrant_pool=[bgn], n_pop=6, n_gen=1, mode="v9_adaptive")
     if pgn < 4:
         rgn, pgn = rgn_tr, pgn_tr
     poly_ok, avg_cross = _check_polyvalence(fd, bgn, rgn, ref_datasets)
