@@ -2,6 +2,7 @@ import base64, hashlib, re
 import streamlit as st
 from moteur import CHAMPIONNATS
 from ocr_vision import shrink_image, format_kickoff, call_gemini_ocr
+from ocr_mobile_pad import render_mobile_fast_upload
 
 try:
     from onglets.team_aliases import best_team_match as _best_match
@@ -21,7 +22,7 @@ def _match_league(raw_val: str, cutoff: float = 0.55):
     return _best_match(val, ligues, cutoff=cutoff)
 
 @st.cache_data(ttl=600, max_entries=8, show_spinner=False)
-def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict:
+def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/jpeg") -> dict:
     small_bytes, clean_mime = shrink_image(img_bytes)
     data = call_gemini_ocr([{"inline_data": {"mime_type": clean_mime, "data": base64.b64encode(small_bytes).decode("utf-8")}}])
     if data.get("err"):
@@ -72,14 +73,19 @@ def _apply_ocr_result(res_ocr: dict, sig: str):
     st.rerun()
 
 def render_ocr_box(fr: bool):
-    up_key = f"ocr_img_up_{st.session_state.get('_ocr_reset_cnt', 0)}"
-    cap_img = st.file_uploader("📸 Import express par capture d'écran" if fr else "📸 Express fill via screenshot", key=up_key)
-    if cap_img is not None:
-        raw = cap_img.getvalue()
+    raw = render_mobile_fast_upload()
+    mime = "image/jpeg"
+    if raw is None:
+        up_key = f"ocr_img_up_{st.session_state.get('_ocr_reset_cnt', 0)}"
+        cap_img = st.file_uploader("📸 Ou fichier classique" if fr else "📸 Or standard file", key=up_key)
+        if cap_img is not None:
+            raw, mime = cap_img.getvalue(), (cap_img.type or "image/jpeg")
+
+    if raw is not None:
         sig = hashlib.md5(raw).hexdigest()
         if st.session_state.get("_last_ocr_sig") != sig:
             with st.spinner("🤖 Lecture IA de la capture..." if fr else "🤖 AI Vision reading..."):
-                res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
+                res_ocr = scan_bookmaker_image(raw, mime)
             _apply_ocr_result(res_ocr, sig)
 
     ocr_msg = st.session_state.get("_ocr_msg")
@@ -89,6 +95,7 @@ def render_ocr_box(fr: bool):
     if st.button("🔄 Nouvelle capture" if fr else "🔄 New screenshot", key="ocr_retry_btn", use_container_width=True):
         st.session_state.pop("_last_ocr_sig", None)
         st.session_state.pop("_ocr_msg", None)
+        st.session_state.pop("_ocr_b64_bridge", None)
         st.session_state["_ocr_reset_cnt"] = st.session_state.get("_ocr_reset_cnt", 0) + 1
         scan_bookmaker_image.clear()
         st.rerun()
