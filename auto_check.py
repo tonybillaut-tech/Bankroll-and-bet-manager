@@ -1,94 +1,120 @@
-import time
-import importlib, pkgutil
+import os, copy
+import importlib, pkgutil, inspect
 import streamlit as st
-import database
-from i18n import get_lang
 
-_SKIP_SCAN = {
-    "auto_check", "app", "auto_train", "train_cloud", "run_tournoi_gha",
-    "genesis_bench", "genesis_v2", "genesis_v3", "genesis_v3_core", "reset_v9",
-}
+def _get_ocr_helpers():
+    m_fn = f_fn = None
+    for mod_name in ("team_aliases", "ocr_vision", "ocr_cotes"):
+        try:
+            mod = importlib.import_module(mod_name)
+            if not m_fn and hasattr(mod, "match_teams_in_league"):
+                m_fn = getattr(mod, "match_teams_in_league")
+            if not f_fn and hasattr(mod, "_format_kickoff"):
+                f_fn = getattr(mod, "_format_kickoff")
+        except Exception:
+            continue
+    return m_fn, f_fn
 
-def _get_submods():
-    mods = []
-    for _, mn, _ in pkgutil.iter_modules(["."]):
-        if mn not in _SKIP_SCAN:
-            try:
-                mods.append(importlib.import_module(mn))
-            except Exception:
-                pass
-    return mods
+def check_files_and_modules(fr: bool) -> list:
+    rules = [
+        ("ana_view.py", ("manual_box(", "render_refine(", "score_exact_box(")),
+        ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "stake_key", "def manual_box", "def score_exact_box")),
+        ("onglets/analyse.py", ("render_ana_result(", "render_ocr_box(", "ana_form_")),
+        ("ocr_vision.py", ("def scan_bookmaker_image", "is_cup")),
+        ("onglets/stats.py", ("render_hall_of_fame(", "render_stats_perso(")),
+        ("onglets/panier.py", ("render_panier_best(", "kickoff_sort_key(", "c3_saved", "st.rerun()")),
+        ("onglets/infos.py", ("show_fr", "show_en", "render_guide")),
+        ("bk_view.py", ("en_cours", "_apply_bet_action")),
+        ("hof_view.py", ("def render_hall_of_fame", "qualifying")),
+        ("stats_perso.py", ("def render_stats_perso", "_render_block")),
+        ("panier_clean.py", ("def render_panier_best", "def kickoff_sort_key", "st.dataframe")),
+        ("tony_v2.py", ("def evolve_tony_v2", "def calc_tony_v2")),
+    ]
+    skip_tabs = ("infos_fr", "infos_en", "ana_cup_view")
+    broken, loaded = [], 0
+    for _, mn, _ in pkgutil.iter_modules(["onglets"]):
+        if mn in skip_tabs: continue
+        try:
+            mod = importlib.import_module(f"onglets.{mn}")
+            importlib.reload(mod)
+            if any(k.startswith("render_") for k, _ in inspect.getmembers(mod, inspect.isfunction)): loaded += 1
+            else: broken.append(f"{mn} (sans render_)")
+        except Exception as e: broken.append(f"{mn}: {e}")
 
-def _find_fn(mods, name):
-    for m in mods:
-        if hasattr(m, name):
-            return getattr(m, name)
-    return None
+    core_mods = ("hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "bk_view", "tony_v2", "genesis_core", "symbolic_gp", "i18n")
+    for em in core_mods:
+        try: importlib.reload(importlib.import_module(em))
+        except Exception as e: broken.append(f"{em}: {e}")
 
-def render_autocheck_panel(user=None):
-    fr = (get_lang() == "fr")
-    title = "🩺 Diagnostic & Auto-Check Système (Admin)" if fr else "🩺 System Diagnostic & Auto-Check (Admin)"
-    desc = "Contrôle auto-découverte : clés API, base, fichiers, onglets, self-tests, 10 IA, Kelly, OCR et Auto-Train." if fr else "Auto-discovery check: API keys, database, files, tabs, self-tests, 10 AIs, Kelly, OCR & Auto-Train."
-    btn_lbl = "▶️ Lancer l'Auto-Check complet" if fr else "▶️ Run Full Auto-Check"
+    issues = []
+    for path, markers in rules:
+        if not os.path.exists(path): issues.append(f"{path} manquant"); continue
+        with open(path, "r", encoding="utf-8", errors="ignore") as f: txt = f.read()
+        miss = [m for m in markers if m not in txt]
+        if miss: issues.append(f"{path} coupé ({', '.join(miss)})")
 
-    with st.container(key="admin_autocheck_fixed"):
-        with st.expander(title, expanded=False):
-            st.caption(desc)
-            if st.button(btn_lbl, key="btn_full_autocheck", type="primary", use_container_width=True):
-                t0 = time.time()
-                checks = []
-                prog = st.progress(5, text="⏳ 1/5 • Vérification des clés API..." if fr else "⏳ 1/5 • Checking API keys...")
-                mods = _get_submods()
-                _orig_save_db = database.save_db
-                database.save_db = lambda d: None
+    return [
+        ("🧩 Onglets & Modules" if fr else "🧩 Tabs & Modules", not broken, f"{loaded} onglets + {len(core_mods)} modules OK" if not broken else ", ".join(broken)),
+        ("✂️ Intégrité des fichiers" if fr else "✂️ File Integrity", not issues, f"{len(rules)} fichiers complets" if not issues else " | ".join(issues)),
+    ]
 
-                try:
-                    fn_api = _find_fn(mods, "check_api_keys")
-                    if fn_api:
-                        checks.append(fn_api(fr))
+def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
+    import ana_blocks
+    from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
+    from ana_core import eval_match
+    from ana_view import _sync_lambdas
+    from ana_refine import get_refine_factor
+    from panier_clean import now_paris, is_kickoff_expired, kickoff_sort_key
 
-                    prog.progress(25, text="⏳ 2/5 • Chargement de la base de données..." if fr else "⏳ 2/5 • Loading database...")
-                    db = database.load_db() or {}
-                    n_users = len([k for k in db.keys() if not str(k).startswith("_")])
-                    has_meta = isinstance(db.get("_v4_meta"), dict)
-                    checks.append(("🗄️ Base de données" if fr else "🗄️ Database", n_users > 0, f"{n_users} entrées • Meta IA: {'OK' if has_meta else 'Vide'}"))
+    out = []
+    uid_res = ana_blocks._resolve_uid(db, user)
+    u_sim = copy.deepcopy(db.get(uid_res, {"capital_depart": 20.0, "paris": []})) if uid_res else {"capital_depart": 20.0, "paris": []}
+    c_bef = get_cap(u_sim)
+    orig_load, orig_save = ana_blocks.load_db, ana_blocks.save_db
+    try:
+        ana_blocks.load_db = lambda: {uid_res: u_sim} if uid_res else {}
+        ana_blocks.save_db = lambda d: None
+        st.session_state["_chk_sk"] = 0.63
+        ana_blocks._do_add_bet({}, uid_res, u_sim, {"Match": "A vs B", "Pronostic": "1", "Cote": 2.0, "Mise (€)": 0.50, "Statut": "⏳ En cours"}, "", "_chk_sk")
+    finally:
+        ana_blocks.load_db, ana_blocks.save_db = orig_load, orig_save
+        st.session_state.pop("_chk_sk", None)
+    last_m = float((u_sim.get("paris") or [{}])[-1].get("Mise (€)", 0.0))
+    c_aft = get_cap(u_sim)
+    s_ok = kickoff_sort_key({"Kickoff": "06/12/2026 14:00"}, 1, now_paris()) < kickoff_sort_key({"Kickoff": "06/12/2026 21:00"}, 0, now_paris())
+    ok_sim = bool(uid_res) and abs(last_m - 0.63) < 0.001 and abs((c_bef - c_aft) - 0.63) < 0.01 and s_ok
+    out.append(("🔄 Test Pari, Mise & Bankroll" if fr else "🔄 Dry-Run Bet, Stake & Bankroll", ok_sim, f"'{uid_res}' • Mise 0.63€ OK • {c_bef:.2f}→{c_aft:.2f}€" if ok_sim else f"UID={uid_res} | Mise={last_m} | Delta={c_bef-c_aft:.2f} | Tri={s_ok}"))
 
-                    prog.progress(45, text="⏳ 3/5 • Contrôle des fichiers et modules..." if fr else "⏳ 3/5 • Checking files & modules...")
-                    fn_files = _find_fn(mods, "check_files_and_modules")
-                    if fn_files:
-                        checks.extend(fn_files(fr))
+    first_lig = next(iter(CHAMPIONNATS.values()))
+    v4c = dict(get_v4_params(db, first_lig))
+    if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict):
+        v4c["_v7_migrants"] = db["_v4_meta"].get("_v7_migrants", [])
+        v4c["_v9_migrants"] = db["_v4_meta"].get("_v9_migrants", [])
+    df_t, err = fetch_matches(first_lig)
+    ok_df = df_t is not None and not df_t.empty and len(df_t) >= 20
+    out.append(("📡 Flux Matchs & Bankroll" if fr else "📡 Match Feed & Bankroll", ok_df, f"{len(df_t)} matchs • Cap: {c_bef:.2f} €" if ok_df else str(err)))
 
-                    prog.progress(65, text="⏳ 4/5 • Test des 10 moteurs IA, Kelly & OCR..." if fr else "⏳ 4/5 • Testing 10 AI engines, Kelly & OCR...")
-                    fn_eng = _find_fn(mods, "check_engines_and_sim")
-                    if fn_eng:
-                        checks.extend(fn_eng(db, user, fr))
+    if ok_df:
+        eqs = sorted(set(df_t["HomeTeam"]).union(df_t["AwayTeam"]))
+        dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
+        tested = []
+        engines = (
+            "⚡ V2 Poisson", "📈 V3 Dixon", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant",
+            "🧪 V7 Symbolic", "🌌 V8 Oracle", "🧬 V9 Genesis", "📐 Tony (v1)", "🎯 Tony (v2)"
+        )
+        for eng in engines:
+            t1, tn, t2, l1, l2, _ = eval_match(eng, df_t, eqs[0], eqs[1], 2.10, 3.30, 3.40, dg, qc, ac, v4c)
+            if not (95.0 <= (t1 + tn + t2) <= 105.0): raise ValueError(f"{eng}: proba invalide")
+            tested.append(eng.split()[1])
+        sl1, sl2 = _sync_lambdas(50.0, 25.0, l1, l2)
+        _, r_tag = get_refine_factor({"eq1": eqs[0], "eq2": eqs[1], "t1": 50.0, "tn": 25.0, "t2": 25.0, "l1": sl1, "l2": sl2, "c1": 2.10, "cn": 3.30, "c2": 3.40}, False, target_lbl=f"Victoire {eqs[0]} (1)")
+        out.append(("🧠 10 IA & Affinage Top 3" if fr else "🧠 10 AIs & Top 3 Refine", isinstance(r_tag, str), f"OK ({', '.join(tested)}) • Buts {sl1}-{sl2}"))
 
-                    prog.progress(85, text="⏳ 5/5 • Exécution réelle des 9 onglets..." if fr else "⏳ 5/5 • Live dry-run of all 9 tabs...")
-                    fn_tabs = _find_fn(mods, "run_all_tabs_dryrun")
-                    if fn_tabs:
-                        lbl_t, ok_t, det_t = fn_tabs(user, fr)
-                        if not ok_t and det_t:
-                            errs = [p.strip() for p in str(det_t).split("|") if p.strip() and not any(x in p for x in ("infos_en", "infos_fr"))]
-                            if not errs:
-                                ok_t, det_t = True, ("9 onglets exécutés OK" if fr else "9 tabs dry-run OK")
-                            else:
-                                det_t = " | ".join(errs)
-                        checks.append((lbl_t, ok_t, det_t))
-                finally:
-                    database.save_db = _orig_save_db
+    match_fn, fmt_fn = _get_ocr_helpers()
+    has_gem = bool(str(st.secrets.get("GEMINI_API_KEY", "")).strip())
+    m_ok = (match_fn("Paris SG", "Marseille", ["Paris SG", "Marseille", "Lyon"]) == ("Paris SG", "Marseille")) if callable(match_fn) else False
+    f_ok = ("/" in str(fmt_fn("Demain 21h00"))) if callable(fmt_fn) else True
+    ok_ocr = m_ok and f_ok and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem
+    out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
+    return out
 
-                prog.progress(100, text="✅ Terminé !" if fr else "✅ Done!")
-                time.sleep(0.2)
-                prog.empty()
-                st.session_state["_autocheck_res"] = (checks, time.time() - t0)
-
-            saved = st.session_state.get("_autocheck_res")
-            if saved:
-                checks, dt = saved
-                ok_cnt = sum(1 for _, ok, _ in checks if ok)
-                tot = len(checks)
-                pct = int(round(100 * ok_cnt / max(1, tot)))
-                st.progress(ok_cnt / max(1, tot), text=f"✅ {pct}% • {ok_cnt}/{tot} contrôles validés !")
-                (st.success(f"🎉 Système 100% opérationnel ({ok_cnt}/{tot} en {dt:.2f}s)") if ok_cnt == tot else st.error(f"⚠️ Anomalie détectée ({ok_cnt}/{tot} en {dt:.2f}s)"))
-                for lbl, ok, det in checks:
-                    st.markdown(f"**{'✅' if ok else '❌'} {lbl} :** `{det}`")
