@@ -1,7 +1,7 @@
 from moteur import calc_v2, calc_v3_dixon_coles
 from algo_v5 import run_evolution
 from quant import evolve_quant
-from apex import evolve_apex
+from apex import evolve_apex, eval_apex_on_df
 from oracle import evolve_oracle
 from genesis import evolve_genesis
 from genesis_core import _DEF_GENES_13, _eval_single_genome
@@ -77,7 +77,21 @@ def _check_polyvalence(fd, genes, local_roi, ref_datasets: dict) -> tuple[bool, 
     blended = (1.0 - poly_w) * local_roi + poly_w * avg_cross
     return blended > 0.0, round(avg_cross, 1)
 
-def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, db=None, ref_datasets=None):
+def _check_v7_polyvalence(fd, cfg: dict, local_roi: float, ref_dfs: dict) -> tuple[bool, float]:
+    others = [df_r for k, df_r in (ref_dfs or {}).items() if k != fd]
+    if not others:
+        return True, local_roi
+    res = [eval_apex_on_df(cfg, df_r) for df_r in others[:4]]
+    active_rois = [r for r, p in res if p >= 2]
+    if not active_rois:
+        return True, local_roi
+    avg_cross = sum(active_rois) / len(active_rois)
+    if avg_cross < -15.0:
+        return False, round(avg_cross, 1)
+    blended = 0.70 * local_roi + 0.30 * avg_cross
+    return blended > 0.0, round(avg_cross, 1)
+
+def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, db=None, ref_datasets=None, v7_migrants=None, ref_dfs=None):
     df_train = df.iloc[:split_idx].reset_index(drop=True)
     df_oos = df.iloc[max(0, split_idx - 60):].reset_index(drop=True)
     rec_inc = {k: 0 for k in ("v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "tv1", "tv2")}
@@ -110,9 +124,12 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
     _, rqc, pqc = evolve_quant(df_oos, seed_params=bqc, n_iter=1)
     fq, fqr, fqp = _pick_rec(fd, old, "v6", "quant_params", "quant_roi", "quant_paris", bqc, rqc, pqc, rec_inc, deltas)
 
-    bax, _, _ = evolve_apex(df_train, darwin_genes=fg, quant_params=fq, seed_apex=old.get("apex_params"), n_iter=45)
+    bax, _, _ = evolve_apex(df_train, darwin_genes=fg, quant_params=fq, seed_apex=old.get("apex_params"), n_iter=45, migrant_pool=v7_migrants)
     _, rax, pax = evolve_apex(df_oos, darwin_genes=fg, quant_params=fq, seed_apex=bax, n_iter=1)
-    fax, faxr, faxp = _pick_rec(fd, old, "v7", "apex_params", "apex_roi", "apex_paris", bax, rax, pax, rec_inc, deltas)
+    v7_ok, v7_cross = _check_v7_polyvalence(fd, bax, rax, ref_dfs)
+    if not v7_ok:
+        print(f"🛡️ [{fd}] Candidat V7 rejeté par polyvalence (local {rax:+.1f}% mais ailleurs {v7_cross:+.1f}%)", flush=True)
+    fax, faxr, faxp = _pick_rec(fd, old, "v7", "apex_params", "apex_roi", "apex_paris", bax, rax, pax, rec_inc, deltas, extra_ok=v7_ok)
 
     mt = {"C": float(bc), "alpha": round(float(ba), 2), "darwin_genes": fg, "quant_params": fq, "apex_params": fax}
     bor, _, _ = evolve_oracle(df_train, v4c=mt, seed_oracle=old.get("oracle_params"), n_iter=40)
@@ -147,7 +164,3 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
         "oracle_params": for_, "oracle_roi": forr, "oracle_paris": forp, "genesis_genes": fgn, "genesis_roi": fgnr, "genesis_paris": fgnp,
         "tony_v2_params": ftv2, "tony_v2_roi": ftv2r, "tony_v2_paris": ftv2p,
     }
-    rois = {"v2": rv2, "v3": rv3, "v4": round(float(broi), 1), "v5": fv5, "v6": fqr, "v7": faxr, "v8": forr, "v9": fgnr, "tv1": rtv1, "tv2": ftv2r}
-    paris = int(pv2) + int(pv3) + int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp) + int(ptv1) + int(ftv2p)
-    return meta_entry, rois, paris, rec_inc, deltas, ((reliable_score(fgnr, fgnp), fgn) if (fgnp >= MIN_BETS_OOS and poly_ok) else None), poly_blocked
-
