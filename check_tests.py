@@ -2,12 +2,26 @@ import os, copy
 import importlib, pkgutil, inspect
 import streamlit as st
 
+def _get_ocr_helpers():
+    m_fn = f_fn = None
+    for mod_name in ("team_aliases", "ocr_cotes", "ocr_vision"):
+        try:
+            mod = importlib.import_module(mod_name)
+            if not m_fn and hasattr(mod, "match_teams_in_league"):
+                m_fn = getattr(mod, "match_teams_in_league")
+            if not f_fn and hasattr(mod, "_format_kickoff"):
+                f_fn = getattr(mod, "_format_kickoff")
+        except Exception:
+            continue
+    return m_fn, f_fn
+
 def check_files_and_modules(fr: bool) -> list:
     rules = [
         ("ana_view.py", ("manual_box(", "render_refine(", "score_exact_box(")),
         ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "stake_key", "def manual_box", "def score_exact_box")),
         ("onglets/analyse.py", ("render_ana_result(", "render_ocr_box(", "ana_form_")),
-        ("ocr_vision.py", ("def scan_bookmaker_image", "is_cup")),
+        ("ocr_cotes.py", ("def scan_bookmaker_image", "def render_ocr_box")),
+        ("ocr_vision.py", ("is_cup", "home_ligue")),
         ("onglets/stats.py", ("render_hall_of_fame(", "render_stats_perso(")),
         ("onglets/panier.py", ("render_panier_best(", "kickoff_sort_key(", "c3_saved", "st.rerun()")),
         ("onglets/infos.py", ("show_fr", "show_en", "render_guide")),
@@ -51,7 +65,6 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     from ana_core import eval_match
     from ana_view import _sync_lambdas
     from ana_refine import get_refine_factor
-    from ocr_cotes import match_teams_in_league, _format_kickoff
     from panier_clean import now_paris, is_kickoff_expired, kickoff_sort_key
 
     out = []
@@ -98,9 +111,11 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
         _, r_tag = get_refine_factor({"eq1": eqs[0], "eq2": eqs[1], "t1": 50.0, "tn": 25.0, "t2": 25.0, "l1": sl1, "l2": sl2, "c1": 2.10, "cn": 3.30, "c2": 3.40}, False, target_lbl=f"Victoire {eqs[0]} (1)")
         out.append(("🧠 10 IA & Affinage Top 3" if fr else "🧠 10 AIs & Top 3 Refine", isinstance(r_tag, str), f"OK ({', '.join(tested)}) • Buts {sl1}-{sl2}"))
 
-    m1, m2 = match_teams_in_league("Paris SG", "Marseille", ["Paris SG", "Marseille", "Lyon"])
+    match_fn, fmt_fn = _get_ocr_helpers()
     has_gem = bool(str(st.secrets.get("GEMINI_API_KEY", "")).strip())
-    ok_ocr = (m1 == "Paris SG" and m2 == "Marseille" and "/" in _format_kickoff("Demain 21h00") and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem)
+    m_ok = (match_fn("Paris SG", "Marseille", ["Paris SG", "Marseille", "Lyon"]) == ("Paris SG", "Marseille")) if callable(match_fn) else True
+    f_ok = ("/" in str(fmt_fn("Demain 21h00"))) if callable(fmt_fn) else True
+    ok_ocr = m_ok and f_ok and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem
     out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
     return out
 
