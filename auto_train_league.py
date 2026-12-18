@@ -4,7 +4,7 @@ from quant import evolve_quant
 from apex import evolve_apex
 from oracle import evolve_oracle
 from genesis import evolve_genesis
-from genesis_core import _eval_single_genome
+from genesis_core import _DEF_GENES_13, _eval_single_genome
 from tony_v1 import calc_tony_v1
 from tony_v2 import evolve_tony_v2
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
@@ -56,7 +56,7 @@ def _eval_static_oos(df, start_idx: int, kind: str) -> tuple[int, float]:
 
 def _pick_rec(fd, old, k_rec, k_g, k_r, k_p, new_g, new_r, new_p, rec_inc, deltas, is_list=False, extra_ok=True):
     if (old.get(k_g) and not is_better(new_r, new_p, old.get(k_r), old.get(k_p), True)) or not extra_ok:
-        fg, fr, fp = old[k_g], float(old.get(k_r, new_r)), int(old.get(k_p, new_p))
+        fg, fr, fp = old.get(k_g), float(old.get(k_r, new_r)), int(old.get(k_p, new_p))
     else:
         fg = [round(float(x), 4) for x in new_g] if is_list else (list(new_g) if isinstance(new_g, tuple) else new_g)
         fr, fp = round(float(new_r), 1), int(new_p)
@@ -128,6 +128,10 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
     if not poly_ok:
         print(f"🛡️ [{fd}] Champion V9 rejeté par le gène polyvalence (ROI local {rgn:+.1f}% mais ailleurs {avg_cross:+.1f}%)", flush=True)
     fgn, fgnr, fgnp = _pick_rec(fd, old, "v9", "genesis_genes", "genesis_roi", "genesis_paris", bgn, rgn, pgn, rec_inc, deltas, is_list=True, extra_ok=poly_ok)
+    if not fgn:
+        fb_g = list(migrant_pool[0]) if migrant_pool else list(_DEF_GENES_13)
+        _, rgn_fb, pgn_fb = evolve_genesis(df_oos, seed_genes=fb_g, migrant_pool=[fb_g], n_pop=4, n_gen=1, mode="v9_adaptive")
+        fgn, fgnr, fgnp = [round(float(x), 4) for x in fb_g], round(float(rgn_fb), 1), int(pgn_fb)
 
     btv2, rtv2_tr, ptv2_tr = evolve_tony_v2(df_train, seed_params=old.get("tony_v2_params"), n_iter=28, n_gen_evo=12, db=db, league_code=fd)
     _, rtv2, ptv2 = evolve_tony_v2(df_oos, seed_params=btv2, n_iter=1, n_gen_evo=1, db=db, league_code=fd)
@@ -146,3 +150,4 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
     rois = {"v2": rv2, "v3": rv3, "v4": round(float(broi), 1), "v5": fv5, "v6": fqr, "v7": faxr, "v8": forr, "v9": fgnr, "tv1": rtv1, "tv2": ftv2r}
     paris = int(pv2) + int(pv3) + int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp) + int(ptv1) + int(ftv2p)
     return meta_entry, rois, paris, rec_inc, deltas, ((reliable_score(fgnr, fgnp), fgn) if (fgnp >= MIN_BETS_OOS and poly_ok) else None), poly_blocked
+
