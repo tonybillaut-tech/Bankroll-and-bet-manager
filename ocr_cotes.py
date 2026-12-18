@@ -74,18 +74,11 @@ def _apply_ocr_result(res_ocr: dict, sig: str):
 
 def render_ocr_box(fr: bool):
     raw = render_mobile_fast_upload()
-    mime = "image/jpeg"
-    if raw is None:
-        up_key = f"ocr_img_up_{st.session_state.get('_ocr_reset_cnt', 0)}"
-        cap_img = st.file_uploader("📸 Ou fichier classique" if fr else "📸 Or standard file", key=up_key)
-        if cap_img is not None:
-            raw, mime = cap_img.getvalue(), (cap_img.type or "image/jpeg")
-
     if raw is not None:
         sig = hashlib.md5(raw).hexdigest()
         if st.session_state.get("_last_ocr_sig") != sig:
             with st.spinner("🤖 Lecture IA de la capture..." if fr else "🤖 AI Vision reading..."):
-                res_ocr = scan_bookmaker_image(raw, mime)
+                res_ocr = scan_bookmaker_image(raw, "image/jpeg")
             _apply_ocr_result(res_ocr, sig)
 
     ocr_msg = st.session_state.get("_ocr_msg")
@@ -96,6 +89,5 @@ def render_ocr_box(fr: bool):
         st.session_state.pop("_last_ocr_sig", None)
         st.session_state.pop("_ocr_msg", None)
         st.session_state.pop("_ocr_b64_bridge", None)
-        st.session_state["_ocr_reset_cnt"] = st.session_state.get("_ocr_reset_cnt", 0) + 1
         scan_bookmaker_image.clear()
         st.rerun()
