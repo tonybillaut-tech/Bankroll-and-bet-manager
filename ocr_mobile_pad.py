@@ -1,6 +1,11 @@
 import base64
 import streamlit as st
 
+try:
+    from streamlit.components.v2 import html as _st_html
+except ImportError:
+    from streamlit.components.v1 import html as _st_html
+
 _HTML_PAD = """
 <div style="font-family:sans-serif;display:flex;flex-direction:column;gap:6px;">
   <label style="background:#1e293b;color:#f8fafc;border:1px dashed #3b82f6;border-radius:10px;padding:12px;text-align:center;cursor:pointer;font-weight:600;font-size:14px;">
@@ -47,20 +52,14 @@ fin.addEventListener('change', (e) => {
 </script>
 """
 
-def _render_html(html_str: str, height: int = 68):
-    if hasattr(st, "components") and hasattr(st.components, "v2") and hasattr(st.components.v2, "html"):
-        st.components.v2.html(html_str, height=height)
-    else:
-        import streamlit.components.v1 as components
-        components.html(html_str, height=height)
-
 def render_mobile_fast_upload() -> bytes | None:
     st.markdown("""<style>div[data-testid="stTextInput"]:has(input[aria-label="OCR_B64_BRIDGE"]){height:0;overflow:hidden;opacity:0;margin:0;padding:0;}</style>""", unsafe_allow_html=True)
     b64_val = st.text_input("OCR_B64_BRIDGE", key="_ocr_b64_bridge", label_visibility="collapsed")
-    _render_html(_HTML_PAD, height=68)
+    _st_html(_HTML_PAD, height=68)
     if b64_val and len(b64_val) > 100:
         try:
             return base64.b64decode(b64_val)
         except Exception:
             return None
     return None
+
