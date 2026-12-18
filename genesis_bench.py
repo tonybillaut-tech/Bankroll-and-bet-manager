@@ -17,13 +17,13 @@ def _evolve_v3_with_hist(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen
 
     pop = rng.normal(loc=list(_DEF_GENES_V3), scale=_GENE_SCALES_V3, size=(n_pop, 12))
     seeded = 0
-    if seed_genes is not None and len(seed_genes) in (11, 12):
-        pop[0] = _pad_genes_v3(seed_genes)
+    if seed_genes is not None and len(seed_genes) >= 11:
+        pop[0] = _pad_genes_v3(tuple(seed_genes[:12]))
         seeded += 1
     if migrant_pool:
         for mg in migrant_pool:
-            if len(mg) in (11, 12) and seeded < n_pop - 5:
-                pop[seeded] = _pad_genes_v3(mg)
+            if len(mg) >= 11 and seeded < n_pop - 5:
+                pop[seeded] = _pad_genes_v3(tuple(mg[:12]))
                 seeded += 1
 
     feats, targets_idx, odds = [], [], []
@@ -46,7 +46,7 @@ def _evolve_v3_with_hist(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen
         elo_run[a] = ea + 24.0 * ((1.0 - res_h) - (1.0 - exp_h))
 
     if len(feats) < 35:
-        fb = tuple(float(x) for x in _pad_genes_v3(seed_genes))
+        fb = tuple(float(x) for x in _pad_genes_v3(tuple(seed_genes[:12]) if seed_genes else None))
         return fb, 0.0, 0, 0.0, [], []
 
     feats_arr = np.array(feats, dtype=float)
@@ -121,14 +121,15 @@ def evolve_genesis(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35, s
     active_mode = mode or EVOLUTION_MODE
 
     if active_mode == "v9_v3":
-        return evolve_genesis_v3(df, seed_genes=seed_genes, migrant_pool=migrant_pool, n_pop=n_pop, n_gen=n_gen, seed=seed)
+        s_v3 = tuple(seed_genes[:12]) if (seed_genes and len(seed_genes) >= 11) else seed_genes
+        return evolve_genesis_v3(df, seed_genes=s_v3, migrant_pool=migrant_pool, n_pop=n_pop, n_gen=n_gen, seed=seed)
 
     df_sub = df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']).tail(220).reset_index(drop=True)
     rng = np.random.default_rng(seed)
-    pop_init, feats, targets, odds = _build_initial_pop_and_dataset(df_sub, seed_genes, migrant_pool, n_pop, rng)
+    pop_init, feats, targets, odds = _build_initial_pop_and_dataset(df_sub, seed_genes, migrant_pool, n_pop, rng, n_genes=11)
 
     if len(feats) < 25:
-        fb = tuple(float(x) for x in seed_genes) if (seed_genes and len(seed_genes) == 11) else _DEF_GENES
+        fb = tuple(float(x) for x in seed_genes[:11]) if (seed_genes and len(seed_genes) >= 11) else _DEF_GENES
         return fb, 0.0, 0
 
     if active_mode == "v9_classic":
@@ -160,15 +161,14 @@ def run_ab_benchmark(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35,
     df_sub = df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']).tail(220).reset_index(drop=True)
     rng = np.random.default_rng(seed)
 
-    # Normalise les migrants à 11 gènes pour V9.0 et V9.1, et garde 11/12 gènes pour V3
     migrants_11 = [tuple(m[:11]) for m in (migrant_pool or []) if len(m) >= 11]
     seed_11 = tuple(seed_genes[:11]) if (seed_genes and len(seed_genes) >= 11) else None
 
-    pop_init, feats, targets, odds = _build_initial_pop_and_dataset(df_sub, seed_11, migrants_11, n_pop, rng)
+    pop_init, feats, targets, odds = _build_initial_pop_and_dataset(df_sub, seed_11, migrants_11, n_pop, rng, n_genes=11)
 
     if len(feats) < 25:
         fb = seed_11 if seed_11 else _DEF_GENES
-        fb3 = tuple(float(x) for x in _pad_genes_v3(seed_genes))
+        fb3 = tuple(float(x) for x in _pad_genes_v3(tuple(seed_genes[:12]) if seed_genes else None))
         return {
             "Classic (V9.0)": {"Fitness": 0.0, "ROI (%)": 0.0, "Paris": 0, "Genes": fb, "hist_fit": [], "hist_roi": []},
             "Adaptive (V9.1)": {"Fitness": 0.0, "ROI (%)": 0.0, "Paris": 0, "Genes": fb, "hist_fit": [], "hist_roi": []},
@@ -179,7 +179,6 @@ def run_ab_benchmark(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35,
     g_a, roi_a, p_a, fit_a, h_fa, h_ra = _evolve_adaptive(pop_init, feats, targets, odds, n_pop, n_gen, rng, progress_cb=progress_cb, return_hist=True)
     g_3, roi_3, p_3, fit_3, h_f3, h_r3 = _evolve_v3_with_hist(df, seed_genes=seed_genes, migrant_pool=migrant_pool, n_pop=n_pop, n_gen=n_gen, seed=seed, progress_cb=progress_cb)
 
-    # Alimente dynamiquement la réserve de migrants si une liste mutable est fournie
     if isinstance(migrant_pool, list):
         best_overall = max(
             [(fit_c, g_c), (fit_a, g_a), (fit_3, g_3)],
@@ -194,5 +193,5 @@ def run_ab_benchmark(df, seed_genes=None, migrant_pool=None, n_pop=45, n_gen=35,
         "Classic (V9.0)": {"Fitness": round(fit_c, 4), "ROI (%)": roi_c, "Paris": p_c, "Genes": g_c, "hist_fit": h_fc, "hist_roi": h_rc},
         "Adaptive (V9.1)": {"Fitness": round(fit_a, 4), "ROI (%)": roi_a, "Paris": p_a, "Genes": g_a, "hist_fit": h_fa, "hist_roi": h_ra},
         "Genesis V3 (DE+DC)": {"Fitness": round(fit_3, 4), "ROI (%)": roi_3, "Paris": p_3, "Genes": g_3, "hist_fit": h_f3, "hist_roi": h_r3}
-        }
-                                                     
+    }
+
