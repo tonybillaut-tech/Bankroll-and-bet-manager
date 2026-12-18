@@ -20,7 +20,10 @@ NAV_MAP = {
     "vip": "nav_vip", "abo": "nav_vip", "info": "nav_guide",
     "guide": "nav_guide", "charte": "nav_charte",
 }
-SKIP_MODS = {"analyse", "backtest", "donnees", "bt_core", "panier", "panier_clean", "panier_actions", "infos_fr", "infos_en"}
+SKIP_MODS = {
+    "analyse", "backtest", "donnees", "bt_core", "panier", "panier_clean",
+    "panier_actions", "infos_fr", "infos_en", "ana_refine", "refine_core", "ana_view",
+}
 ORDRE_KEYS = ["nav_analyse", "nav_panier", "nav_bankroll", "nav_stats", "nav_backtest", "nav_csv", "nav_guide", "nav_charte", "nav_vip"]
 
 def _load_tabs():
@@ -139,3 +142,4 @@ if str(user).lower() == "frexitony":
     render_autocheck_panel(user)
 
 render_footer()
+
