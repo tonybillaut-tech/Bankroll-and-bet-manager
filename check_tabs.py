@@ -2,6 +2,7 @@ import pkgutil, importlib, inspect, traceback
 from contextlib import ExitStack
 from unittest.mock import patch
 import streamlit as st
+import streamlit.components.v1 as components
 import database
 from moteur import CHAMPIONNATS
 
@@ -76,6 +77,7 @@ def run_all_tabs_dryrun(user: str, fr: bool) -> tuple:
     db_snap = database.load_db() or {}
     with ExitStack() as stack:
         stack.enter_context(patch.object(database, "save_db", noop))
+        stack.enter_context(patch.object(components, "html", noop))
         for attr, fn in ui_mocks.items():
             if hasattr(st, attr): stack.enter_context(patch.object(st, attr, fn))
         for _, mn, _ in sorted(pkgutil.iter_modules(["onglets"])):
