@@ -1,0 +1,85 @@
+from moteur import calc_v2, calc_v3_dixon_coles
+from apex import eval_apex_on_df
+from genesis_core import _eval_single_genome
+from tony_v1 import calc_tony_v1
+from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
+from sim_utils import is_better
+
+GRILLE_V4 = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
+MIN_NEW_MATCHES = 4
+
+def match_sig(row) -> str:
+    return f"{str(row.get('Date', ''))[:10]}|{str(row.get('HomeTeam', '')).strip()}|{str(row.get('AwayTeam', '')).strip()}"
+
+def get_unseen_split(df, old: dict) -> tuple[int, int, str]:
+    latest_sig = match_sig(df.iloc[-1])
+    last_sig = str(old.get("last_trained_sig") or "").strip()
+    if not last_sig:
+        split_idx = max(65, int(len(df) * 0.70))
+        return split_idx, len(df) - split_idx, latest_sig
+    found_idx = next((i for i in range(len(df) - 1, -1, -1) if match_sig(df.iloc[i]) == last_sig), -1)
+    if found_idx == -1:
+        split_idx = max(65, int(len(df) * 0.70))
+        return split_idx, len(df) - split_idx, latest_sig
+    return max(65, found_idx + 1), (len(df) - 1) - found_idx, latest_sig
+
+def eval_static_oos(df, start_idx: int, kind: str) -> tuple[int, float]:
+    has_odds = {"B365H", "B365D", "B365A"}.issubset(df.columns)
+    cap, mise_tot, paris = 100.0, 0.0, 0
+    for i in range(start_idx, len(df)):
+        row = df.iloc[i]
+        ftr = row["FTR"]
+        if ftr not in ("H", "D", "A"):
+            continue
+        c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
+        sub = df.iloc[:i]
+        if kind == "v2":
+            t1, tn, t2 = calc_v2(sub, row["HomeTeam"], row["AwayTeam"])[:3]
+        elif kind == "v3":
+            t1, tn, t2 = calc_v3_dixon_coles(sub.tail(120), row["HomeTeam"], row["AwayTeam"])[:3]
+        else:
+            tv = calc_tony_v1(sub, row["HomeTeam"], row["AwayTeam"], c1=c1_o, cn=cn_o, c2=c2_o)
+            t1, tn, t2 = tv["p1"] * 100.0, tv["pn"] * 100.0, tv["p2"] * 100.0
+        tot = max(1.0, t1 + tn + t2)
+        side, top_p, c_th, c_re = max([("H", t1, tot / max(1.0, t1), c1_o), ("D", tn, tot / max(1.0, tn), cn_o), ("A", t2, tot / max(1.0, t2), c2_o)], key=lambda x: x[1])
+        if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
+            cr_s = max(1.01, c_re)
+            m = min(cap, ((cap / 20.0) / (cr_s - 1.0)) * (c_th / cr_s))
+            paris += 1; mise_tot += m
+            cap += m * (cr_s - 1.0) if ftr == side else -m
+    return paris, (round(((cap - 100.0) / max(1.0, mise_tot)) * 100.0, 1) if paris > 0 else 0.0)
+
+def pick_rec(fd, old, k_rec, k_g, k_r, k_p, new_g, new_r, new_p, rec_inc, deltas, is_list=False, extra_ok=True):
+    if (old.get(k_g) and not is_better(new_r, new_p, old.get(k_r), old.get(k_p), True)) or not extra_ok:
+        fg, fr, fp = old.get(k_g), float(old.get(k_r, new_r)), int(old.get(k_p, new_p))
+    else:
+        fg = [round(float(x), 4) for x in new_g] if is_list else (list(new_g) if isinstance(new_g, tuple) else new_g)
+        fr, fp = round(float(new_r), 1), int(new_p)
+        rec_inc[k_rec] = 1
+    if k_r in old and round(fr - float(old[k_r]), 1) != 0:
+        deltas[k_rec] = (round(fr - float(old[k_r]), 1), fd, fp - int(old.get(k_p, fp)))
+    return fg, fr, fp
+
+def check_polyvalence(fd, genes, local_roi, ref_datasets: dict) -> tuple[bool, float]:
+    others = [ds for k, ds in (ref_datasets or {}).items() if k != fd]
+    if not others:
+        return True, local_roi
+    poly_w = float(genes[12]) if len(genes) >= 13 else 0.35
+    cross_rois = [_eval_single_genome(genes, f, t, o)[1] for f, t, o in others[:4]]
+    avg_cross = sum(cross_rois) / len(cross_rois)
+    if avg_cross < -12.0:
+        return False, avg_cross
+    return ((1.0 - poly_w) * local_roi + poly_w * avg_cross) > 0.0, round(avg_cross, 1)
+
+def check_v7_polyvalence(fd, cfg: dict, local_roi: float, ref_dfs: dict) -> tuple[bool, float]:
+    others = [df_r for k, df_r in (ref_dfs or {}).items() if k != fd]
+    if not others:
+        return True, local_roi
+    res = [eval_apex_on_df(cfg, df_r) for df_r in others[:4]]
+    active_rois = [r for r, p in res if p >= 2]
+    if not active_rois:
+        return True, local_roi
+    avg_cross = sum(active_rois) / len(active_rois)
+    if avg_cross < -15.0:
+        return False, round(avg_cross, 1)
+    return (0.70 * local_roi + 0.30 * avg_cross) > 0.0, round(avg_cross, 1)
