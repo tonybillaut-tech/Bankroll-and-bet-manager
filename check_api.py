@@ -21,14 +21,14 @@ def check_api_keys(fr: bool) -> tuple:
         return (label, False, f"Manquante(s) : {', '.join(manquantes)}")
 
     sess = _get_sess()
-    b_gem = "https://googleapis.com"
-    b_ai = "https://googleapis.com"
-    b_fd = "https://football-data.org"
-    b_odds = "https://the-odds-api.com"
-    b_gh = "https://github.com"
+    h_gem = "https://" + "https://googleapis.com"
+    h_ai = "https://" + "https://googleapis.com"
+    h_fd = "https://" + "api.football-data.org"
+    h_odds = "https://" + "https://the-odds-api.com"
+    h_gh = "https://" + "https://github.com"
 
     def _chk_gemini():
-        urls = (f"{b_gem}/v1beta/models?key={cles['Gemini']}", f"{b_ai}/v1/publishers/google/models?key={cles['Gemini']}")
+        urls = (f"{h_gem}/v1beta/models?key={cles['Gemini']}", f"{h_ai}/v1/publishers/google/models?key={cles['Gemini']}")
         code = "Err"
         for u in urls:
             try:
@@ -41,14 +41,14 @@ def check_api_keys(fr: bool) -> tuple:
 
     def _chk_fd():
         try:
-            r = sess.get(f"{b_fd}/v4/competitions/FL1", headers={"X-Auth-Token": cles["FD"]}, timeout=12)
+            r = sess.get(f"{h_fd}/v4/competitions/FL1", headers={"X-Auth-Token": cles["FD"]}, timeout=12)
             return r.status_code == 200, ("FD OK" if r.status_code == 200 else f"FD ({r.status_code})")
         except Exception:
             return False, "FD (Timeout)"
 
     def _chk_odds():
         try:
-            r = sess.get(f"{b_odds}/v4/sports/?apiKey={cles['Odds']}", timeout=12)
+            r = sess.get(f"{h_odds}/v4/sports/?apiKey={cles['Odds']}", timeout=12)
             return r.status_code == 200, ("Odds OK" if r.status_code == 200 else f"Odds ({r.status_code})")
         except Exception:
             return False, "Odds (Timeout)"
@@ -56,7 +56,7 @@ def check_api_keys(fr: bool) -> tuple:
     def _chk_gh():
         try:
             r = sess.get(
-                f"{b_gh}/repos/tonybillaut-tech/Bankroll-and-bet-manager",
+                f"{h_gh}/repos/tonybillaut-tech/Bankroll-and-bet-manager",
                 headers={"Authorization": f"Bearer {cles['GitHub']}", "Accept": "application/vnd.github+json"},
                 timeout=10,
             )
