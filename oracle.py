@@ -1,3 +1,4 @@
+import inspect
 import numpy as np
 from moteur import calc_v4_meta, calc_v5_darwin
 from quant import predict_v6_quant
@@ -10,6 +11,19 @@ def _unpack(res, fallback):
     if isinstance(res, dict):
         return (float(res["p1"]), float(res["pn"]), float(res["p2"]), float(res["lam_h"]), float(res["lam_a"]))
     return fallback
+
+def _call_v9(df, home_team, away_team, c1, cn, c2, m):
+    try:
+        params = inspect.signature(predict_v9_genesis).parameters
+        kw = {}
+        if "c1" in params: kw.update({"c1": c1, "cn": cn, "c2": c2})
+        for k_meta, k_fn in (("v4c", m), ("cloud_params", m), ("meta", m), ("genesis_genes", m.get("genesis_genes")), ("genes", m.get("genesis_genes"))):
+            if k_meta in params:
+                kw[k_meta] = k_fn
+                break
+        return predict_v9_genesis(df, home_team, away_team, **kw)
+    except Exception:
+        return None
 
 def get_base_preds(df, home_team, away_team, c1=None, cn=None, c2=None, meta=None):
     m = meta if isinstance(meta, dict) else {}
@@ -27,8 +41,7 @@ def get_base_preds(df, home_team, away_team, c1=None, cn=None, c2=None, meta=Non
     ax = predict_v7_apex(df, home_team, away_team, darwin_genes=m.get("darwin_genes"), quant_params=m.get("quant_params"), apex_params=m.get("apex_params"), pre_v5=(t1_5, tn_5, t2_5, l1_5, l2_5), pre_v6=q)
     v7_p = _unpack(ax, v5_p)
 
-    g9 = predict_v9_genesis(df, home_team, away_team, c1=c1, cn=cn, c2=c2, v4c=m)
-    v9_p = _unpack(g9, v7_p)
+    v9_p = _unpack(_call_v9(df, home_team, away_team, c1, cn, c2, m), v7_p)
     return (v4_p, v5_p, v6_p, v7_p, v9_p)
 
 def predict_v8_oracle(df, home_team, away_team, c1=None, cn=None, c2=None, v4c=None, pre=None):
@@ -63,3 +76,4 @@ def predict_v8_oracle(df, home_team, away_team, c1=None, cn=None, c2=None, v4c=N
 def evolve_oracle(df, v4c=None, seed_oracle=None, n_iter=55):
     from oracle_evo import run_evolve_oracle
     return run_evolve_oracle(df, v4c=v4c, seed_oracle=seed_oracle, n_iter=n_iter)
+
