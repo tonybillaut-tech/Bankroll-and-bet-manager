@@ -2,7 +2,6 @@ import base64, hashlib, re
 import streamlit as st
 from moteur import CHAMPIONNATS
 from ocr_vision import shrink_image, format_kickoff, call_gemini_ocr
-from ocr_mobile_pad import render_mobile_fast_upload
 
 try:
     from onglets.team_aliases import best_team_match as _best_match
@@ -73,6 +72,7 @@ def _apply_ocr_result(res_ocr: dict, sig: str):
     st.rerun()
 
 def render_ocr_box(fr: bool):
+    from ocr_mobile_pad import render_mobile_fast_upload
     raw = render_mobile_fast_upload()
     if raw is not None:
         sig = hashlib.md5(raw).hexdigest()
