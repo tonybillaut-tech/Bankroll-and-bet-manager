@@ -7,10 +7,8 @@ def _get_ocr_helpers():
     for mod_name in ("team_aliases", "ocr_cotes", "ocr_vision"):
         try:
             mod = importlib.import_module(mod_name)
-            if not m_fn and hasattr(mod, "match_teams_in_league"):
-                m_fn = getattr(mod, "match_teams_in_league")
-            if not f_fn and hasattr(mod, "_format_kickoff"):
-                f_fn = getattr(mod, "_format_kickoff")
+            if not m_fn and hasattr(mod, "match_teams_in_league"): m_fn = getattr(mod, "match_teams_in_league")
+            if not f_fn and hasattr(mod, "_format_kickoff"): f_fn = getattr(mod, "_format_kickoff")
         except Exception:
             continue
     return m_fn, f_fn
@@ -21,7 +19,11 @@ def check_files_and_modules(fr: bool) -> list:
         ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "stake_key", "def manual_box", "def score_exact_box")),
         ("onglets/analyse.py", ("render_ana_result(", "render_ocr_box(", "ana_form_")),
         ("ocr_cotes.py", ("def scan_bookmaker_image", "def render_ocr_box")),
+        ("ocr_mobile_pad.py", ("def render_mobile_fast_upload", "OCR_B64_BRIDGE")),
         ("ocr_vision.py", ("is_cup", "home_ligue")),
+        ("ui_sound.py", ("def inject_sound_script", "AudioContext")),
+        ("oracle.py", ("def predict_v8_oracle", "get_base_preds")),
+        ("oracle_evo.py", ("def run_evolve_oracle", "PROB_MIN_PCT")),
         ("onglets/stats.py", ("render_hall_of_fame(", "render_stats_perso(")),
         ("onglets/panier.py", ("render_panier_best(", "kickoff_sort_key(", "c3_saved", "st.rerun()")),
         ("onglets/infos.py", ("show_fr", "show_en", "render_guide")),
@@ -42,7 +44,7 @@ def check_files_and_modules(fr: bool) -> list:
             else: broken.append(f"{mn} (sans render_)")
         except Exception as e: broken.append(f"{mn}: {e}")
 
-    core_mods = ("hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "bk_view", "tony_v2", "genesis_core", "symbolic_gp", "i18n")
+    core_mods = ("hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "bk_view", "tony_v2", "genesis_core", "symbolic_gp", "ocr_mobile_pad", "ui_sound", "oracle", "i18n")
     for em in core_mods:
         try: importlib.reload(importlib.import_module(em))
         except Exception as e: broken.append(f"{em}: {e}")
@@ -118,4 +120,3 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     ok_ocr = m_ok and f_ok and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem
     out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
     return out
-
