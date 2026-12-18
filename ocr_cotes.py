@@ -42,12 +42,11 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/png") -> dict
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
     return _best_match(home_raw, eqs, 0.50), _best_match(away_raw, eqs, 0.50)
 
-def _apply_ocr_result(res_ocr: dict, sig: str = ""):
+def _apply_ocr_result(res_ocr: dict, sig: str):
     if res_ocr.get("err"):
         st.session_state["_ocr_msg"] = ("err", res_ocr["err"])
         return
-    if sig:
-        st.session_state["_last_ocr_sig"] = sig
+    st.session_state["_last_ocr_sig"] = sig
     from clv_bookmaker import auto_update_clv_from_ocr
     clv_info = auto_update_clv_from_ocr(res_ocr)
     lig_det = res_ocr.get("ligue", "")
@@ -73,26 +72,23 @@ def _apply_ocr_result(res_ocr: dict, sig: str = ""):
     st.rerun()
 
 def render_ocr_box(fr: bool):
-    if fr:
-        st.markdown("""<style>
-        [data-testid="stFileUploader"] section button span, [data-testid="stFileUploader"] section button div { display: none !important; }
-        [data-testid="stFileUploader"] section button::after { content: "Choisir une image"; font-size: 0.9rem !important; margin-left: 6px; }
-        [data-testid="stFileUploader"] small, [data-testid="stFileUploaderDropzoneInstructions"] span { display: none !important; }
-        </style>""", unsafe_allow_html=True)
-    cap_img = st.file_uploader("📸 Import express par capture d'écran" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
+    up_key = f"ocr_img_up_{st.session_state.get('_ocr_reset_cnt', 0)}"
+    cap_img = st.file_uploader("📸 Import express par capture d'écran" if fr else "📸 Express fill via screenshot", key=up_key)
     if cap_img is not None:
         raw = cap_img.getvalue()
         sig = hashlib.md5(raw).hexdigest()
-        already_done = (st.session_state.get("_last_ocr_sig") == sig)
-        if not already_done or st.button("🚀 Lancer le pré-remplissage" if fr else "🚀 Run auto-fill", key="ocr_force_btn", type="primary", use_container_width=True):
-            bar = st.progress(40, text="🤖 Lecture de la capture..." if fr else "🤖 AI Vision reading...")
-            res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
-            bar.empty()
+        if st.session_state.get("_last_ocr_sig") != sig:
+            with st.spinner("🤖 Lecture IA de la capture..." if fr else "🤖 AI Vision reading..."):
+                res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
             _apply_ocr_result(res_ocr, sig)
-    ocr_msg = st.session_state.pop("_ocr_msg", None)
+
+    ocr_msg = st.session_state.get("_ocr_msg")
     if isinstance(ocr_msg, tuple) and len(ocr_msg) == 2:
         (st.error if ocr_msg[0] == "err" else st.success)(ocr_msg[1])
-    if st.button("🔄 Réessayer" if fr else "🔄 Retry", key="ocr_retry_btn", use_container_width=True):
+
+    if st.button("🔄 Nouvelle capture" if fr else "🔄 New screenshot", key="ocr_retry_btn", use_container_width=True):
         st.session_state.pop("_last_ocr_sig", None)
+        st.session_state.pop("_ocr_msg", None)
+        st.session_state["_ocr_reset_cnt"] = st.session_state.get("_ocr_reset_cnt", 0) + 1
         scan_bookmaker_image.clear()
         st.rerun()
