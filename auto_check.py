@@ -12,7 +12,7 @@ SKIP_BATCH = {
 def _get_submods() -> tuple:
     fn_files = fn_eng = fn_dry = fn_api = None
     for _, mn, _ in pkgutil.iter_modules(["."]):
-        if mn in SKIP_BATCH or not mn.startswith("auto_check"):
+        if mn in SKIP_BATCH or not (mn.startswith("check_") or mn.startswith("auto_check")):
             continue
         try:
             mod = importlib.import_module(mn)
