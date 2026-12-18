@@ -51,11 +51,6 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
         print(f"🛡️ [{fd}] Candidat V7 rejeté par polyvalence (local {rax:+.1f}% mais ailleurs {v7_cross:+.1f}%)", flush=True)
     fax, faxr, faxp = pick_rec(fd, old, "v7", "apex_params", "apex_roi", "apex_paris", bax, rax, pax, rec_inc, deltas, extra_ok=v7_ok)
 
-    mt = {"C": float(bc), "alpha": round(float(ba), 2), "darwin_genes": fg, "quant_params": fq, "apex_params": fax}
-    bor, _, _ = evolve_oracle(df_train, v4c=mt, seed_oracle=old.get("oracle_params"), n_iter=40)
-    _, ror, por = evolve_oracle(df_oos, v4c=mt, seed_oracle=bor, n_iter=1)
-    for_, forr, forp = pick_rec(fd, old, "v8", "oracle_params", "oracle_roi", "oracle_paris", bor, ror, por, rec_inc, deltas)
-
     bgn, rgn_tr, pgn_tr = evolve_genesis(df_train, seed_genes=old.get("genesis_genes"), migrant_pool=migrant_pool, n_pop=45, n_gen=30, mode="v9_adaptive")
     _, rgn, pgn = evolve_genesis(df_oos, seed_genes=bgn, migrant_pool=[bgn], n_pop=6, n_gen=1, mode="v9_adaptive")
     if pgn < 4:
@@ -69,6 +64,11 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
         fb_g = list(migrant_pool[0]) if migrant_pool else list(_DEF_GENES_13)
         _, rgn_fb, pgn_fb = evolve_genesis(df_oos, seed_genes=fb_g, migrant_pool=[fb_g], n_pop=4, n_gen=1, mode="v9_adaptive")
         fgn, fgnr, fgnp = [round(float(x), 4) for x in fb_g], round(float(rgn_fb), 1), int(pgn_fb)
+
+    mt = {"C": float(bc), "alpha": round(float(ba), 2), "darwin_genes": fg, "quant_params": fq, "apex_params": fax, "genesis_genes": fgn, "_v7_migrants": v7_migrants or [], "_v9_migrants": migrant_pool or []}
+    bor, _, _ = evolve_oracle(df_train, v4c=mt, seed_oracle=old.get("oracle_params"), n_iter=40)
+    _, ror, por = evolve_oracle(df_oos, v4c=mt, seed_oracle=bor, n_iter=1)
+    for_, forr, forp = pick_rec(fd, old, "v8", "oracle_params", "oracle_roi", "oracle_paris", bor, ror, por, rec_inc, deltas)
 
     btv2, rtv2_tr, ptv2_tr = evolve_tony_v2(df_train, seed_params=old.get("tony_v2_params"), n_iter=28, n_gen_evo=12, db=db, league_code=fd)
     _, rtv2, ptv2 = evolve_tony_v2(df_oos, seed_params=btv2, n_iter=1, n_gen_evo=1, db=db, league_code=fd)
