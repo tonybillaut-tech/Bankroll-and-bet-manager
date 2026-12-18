@@ -1,70 +1,12 @@
 import streamlit as st
 import pandas as pd
 from moteur import CHAMPIONNATS
+from stats_charts import is_panier as _is_panier, source_kind as _source_kind, get_clv as _get_clv, render_bankroll_chart, render_duel_10
 
 _CODE_TO_LIGUE = {str(next(iter(v))): str(k) for k, v in CHAMPIONNATS.items() if v}
 
-def _is_panier(p) -> bool:
-    return isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in ("🛒", "Panier"))
-
-def _source_kind(p: dict) -> str:
-    srcs = p.get("Sources")
-    if isinstance(srcs, list) and srcs:
-        norm = {str(s).strip().lower() for s in srcs if str(s).strip()}
-        if norm == {"humain"}: return "humain"
-        if norm == {"ia"}: return "ia"
-        return "mix"
-    m = str(p.get("Moteur") or p.get("Algo") or "")
-    if "Mix" in m: return "mix"
-    if ("Humain" in m) or ("Manuel" in m): return "humain"
-    return "ia"
-
 def _is_human(p: dict) -> bool:
     return _source_kind(p) == "humain"
-
-def _get_clv(p: dict):
-    val = p.get("clv_percent")
-    if val is None or val == "": return None
-    try: return float(val)
-    except (ValueError, TypeError): return None
-
-def _render_chart(courbe: list, cap_dep: float, fr: bool):
-    vals = [float(x) for x in courbe]
-    try:
-        import plotly.graph_objects as go
-        color = "#10b981" if vals[-1] >= cap_dep else "#ef4444"
-        fill = "rgba(16,185,129,0.16)" if vals[-1] >= cap_dep else "rgba(239,68,68,0.16)"
-        fig = go.Figure()
-        fig.add_hline(y=cap_dep, line_dash="dot", line_color="rgba(148,163,184,0.45)", line_width=1)
-        fig.add_trace(go.Scatter(x=list(range(len(vals))), y=vals, mode="lines+markers", line=dict(color=color, width=2.4), marker=dict(size=4, color=color), fill="tozeroy", fillcolor=fill))
-        fig.update_layout(height=190, margin=dict(l=8, r=8, t=8, b=8), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(15,23,42,0.55)", showlegend=False, dragmode=False, xaxis=dict(fixedrange=True, showgrid=False, tickfont=dict(color="#94a3b8", size=10)), yaxis=dict(fixedrange=True, gridcolor="rgba(148,163,184,0.12)", tickfont=dict(color="#94a3b8", size=10), ticksuffix=" €"))
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False, "staticPlot": True})
-    except Exception:
-        col_cap = "Capital (€)" if fr else "Bankroll (€)"
-        st.line_chart(pd.DataFrame({col_cap: vals}), use_container_width=True)
-
-def _render_duel_10(paris_hu: list, paris_ia: list, fr: bool):
-    done_h = [p for p in paris_hu if any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu"))][-10:]
-    done_ia = [p for p in paris_ia if any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu"))][-10:]
-    with st.container(border=True):
-        st.markdown("### 🥊 Défi 10 Derniers Matchs : Homme vs Machine" if fr else "### 🥊 Last 10 Matches Challenge: Human vs Machine")
-        if not done_h and not done_ia:
-            st.info("Valide quelques paris **`👤 Humain`** et **`🤖 IA`** pour lancer le duel !" if fr else "Settle **`👤 Manual`** and **`🤖 AI`** bets to start the duel!")
-            return
-        def _calc_10(lst):
-            pts = sum(1 for p in lst if "✅" in str(p.get("Statut", "")) or "Gagné" in str(p.get("Statut", "")))
-            mis = sum(float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0) for p in lst)
-            prof = sum((float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0) * (float(p.get("Cote", 1.0) or 1.0) - 1.0)) if ("✅" in str(p.get("Statut", "")) or "Gagné" in str(p.get("Statut", ""))) else -float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0) for p in lst)
-            return pts, round(prof, 2), round((prof / mis * 100.0) if mis > 0 else 0.0, 1), len(lst)
-        ph, prh, roih, nh = _calc_10(done_h)
-        pia, pria, roiia, nia = _calc_10(done_ia)
-        d1, d2 = st.columns(2)
-        d1.metric(f"👤 {'Toi' if fr else 'You'} ({nh}/10)", f"{ph} pt(s)", f"{roih:+.1f}% ({prh:+.2f} €)")
-        d2.metric(f"🤖 Machine ({nia}/10)", f"{pia} pt(s)", f"{roiia:+.1f}% ({pria:+.2f} €)")
-        if nh == 0 or nia == 0: st.caption(f"⏳ Toi : {nh}/10 • IA : {nia}/10" if fr else f"⏳ You: {nh}/10 • AI: {nia}/10")
-        elif (ph, roih) > (pia, roiia): st.success(f"🏆 **{'L\'Homme mène' if fr else 'Human leads'} ({ph} - {pia})**")
-        elif (pia, roiia) > (ph, roih): st.warning(f"🤖 **{'La Machine mène' if fr else 'Machine leads'} ({pia} - {ph})**")
-        else: st.info(f"🤝 **{'Égalité' if fr else 'Tie'} ({ph} - {pia})**")
 
 def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr: bool, key_prefix: str):
     c_title, c_switch = st.columns([3, 2])
@@ -116,7 +58,7 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
     r3.metric("💎 Cote moy." if fr else "💎 Avg Odds", f"{cm:.2f}" if cm > 0 else "—", f"Max +{best_g:.2f} €")
     r4.metric("🔥 Série max" if fr else "🔥 Best Streak", f"{serie_max}", f"{encours} {'en cours' if fr else 'pending'}")
 
-    if len(courbe) > 1: _render_chart(courbe, cap_dep, fr)
+    if len(courbe) > 1: render_bankroll_chart(courbe, cap_dep, fr)
 
     def _build_table(data_dict: dict, label_col: str):
         rows = []
@@ -138,3 +80,14 @@ def render_stats_perso(paris: list, cap_dep: float, fr: bool):
     actifs = [p for p in paris if isinstance(p, dict) and not _is_panier(p)]
     paris_ia, paris_hu_all, paris_mix = [p for p in actifs if _source_kind(p) == "ia"], [p for p in actifs if _source_kind(p) == "humain"], [p for p in actifs if _source_kind(p) == "mix"]
     nb_hc = sum(1 for p in paris_hu_all if bool(p.get("HorsCadre")))
+    inc_hc = st.toggle(f"Inclure les paris humains hors cadre ({nb_hc})" if fr else f"Include out-of-framework manual bets ({nb_hc})", value=False, key="stats_inc_hc") if nb_hc > 0 else False
+    paris_hu = paris_hu_all if inc_hc else [p for p in paris_hu_all if not bool(p.get("HorsCadre"))]
+    render_duel_10(paris_hu, paris_ia, fr)
+    st.divider()
+    _render_block("🤖 Performance des Algorithmes IA" if fr else "🤖 AI Algorithms Performance", paris_ia, cap_dep, show_motors=True, fr=fr, key_prefix="ia")
+    st.divider()
+    _render_block("👤 Performance des Paris Humains" if fr else "👤 Manual Bets Performance", paris_hu, cap_dep, show_motors=False, fr=fr, key_prefix="hu")
+    if paris_mix:
+        st.divider()
+        _render_block("🎫 Combinés Mixtes (IA + Humain)" if fr else "🎫 Mixed Accumulators (AI + Manual)", paris_mix, cap_dep, show_motors=False, fr=fr, key_prefix="mix")
+
