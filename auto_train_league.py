@@ -124,6 +124,7 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
     if pgn < 4:
         rgn, pgn = rgn_tr, pgn_tr
     poly_ok, avg_cross = _check_polyvalence(fd, bgn, rgn, ref_datasets)
+    poly_blocked = int(not poly_ok)
     if not poly_ok:
         print(f"🛡️ [{fd}] Champion V9 rejeté par le gène polyvalence (ROI local {rgn:+.1f}% mais ailleurs {avg_cross:+.1f}%)", flush=True)
     fgn, fgnr, fgnp = _pick_rec(fd, old, "v9", "genesis_genes", "genesis_roi", "genesis_paris", bgn, rgn, pgn, rec_inc, deltas, is_list=True, extra_ok=poly_ok)
@@ -144,5 +145,4 @@ def process_league(fd, df, old, migrant_pool, split_idx: int, latest_sig: str, d
     }
     rois = {"v2": rv2, "v3": rv3, "v4": round(float(broi), 1), "v5": fv5, "v6": fqr, "v7": faxr, "v8": forr, "v9": fgnr, "tv1": rtv1, "tv2": ftv2r}
     paris = int(pv2) + int(pv3) + int(bp) + int(fp5) + int(fqp) + int(faxp) + int(forp) + int(fgnp) + int(ptv1) + int(ftv2p)
-    return meta_entry, rois, paris, rec_inc, deltas, ((reliable_score(fgnr, fgnp), fgn) if (fgnp >= MIN_BETS_OOS and poly_ok) else None)
-
+    return meta_entry, rois, paris, rec_inc, deltas, ((reliable_score(fgnr, fgnp), fgn) if (fgnp >= MIN_BETS_OOS and poly_ok) else None), poly_blocked
