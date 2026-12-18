@@ -1,20 +1,13 @@
 import os, copy
 import importlib, pkgutil, inspect
 import streamlit as st
-from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
-from ana_core import eval_match
-from ana_view import _sync_lambdas
-from ana_refine import get_refine_factor
-from ocr_cotes import match_teams_in_league, _format_kickoff
-from panier_clean import now_paris, is_kickoff_expired, kickoff_sort_key
-from i18n import get_lang
 
 def check_files_and_modules(fr: bool) -> list:
     rules = [
         ("ana_view.py", ("manual_box(", "render_refine(", "score_exact_box(")),
         ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "stake_key", "def manual_box", "def score_exact_box")),
         ("onglets/analyse.py", ("render_ana_result(", "render_ocr_box(", "ana_form_")),
-        ("ocr_cotes.py", ("def scan_bookmaker_image", "def render_ocr_box")),
+        ("ocr_vision.py", ("def scan_bookmaker_image", "is_cup")),
         ("onglets/stats.py", ("render_hall_of_fame(", "render_stats_perso(")),
         ("onglets/panier.py", ("render_panier_best(", "kickoff_sort_key(", "c3_saved", "st.rerun()")),
         ("onglets/infos.py", ("show_fr", "show_en", "render_guide")),
@@ -24,16 +17,19 @@ def check_files_and_modules(fr: bool) -> list:
         ("panier_clean.py", ("def render_panier_best", "def kickoff_sort_key", "st.dataframe")),
         ("tony_v2.py", ("def evolve_tony_v2", "def calc_tony_v2")),
     ]
+    skip_tabs = ("infos_fr", "infos_en", "ana_cup_view")
     broken, loaded = [], 0
     for _, mn, _ in pkgutil.iter_modules(["onglets"]):
-        if mn in ("bt_core", "infos_fr", "infos_en"): continue
+        if mn in skip_tabs: continue
         try:
             mod = importlib.import_module(f"onglets.{mn}")
             importlib.reload(mod)
             if any(k.startswith("render_") for k, _ in inspect.getmembers(mod, inspect.isfunction)): loaded += 1
             else: broken.append(f"{mn} (sans render_)")
         except Exception as e: broken.append(f"{mn}: {e}")
-    for em in ("hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "bk_view", "tony_v2", "i18n"):
+
+    core_mods = ("hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "bk_view", "tony_v2", "genesis_core", "symbolic_gp", "i18n")
+    for em in core_mods:
         try: importlib.reload(importlib.import_module(em))
         except Exception as e: broken.append(f"{em}: {e}")
 
@@ -45,12 +41,19 @@ def check_files_and_modules(fr: bool) -> list:
         if miss: issues.append(f"{path} coupé ({', '.join(miss)})")
 
     return [
-        ("🧩 Onglets & Modules" if fr else "🧩 Tabs & Modules", not broken, f"{loaded} onglets + 9 modules OK" if not broken else ", ".join(broken)),
+        ("🧩 Onglets & Modules" if fr else "🧩 Tabs & Modules", not broken, f"{loaded} onglets + {len(core_mods)} modules OK" if not broken else ", ".join(broken)),
         ("✂️ Intégrité des fichiers" if fr else "✂️ File Integrity", not issues, f"{len(rules)} fichiers complets" if not issues else " | ".join(issues)),
     ]
 
 def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     import ana_blocks
+    from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
+    from ana_core import eval_match
+    from ana_view import _sync_lambdas
+    from ana_refine import get_refine_factor
+    from ocr_cotes import match_teams_in_league, _format_kickoff
+    from panier_clean import now_paris, is_kickoff_expired, kickoff_sort_key
+
     out = []
     uid_res = ana_blocks._resolve_uid(db, user)
     u_sim = copy.deepcopy(db.get(uid_res, {"capital_depart": 20.0, "paris": []})) if uid_res else {"capital_depart": 20.0, "paris": []}
@@ -73,6 +76,7 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     first_lig = next(iter(CHAMPIONNATS.values()))
     v4c = dict(get_v4_params(db, first_lig))
     if isinstance(db, dict) and isinstance(db.get("_v4_meta"), dict):
+        v4c["_v7_migrants"] = db["_v4_meta"].get("_v7_migrants", [])
         v4c["_v9_migrants"] = db["_v4_meta"].get("_v9_migrants", [])
     df_t, err = fetch_matches(first_lig)
     ok_df = df_t is not None and not df_t.empty and len(df_t) >= 20
@@ -82,17 +86,21 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
         eqs = sorted(set(df_t["HomeTeam"]).union(df_t["AwayTeam"]))
         dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
         tested = []
-        for eng in ("⚡ V2 Classique", "🧬 V3 Dixon-Coles", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant", "👑 V7 Apex", "🌌 V8 Oracle", "🧬 V9 Genesis", "📐 Tony v2"):
+        engines = (
+            "⚡ V2 Poisson", "📈 V3 Dixon", "🤖 V4 Méta-IA", "🦖 V5 Darwin", "⚛️ V6 Quant",
+            "🧪 V7 Symbolic", "🌌 V8 Oracle", "🧬 V9 Genesis", "📐 Tony (v1)", "🎯 Tony (v2)"
+        )
+        for eng in engines:
             t1, tn, t2, l1, l2, _ = eval_match(eng, df_t, eqs[0], eqs[1], 2.10, 3.30, 3.40, dg, qc, ac, v4c)
             if not (95.0 <= (t1 + tn + t2) <= 105.0): raise ValueError(f"{eng}: proba invalide")
             tested.append(eng.split()[1])
         sl1, sl2 = _sync_lambdas(50.0, 25.0, l1, l2)
         _, r_tag = get_refine_factor({"eq1": eqs[0], "eq2": eqs[1], "t1": 50.0, "tn": 25.0, "t2": 25.0, "l1": sl1, "l2": sl2, "c1": 2.10, "cn": 3.30, "c2": 3.40}, False, target_lbl=f"Victoire {eqs[0]} (1)")
-        out.append(("🧠 9 IA & Affinage Top 3" if fr else "🧠 9 AIs & Top 3 Refine", isinstance(r_tag, str), f"OK ({', '.join(tested)}) • Buts {sl1}-{sl2}"))
+        out.append(("🧠 10 IA & Affinage Top 3" if fr else "🧠 10 AIs & Top 3 Refine", isinstance(r_tag, str), f"OK ({', '.join(tested)}) • Buts {sl1}-{sl2}"))
 
     m1, m2 = match_teams_in_league("Paris SG", "Marseille", ["Paris SG", "Marseille", "Lyon"])
     has_gem = bool(str(st.secrets.get("GEMINI_API_KEY", "")).strip())
     ok_ocr = (m1 == "Paris SG" and m2 == "Marseille" and "/" in _format_kickoff("Demain 21h00") and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem)
     out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
     return out
-    
+
