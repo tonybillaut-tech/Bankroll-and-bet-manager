@@ -3,6 +3,7 @@ from database import load_db
 from cloud_io import LIGUES, fetch_data, push_sb
 from auto_train_league import MIN_NEW_MATCHES, get_unseen_split, process_league
 from auto_train_report import KEYS_10, LABELS_10, build_report_and_logs
+from genesis_core import _build_eval_dataset
 
 def main():
     t0, db = time.time(), load_db()
@@ -19,7 +20,7 @@ def main():
     rec_m = {k: 0 for k in KEYS_10}
     rois_all = {k: [] for k in KEYS_10}
     deltas_ligues = {k: [] for k in KEYS_10}
-    v9_champs, top_ligues = [], []
+    v9_champs, top_ligues, ref_datasets = [], [], {}
     top_txt, top_roi = "—", -999.0
 
     for idx_l, (fd, csv) in enumerate(LIGUES.items(), 1):
@@ -27,6 +28,10 @@ def main():
         df, real = fetch_data(fd, csv)
         if len(df) >= 65:
             ligues_ok += 1
+            if len(ref_datasets) < 5:
+                sub_ref = df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']).tail(180).reset_index(drop=True)
+                ref_datasets[fd] = _build_eval_dataset(sub_ref)
+
             old = db["_v4_meta"].get(fd, {})
             split_idx, n_new, latest_sig = get_unseen_split(df, old)
 
@@ -48,7 +53,7 @@ def main():
                     top_roi, top_txt = ts, f"{fd} ({tn} {ts:+.1f}%)"
                 print(f"🔒 [{idx_l}/{len(LIGUES)}] {fd}: verrouillé ({n_new}/{MIN_NEW_MATCHES} nouveaux matchs)", flush=True)
             else:
-                meta_entry, rois, paris, rec_inc, deltas, champ = process_league(fd, df, old, migrant_pool, split_idx, latest_sig, db=db)
+                meta_entry, rois, paris, rec_inc, deltas, champ = process_league(fd, df, old, migrant_pool, split_idx, latest_sig, db=db, ref_datasets=ref_datasets)
                 for k in KEYS_10:
                     rec_m[k] += rec_inc[k]
                     records += rec_inc[k]
@@ -86,4 +91,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
