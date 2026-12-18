@@ -16,7 +16,7 @@ def main():
         print("🧹 Remise à zéro unique : les 10 modèles réinitialisés (verrou anti-recyclage actif) !", flush=True)
 
     migrant_pool = db["_v4_meta"].get("_v9_migrants") if isinstance(db["_v4_meta"].get("_v9_migrants"), list) else []
-    records = ligues_ok = ligues_skipped = total_paris = 0
+    records = ligues_ok = ligues_skipped = total_paris = v9_blocked = 0
     rec_m = {k: 0 for k in KEYS_10}
     rois_all = {k: [] for k in KEYS_10}
     deltas_ligues = {k: [] for k in KEYS_10}
@@ -53,7 +53,8 @@ def main():
                     top_roi, top_txt = ts, f"{fd} ({tn} {ts:+.1f}%)"
                 print(f"🔒 [{idx_l}/{len(LIGUES)}] {fd}: verrouillé ({n_new}/{MIN_NEW_MATCHES} nouveaux matchs)", flush=True)
             else:
-                meta_entry, rois, paris, rec_inc, deltas, champ = process_league(fd, df, old, migrant_pool, split_idx, latest_sig, db=db, ref_datasets=ref_datasets)
+                meta_entry, rois, paris, rec_inc, deltas, champ, blocked = process_league(fd, df, old, migrant_pool, split_idx, latest_sig, db=db, ref_datasets=ref_datasets)
+                v9_blocked += blocked
                 for k in KEYS_10:
                     rec_m[k] += rec_inc[k]
                     records += rec_inc[k]
@@ -85,9 +86,9 @@ def main():
     if isinstance(fm, dict) and "_last_tournoi" in fm:
         db["_v4_meta"]["_last_tournoi"] = fm["_last_tournoi"]
 
-    dur_min, rapport = build_report_and_logs(db, fm, t0, ligues_ok, ligues_skipped, records, total_paris, n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt)
+    dur_min, rapport = build_report_and_logs(db, fm, t0, ligues_ok, ligues_skipped, records, total_paris, n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt, v9_blocked=v9_blocked)
     push_sb(db["_v4_meta"])
-    print(f"🏁 Terminé en {dur_min} min | {records} nouveaux records\n{rapport}", flush=True)
+    print(f"🏁 Terminé en {dur_min} min | {records} nouveaux records | 🛡️ {v9_blocked} V9 bloqués\n{rapport}", flush=True)
 
 if __name__ == "__main__":
     main()
