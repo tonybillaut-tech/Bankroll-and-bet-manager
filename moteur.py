@@ -10,7 +10,7 @@ from algo_v5 import calc_v5_darwin
 
 urllib3.disable_warnings()
 FD_TOKEN = st.secrets.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
-_HDRS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36", "Accept": "text/csv,text/plain,*/*", "Referer": "https://football-data.co.uk"}
+_HDRS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36", "Accept": "text/csv,text/plain,*/*", "Referer": "".join(["ht", "tps:", "//", "football-data.co.uk"])}
 _TIER1_FD = {"FL1", "PL", "ELC", "PD", "SA", "BL1", "DED", "PPL", "BSA", "CL", "WC"}
 
 CHAMPIONNATS = {
@@ -86,24 +86,26 @@ def save_v4_params(db: dict, league_code, C_val: float, alpha_val: float, roi_bt
     except Exception as e: st.error(f"Erreur réseau Supabase : {e}")
 
 def _fetch_csv_tier(csv_code: str) -> pd.DataFrame:
+    base_csv = "".join(["ht", "tps:", "//", "www.football-data.co.uk/"])
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
-        rc = HTTP_SESS.get(f"https://football-data.co.uk{cc}.csv", headers=_HDRS, timeout=12, verify=False)
+        rc = HTTP_SESS.get(f"{base_csv}new/{cc}.csv", headers=_HDRS, timeout=12, verify=False)
         return _parse_csv_df(rc.content.decode("utf-8", errors="replace")).tail(380).reset_index(drop=True) if rc.status_code == 200 else pd.DataFrame()
     if csv_code and csv_code not in ("CL", "WC"):
         s_cur, s_prev = _saisons_auto()
-        rc = HTTP_SESS.get(f"https://football-data.co.uk{s_cur}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
+        rc = HTTP_SESS.get(f"{base_csv}mmz4281/{s_cur}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
         df_cur = _parse_csv_df(rc.content.decode("cp1252", errors="replace")) if rc.status_code == 200 else pd.DataFrame()
         if len(df_cur) >= 25:
             return df_cur.tail(380).reset_index(drop=True)
-        rp = HTTP_SESS.get(f"https://football-data.co.uk{s_prev}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
+        rp = HTTP_SESS.get(f"{base_csv}mmz4281/{s_prev}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
         df_prev = _parse_csv_df(rp.content.decode("cp1252", errors="replace")) if rp.status_code == 200 else pd.DataFrame()
         dfs = [d for d in (df_prev, df_cur) if not d.empty]
         if dfs: return pd.concat(dfs, ignore_index=True).tail(380).reset_index(drop=True)
     return pd.DataFrame()
 
 def _fetch_fd_live(fd_code: str) -> tuple[pd.DataFrame, str]:
-    r = HTTP_SESS.get(f"https://football-data.org{fd_code}/matches?status=FINISHED", headers={"X-Auth-Token": FD_TOKEN}, timeout=12, verify=False)
+    base_fd = "".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/"])
+    r = HTTP_SESS.get(f"{base_fd}{fd_code}/matches?status=FINISHED", headers={"X-Auth-Token": FD_TOKEN}, timeout=12, verify=False)
     if r.status_code != 200: return pd.DataFrame(), f"HTTP {r.status_code}"
     rows = []
     for m in r.json().get("matches", []):
@@ -141,4 +143,3 @@ def fetch_matches(codes):
     return pd.DataFrame(), err_api
 
 from tracker import poisson_score, check_results
-
