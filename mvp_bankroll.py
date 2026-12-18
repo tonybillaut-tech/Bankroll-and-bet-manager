@@ -1,4 +1,4 @@
-import importlib, inspect, pkgutil
+import hashlib, hmac, importlib, inspect, pkgutil
 import streamlit as st
 from database import load_db, save_db
 from i18n import get_lang, render_lang_selector, t
@@ -10,6 +10,10 @@ from onglets.panier import render_panier
 from ui_shell import apply_theme, play_confirm_sound, render_auth, render_footer, render_user_bar
 
 st.set_page_config(page_title="SmartStake — Value Bet & Bankroll AI", page_icon="⚽", layout="centered")
+
+def _auth_sig(uid: str) -> str:
+    sec = str(st.secrets.get("SUPABASE_KEY", "smartstake_salt")).encode("utf-8")
+    return hmac.new(sec, str(uid).lower().encode("utf-8"), hashlib.sha256).hexdigest()[:16]
 
 lang = get_lang()
 is_android = st.query_params.get("platform", "") == "android"
@@ -80,7 +84,16 @@ render_lang_selector()
 st.title("⚽ SmartStake")
 
 db = load_db()
+qp_u, qp_tok = st.query_params.get("u", ""), st.query_params.get("tok", "")
+if qp_u and qp_u in db and hmac.compare_digest(qp_tok, _auth_sig(qp_u)):
+    for k_auth in ("user", "auth_user", "logged_user", "username"):
+        st.session_state.setdefault(k_auth, qp_u)
+
 user = render_auth(db, lang)
+if user and user in db and st.query_params.get("u") != user:
+    st.query_params["u"] = user
+    st.query_params["tok"] = _auth_sig(user)
+
 ud = db.get(user, {"capital_depart": 20.0, "paris": [], "is_pro": False, "essai": 0})
 
 if is_android and st.query_params.get("gp_tier") in ("pro", "oracle"):
@@ -117,15 +130,9 @@ if fmsg := st.session_state.pop("flash_msg", None):
         play_confirm_sound()
 
 ctx = {
-    "user": user,
-    "db": db,
-    "ud": ud,
-    "user_data": ud,
-    "cap": cap,
-    "capital_actuel": cap,
-    "is_pro": is_pro,
-    "is_android": is_android,
-    "lang": lang,
+    "user": user, "db": db, "ud": ud, "user_data": ud,
+    "cap": cap, "capital_actuel": cap, "is_pro": is_pro,
+    "is_android": is_android, "lang": lang,
 }
 with st.container():
     _call_render(cfn, ctx)
@@ -142,4 +149,3 @@ if str(user).lower() == "frexitony":
     render_autocheck_panel(user)
 
 render_footer()
-
