@@ -79,11 +79,12 @@ def render_ocr_box(fr: bool):
         [data-testid="stFileUploader"] section button::after { content: "Choisir une image"; font-size: 0.9rem !important; margin-left: 6px; }
         [data-testid="stFileUploader"] small, [data-testid="stFileUploaderDropzoneInstructions"] span { display: none !important; }
         </style>""", unsafe_allow_html=True)
-    cap_img = st.file_uploader("📸 Import express par capture d'écran" if fr else "📸 Express fill via screenshot", type=["png", "jpg", "jpeg", "webp"], key="ocr_img_up")
+    cap_img = st.file_uploader("📸 Import express par capture d'écran" if fr else "📸 Express fill via screenshot", key="ocr_img_up")
     if cap_img is not None:
         raw = cap_img.getvalue()
         sig = hashlib.md5(raw).hexdigest()
-        if st.session_state.get("_last_ocr_sig") != sig:
+        already_done = (st.session_state.get("_last_ocr_sig") == sig)
+        if not already_done or st.button("🚀 Lancer le pré-remplissage" if fr else "🚀 Run auto-fill", key="ocr_force_btn", type="primary", use_container_width=True):
             bar = st.progress(40, text="🤖 Lecture de la capture..." if fr else "🤖 AI Vision reading...")
             res_ocr = scan_bookmaker_image(raw, cap_img.type or "image/jpeg")
             bar.empty()
