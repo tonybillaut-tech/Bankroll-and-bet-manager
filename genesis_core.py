@@ -1,26 +1,18 @@
 import math
 import numpy as np
 
-_DEF_GENES_11 = (1.35, 0.35, 1.35, 0.35, 1.25, 0.25, 0.25, 1.00, 0.45, 0.45, 0.04)
-_DEF_GENES_12 = (1.35, 0.35, 1.35, 0.35, 1.25, 0.25, 0.25, 1.00, 0.45, 0.45, 0.04, 0.15)
 _DEF_GENES_13 = (1.35, 0.35, 1.35, 0.35, 1.25, 0.25, 0.25, 1.00, 0.45, 0.45, 0.04, 0.15, 0.35)
-_GENE_SCALES_11 = np.array([0.12, 0.06, 0.12, 0.06, 0.12, 0.06, 0.06, 0.12, 0.08, 0.08, 0.02])
-_GENE_SCALES_12 = np.array([0.12, 0.06, 0.12, 0.06, 0.12, 0.06, 0.06, 0.12, 0.08, 0.08, 0.02, 0.08])
 _GENE_SCALES_13 = np.array([0.12, 0.06, 0.12, 0.06, 0.12, 0.06, 0.06, 0.12, 0.08, 0.08, 0.02, 0.08, 0.12])
 
 def _normalize_genes(genes, target_len=13):
     if genes is None:
-        return _DEF_GENES_13 if target_len == 13 else (_DEF_GENES_12 if target_len == 12 else _DEF_GENES_11)
+        return _DEF_GENES_13
     g = tuple(float(x) for x in genes)
-    if len(g) == target_len:
-        return g
     if len(g) == 11:
         g = g + (0.15, 0.35)
     elif len(g) == 12:
         g = g + (0.35,)
-    if target_len in (11, 12, 13):
-        return g[:target_len]
-    return _DEF_GENES_13
+    return g[:13] if len(g) >= 13 else _DEF_GENES_13
 
 def _extract_v9_features(df_hist, eq1, eq2, elo_dict, c1=2.25, cn=3.30, c2=3.10):
     eh, ea = elo_dict.get(eq1, 1500.0), elo_dict.get(eq2, 1500.0)
@@ -85,23 +77,18 @@ def _build_eval_dataset(df_sub):
     return feats, targets, odds
 
 def _build_initial_pop_and_dataset(df_sub, seed_genes, migrant_pool, n_pop, rng, n_genes=13):
-    def_g = _DEF_GENES_13 if n_genes == 13 else (_DEF_GENES_12 if n_genes == 12 else _DEF_GENES_11)
-    scales = _GENE_SCALES_13 if n_genes == 13 else (_GENE_SCALES_12 if n_genes == 12 else _GENE_SCALES_11)
-    pop = rng.normal(loc=list(def_g), scale=scales, size=(n_pop, n_genes))
-
+    pop = rng.normal(loc=list(_DEF_GENES_13), scale=_GENE_SCALES_13, size=(n_pop, 13))
     seeded = 0
     if seed_genes is not None and len(seed_genes) in (11, 12, 13):
-        pop[0] = np.array(_normalize_genes(seed_genes, n_genes), dtype=float)
+        pop[0] = np.array(_normalize_genes(seed_genes, 13), dtype=float)
         seeded += 1
-    if migrant_pool:
-        for mg in migrant_pool:
-            if len(mg) in (11, 12, 13) and seeded < n_pop - 5:
-                pop[seeded] = np.array(_normalize_genes(mg, n_genes), dtype=float)
-                seeded += 1
+    for mg in (migrant_pool or []):
+        if len(mg) in (11, 12, 13) and seeded < n_pop - 5:
+            pop[seeded] = np.array(_normalize_genes(mg, 13), dtype=float)
+            seeded += 1
     for idx in range(seeded, n_pop):
         if idx % 3 == 0:
-            pop[idx] = np.array(def_g) + rng.normal(0, 0.05, size=n_genes)
-
+            pop[idx] = np.array(_DEF_GENES_13) + rng.normal(0, 0.05, size=13)
     feats, targets, odds = _build_eval_dataset(df_sub)
     return pop, feats, targets, odds
 
@@ -142,10 +129,8 @@ def _evaluate_population(pop, feats, targets, odds):
     return np.array(fitness), stats_gen
 
 def _notify_progress(progress_cb, step, total):
-    if progress_cb is None:
-        return
-    try:
-        progress_cb(step, total)
-    except TypeError:
-        progress_cb(step / max(1, total))
-
+    if progress_cb is not None:
+        try:
+            progress_cb(step, total)
+        except TypeError:
+            progress_cb(step / max(1, total))
