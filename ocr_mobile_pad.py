@@ -1,11 +1,20 @@
 import base64
 import streamlit as st
 import streamlit.components.v1 as components
+from i18n import get_lang
 
-_HTML_PAD = """
-<div style="font-family:sans-serif;display:flex;flex-direction:column;gap:6px;">
-  <label style="background:#1e293b;color:#f8fafc;border:1px dashed #3b82f6;border-radius:10px;padding:12px;text-align:center;cursor:pointer;font-weight:600;font-size:14px;">
-    📲 Sélection rapide mobile
+def _get_html_pad(fr: bool) -> str:
+    title = "📲 Sélection rapide mobile" if fr else "📲 Mobile quick upload"
+    sub = (
+        "Importez une capture d'écran de votre bookmaker (match + cotes 1N2)"
+        if fr else
+        "Upload a screenshot from your bookmaker (match + 1X2 odds)"
+    )
+    return f"""
+<div style="font-family:sans-serif;display:flex;flex-direction:column;gap:5px;">
+  <label style="background:#1e293b;color:#f8fafc;border:1px dashed #3b82f6;border-radius:10px;padding:11px 12px;text-align:center;cursor:pointer;display:flex;flex-direction:column;gap:3px;">
+    <span style="font-weight:600;font-size:14px;">{title}</span>
+    <span style="color:#94a3b8;font-size:11.5px;font-weight:400;">{sub}</span>
     <input id="f_in" type="file" accept="image/*" style="display:none" />
   </label>
   <div id="st_txt" style="color:#94a3b8;font-size:12px;text-align:center;"></div>
@@ -13,14 +22,14 @@ _HTML_PAD = """
 <script>
 const fin = document.getElementById('f_in');
 const stx = document.getElementById('st_txt');
-fin.addEventListener('change', (e) => {
+fin.addEventListener('change', (e) => {{
   const file = e.target.files && e.target.files[0];
   if (!file) return;
   stx.textContent = "⏳ Compression...";
   const reader = new FileReader();
-  reader.onload = (ev) => {
+  reader.onload = (ev) => {{
     const img = new Image();
-    img.onload = () => {
+    img.onload = () => {{
       const scale = Math.min(1, 850 / img.width);
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(img.width * scale);
@@ -29,29 +38,30 @@ fin.addEventListener('change', (e) => {
       const b64 = canvas.toDataURL('image/jpeg', 0.70).split(',')[1];
       const doc = window.parent.document;
       const inp = doc.querySelector('input[aria-label="OCR_B64_BRIDGE"]');
-      if (inp) {
+      if (inp) {{
         inp.focus();
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
         setter.call(inp, b64);
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-        inp.dispatchEvent(new Event('change', { bubbles: true }));
+        inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+        inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
         inp.blur();
         stx.textContent = "✅ Transmission à l'IA...";
-      } else {
+      }} else {{
         stx.textContent = "⚠️ Champ pont introuvable";
-      }
-    };
+      }}
+    }};
     img.src = ev.target.result;
-  };
+  }};
   reader.readAsDataURL(file);
-});
+}});
 </script>
 """
 
 def render_mobile_fast_upload() -> bytes | None:
+    fr = (get_lang() == "fr")
     st.markdown("""<style>div[data-testid="stTextInput"]:has(input[aria-label="OCR_B64_BRIDGE"]){height:0;overflow:hidden;opacity:0;margin:0;padding:0;}</style>""", unsafe_allow_html=True)
     b64_val = st.text_input("OCR_B64_BRIDGE", key="_ocr_b64_bridge", label_visibility="collapsed")
-    components.html(_HTML_PAD, height=68)
+    components.html(_get_html_pad(fr), height=82)
     if b64_val and len(b64_val) > 100:
         try:
             return base64.b64decode(b64_val)
