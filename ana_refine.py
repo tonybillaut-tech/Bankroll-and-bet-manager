@@ -43,3 +43,4 @@ def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
                     st.success(f"✅ **Signal Confirmé ({nb_v}/3)** sur **{top_lbl}** → Confiance Kelly : **{coef}%**.")
                 else:
                     st.warning(f"⚠️ **Signal Isolé (1/3)** sur **{top_lbl}** → Mise prudente à **50%**.")
+
