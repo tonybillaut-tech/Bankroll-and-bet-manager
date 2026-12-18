@@ -15,20 +15,32 @@ def main():
         push_sb(db["_v4_meta"])
         print("🧹 Remise à zéro unique : les 10 modèles réinitialisés (verrou anti-recyclage actif) !", flush=True)
 
-    migrant_pool = db["_v4_meta"].get("_v9_migrants") if isinstance(db["_v4_meta"].get("_v9_migrants"), list) else []
+    if not db["_v4_meta"].get("_v9_poly_13g_reset_v1"):
+        for k, val in db["_v4_meta"].items():
+            if isinstance(val, dict) and not k.startswith("_"):
+                for vk in ("genesis_genes", "genesis_roi", "genesis_paris", "last_trained_sig"):
+                    val.pop(vk, None)
+        db["_v4_meta"]["_v9_migrants"] = []
+        db["_v4_meta"]["_v9_poly_13g_reset_v1"] = True
+        push_sb(db["_v4_meta"])
+        print("🧬 Reset ciblé V9 Genesis (13 gènes natifs + polyvalence) effectué !", flush=True)
+
+    raw_mig = db["_v4_meta"].get("_v9_migrants")
+    migrant_pool = [m for m in raw_mig if isinstance(m, (list, tuple)) and len(m) == 13] if isinstance(raw_mig, list) else []
     records = ligues_ok = ligues_skipped = total_paris = v9_blocked = 0
     rec_m = {k: 0 for k in KEYS_10}
     rois_all = {k: [] for k in KEYS_10}
     deltas_ligues = {k: [] for k in KEYS_10}
     v9_champs, top_ligues, ref_datasets = [], [], {}
     top_txt, top_roi = "—", -999.0
+    ref_step = max(1, len(LIGUES) // 5)
 
     for idx_l, (fd, csv) in enumerate(LIGUES.items(), 1):
         print(f"⏳ [{idx_l}/{len(LIGUES)}] {fd}...", flush=True)
         df, real = fetch_data(fd, csv)
         if len(df) >= 65:
             ligues_ok += 1
-            if len(ref_datasets) < 5:
+            if len(ref_datasets) < 5 and (idx_l - 1) % ref_step == 0:
                 sub_ref = df.dropna(subset=['HomeTeam', 'AwayTeam', 'FTR']).tail(180).reset_index(drop=True)
                 ref_datasets[fd] = _build_eval_dataset(sub_ref)
 
@@ -77,7 +89,7 @@ def main():
 
     v9_champs.sort(key=lambda x: x[0], reverse=True)
     if v9_champs:
-        new_mig = [g for _, g in v9_champs[:6]]
+        new_mig = [g for _, g in v9_champs[:6] if len(g) == 13]
         merged_mig = new_mig + [m for m in migrant_pool if m not in new_mig]
         db["_v4_meta"]["_v9_migrants"] = merged_mig[:8]
 
@@ -92,3 +104,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
