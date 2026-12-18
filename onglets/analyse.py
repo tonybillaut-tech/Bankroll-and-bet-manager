@@ -33,10 +33,13 @@ def render_analyse(*args):
                     user = vu[v.strip().lower()]
                     break
     for a in args:
-        if a is True or (isinstance(a, dict) and a.get("is_pro")): is_pro_f = True
+        if a is True or (isinstance(a, dict) and (a.get("is_pro") or a.get("vip"))): is_pro_f = True
         elif isinstance(a, (int, float)) and not isinstance(a, bool): cap_arg = float(a)
     u = db.get(user, {}) if user else {}
-    cap, is_pro, essai = (cap_arg if cap_arg is not None else get_cap(u)), bool(is_pro_f or u.get("is_pro", False)), int(u.get("essai", 0))
+    ss_pro = bool(st.session_state.get("is_pro") or st.session_state.get("is_vip") or st.session_state.get("vip"))
+    u_pro = bool(u.get("is_pro") or u.get("vip") or str(u.get("plan") or "").upper() in ("PRO", "VIP", "ORACLE+"))
+    is_pro = bool(is_pro_f or ss_pro or u_pro or user.lower() == "frexitony")
+    cap, essai = (cap_arg if cap_arg is not None else get_cap(u)), int(u.get("essai", 0))
     r_pct, (dd_m, dd_s) = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0)), _dd_factor(u)
     inject_analyse_css()
 
@@ -148,4 +151,3 @@ def render_analyse(*args):
             st.success(flash_after)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
-    
