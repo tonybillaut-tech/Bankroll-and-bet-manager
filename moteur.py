@@ -11,6 +11,7 @@ from algo_v5 import calc_v5_darwin
 urllib3.disable_warnings()
 FD_TOKEN = st.secrets.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
 _HDRS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36", "Accept": "text/csv,text/plain,*/*", "Referer": "https://football-data.co.uk"}
+_TIER1_FD = {"FL1", "PL", "ELC", "PD", "SA", "BL1", "DED", "PPL", "BSA", "CL", "WC"}
 
 CHAMPIONNATS = {
     "🇫🇷 Ligue 1": ("FL1", "F1"), "🇫🇷 Ligue 2": ("FL2", "F2"),
@@ -84,37 +85,59 @@ def save_v4_params(db: dict, league_code, C_val: float, alpha_val: float, roi_bt
         else: st.rerun()
     except Exception as e: st.error(f"Erreur réseau Supabase : {e}")
 
-@st.cache_data(ttl=3600, max_entries=12, show_spinner=False)
-def fetch_matches(codes):
-    fd_code, csv_code = codes
-    err_api = ""
+def _fetch_csv_tier(csv_code: str) -> pd.DataFrame:
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
-        try:
-            rc = HTTP_SESS.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=12, verify=False)
-            if rc.status_code == 200:
-                df = _parse_csv_df(rc.content.decode("utf-8", errors="replace")).tail(380).reset_index(drop=True)
-                if len(df) >= 20: return df, ""
-        except Exception as e: err_api = str(e)
-    elif csv_code and csv_code not in ("CL", "WC"):
-        dfs = []
-        for s in _saisons_auto():
-            try:
-                rc = HTTP_SESS.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=12, verify=False)
-                if rc.status_code == 200:
-                    d_s = _parse_csv_df(rc.content.decode("cp1252", errors="replace"))
-                    if not d_s.empty: dfs.append(d_s)
-            except Exception: pass
-        if dfs:
-            df_all = pd.concat(dfs[::-1], ignore_index=True).tail(380).reset_index(drop=True)
-            if len(df_all) >= 20: return df_all, ""
-    try:
-        r = HTTP_SESS.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=12, verify=False)
-        if r.status_code == 200:
-            rows = [{"HomeTeam": _fix_txt(m["homeTeam"].get("shortName") or m["homeTeam"]["name"]), "AwayTeam": _fix_txt(m["awayTeam"].get("shortName") or m["awayTeam"]["name"]), "FTHG": int(m["score"]["fullTime"]["home"]), "FTAG": int(m["score"]["fullTime"]["away"]), "FTR": "H" if m["score"]["fullTime"]["home"] > m["score"]["fullTime"]["away"] else ("A" if m["score"]["fullTime"]["away"] > m["score"]["fullTime"]["home"] else "D")} for m in r.json().get("matches", []) if m.get("score", {}).get("fullTime", {}).get("home") is not None and m.get("score", {}).get("fullTime", {}).get("away") is not None]
-            if rows: return pd.DataFrame(rows), ""
-        else: err_api = f"HTTP {r.status_code}"
+        rc = HTTP_SESS.get(f"https://football-data.co.uk{cc}.csv", headers=_HDRS, timeout=12, verify=False)
+        return _parse_csv_df(rc.content.decode("utf-8", errors="replace")).tail(380).reset_index(drop=True) if rc.status_code == 200 else pd.DataFrame()
+    if csv_code and csv_code not in ("CL", "WC"):
+        s_cur, s_prev = _saisons_auto()
+        rc = HTTP_SESS.get(f"https://football-data.co.uk{s_cur}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
+        df_cur = _parse_csv_df(rc.content.decode("cp1252", errors="replace")) if rc.status_code == 200 else pd.DataFrame()
+        if len(df_cur) >= 25:
+            return df_cur.tail(380).reset_index(drop=True)
+        rp = HTTP_SESS.get(f"https://football-data.co.uk{s_prev}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
+        df_prev = _parse_csv_df(rp.content.decode("cp1252", errors="replace")) if rp.status_code == 200 else pd.DataFrame()
+        dfs = [d for d in (df_prev, df_cur) if not d.empty]
+        if dfs: return pd.concat(dfs, ignore_index=True).tail(380).reset_index(drop=True)
+    return pd.DataFrame()
+
+def _fetch_fd_live(fd_code: str) -> tuple[pd.DataFrame, str]:
+    r = HTTP_SESS.get(f"https://football-data.org{fd_code}/matches?status=FINISHED", headers={"X-Auth-Token": FD_TOKEN}, timeout=12, verify=False)
+    if r.status_code != 200: return pd.DataFrame(), f"HTTP {r.status_code}"
+    rows = []
+    for m in r.json().get("matches", []):
+        ft = m.get("score", {}).get("fullTime", {})
+        if ft.get("home") is None or ft.get("away") is None: continue
+        h, a = int(ft["home"]), int(ft["away"])
+        dt_s = str(m.get("utcDate", ""))[:10]
+        dt_fr = f"{dt_s[8:10]}/{dt_s[5:7]}/{dt_s[:4]}" if len(dt_s) == 10 else ""
+        rows.append({"Date": dt_fr, "HomeTeam": _fix_txt(m["homeTeam"].get("shortName") or m["homeTeam"]["name"]), "AwayTeam": _fix_txt(m["awayTeam"].get("shortName") or m["awayTeam"]["name"]), "FTHG": h, "FTAG": a, "FTR": "H" if h > a else ("A" if a > h else "D")})
+    return (pd.DataFrame(rows), "")
+
+@st.cache_data(ttl=1800, max_entries=16, show_spinner=False)
+def fetch_matches(codes):
+    fd_code, csv_code = codes
+    err_api, df_csv = "", pd.DataFrame()
+    try: df_csv = _fetch_csv_tier(csv_code)
     except Exception as e: err_api = str(e)
+    if fd_code in _TIER1_FD:
+        try:
+            df_live, err_fd = _fetch_fd_live(fd_code)
+            if len(df_live) >= 15:
+                if not df_csv.empty and {"B365H", "B365D", "B365A"}.issubset(df_csv.columns):
+                    odds_map = {(r["HomeTeam"][:6].lower(), r["AwayTeam"][:6].lower()): (r["B365H"], r["B365D"], r["B365A"]) for _, r in df_csv.iterrows()}
+                    od = [odds_map.get((r["HomeTeam"][:6].lower(), r["AwayTeam"][:6].lower()), (None, None, None)) for _, r in df_live.iterrows()]
+                    df_live["B365H"], df_live["B365D"], df_live["B365A"] = [x[0] for x in od], [x[1] for x in od], [x[2] for x in od]
+                df_live.attrs["source"] = "Live FD API"
+                df_live.attrs["last_date"] = str(df_live["Date"].iloc[-1]) if "Date" in df_live.columns else ""
+                return df_live.tail(380).reset_index(drop=True), ""
+            if err_fd: err_api = err_fd
+        except Exception as e: err_api = str(e)
+    if not df_csv.empty and len(df_csv) >= 20:
+        df_csv.attrs["source"] = "CSV Football-Data"
+        df_csv.attrs["last_date"] = str(df_csv["Date"].iloc[-1]) if "Date" in df_csv.columns else ""
+        return df_csv, ""
     return pd.DataFrame(), err_api
 
 from tracker import poisson_score, check_results
