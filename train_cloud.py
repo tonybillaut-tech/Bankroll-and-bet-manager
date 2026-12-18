@@ -50,7 +50,7 @@ def main():
             old = db["_v4_meta"].get(fd, {})
             split_idx, n_new, latest_sig = get_unseen_split(df, old)
 
-            if old.get("trained") and n_new < MIN_NEW_MATCHES:
+            if old.get("trained") and old.get("genesis_genes") and n_new < MIN_NEW_MATCHES:
                 ligues_skipped += 1
                 rois = {
                     "v2": round(float(old.get("v2_roi", 0.0)), 1), "v3": round(float(old.get("v3_roi", 0.0)), 1),
@@ -119,4 +119,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
