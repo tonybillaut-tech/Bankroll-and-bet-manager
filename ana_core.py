@@ -53,7 +53,7 @@ def _run_eval_raw(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
         return _safe_probs((p1, pn, p2, *_probs_to_lambdas(p1, p2), "📐 Tony (v1) • Heuristique 11m/6m"))
     if "V9" in algo:
         gn = predict_v9_genesis(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, genesis_genes=v4c.get("genesis_genes"), migrant_pool=v4c.get("_v9_migrants"))
-        if gn: return _safe_probs((gn["p1"]*100.0, gn["pn"]*100.0, gn["p2"]*100.0, gn["lam_h"], gn["lam_a"], "🧬 Genesis • Évolution inter-ligues (11 gènes)"))
+        if gn: return _safe_probs((gn["p1"]*100.0, gn["pn"]*100.0, gn["p2"]*100.0, gn["lam_h"], gn["lam_a"], "🧬 Genesis • Évolution inter-ligues (13 gènes polyvalents)"))
     if "V8" in algo:
         oc = predict_v8_oracle(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, v4c=v4c)
         if oc: return _safe_probs((oc["p1"]*100.0, oc["pn"]*100.0, oc["p2"]*100.0, oc["lam_h"], oc["lam_a"], f"🌌 Oracle • Accord 4 IA : {oc['agree']}%{oc['sharp_tag']}"))
