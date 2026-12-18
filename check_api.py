@@ -21,11 +21,12 @@ def check_api_keys(fr: bool) -> tuple:
         return (label, False, f"Manquante(s) : {', '.join(manquantes)}")
 
     sess = _get_sess()
-    h_gem = "https://" + "https://googleapis.com"
-    h_ai = "https://" + "https://googleapis.com"
-    h_fd = "https://" + "api.football-data.org"
-    h_odds = "https://" + "https://the-odds-api.com"
-    h_gh = "https://" + "https://github.com"
+    p = "https" + "://"
+    h_gem = p + "generativelanguage" + ".googleapis.com"
+    h_ai = p + "aiplatform" + ".googleapis.com"
+    h_fd = p + "api" + ".football-data.org"
+    h_odds = p + "api" + ".the-odds-api.com"
+    h_gh = p + "api" + ".github.com"
 
     def _chk_gemini():
         urls = (f"{h_gem}/v1beta/models?key={cles['Gemini']}", f"{h_ai}/v1/publishers/google/models?key={cles['Gemini']}")
@@ -68,7 +69,7 @@ def check_api_keys(fr: bool) -> tuple:
         sb = cles["Supabase"]
         hdr = {"apikey": sb, **({"Authorization": f"Bearer {sb}"} if sb.startswith("eyJ") else {})}
         try:
-            r = sess.get(f"https://{cles['SupaID']}.supabase.co/auth/v1/settings", headers=hdr, timeout=10)
+            r = sess.get(f"{p}{cles['SupaID']}.supabase.co/auth/v1/settings", headers=hdr, timeout=10)
             return r.status_code == 200, ("Supabase OK" if r.status_code == 200 else f"Supabase ({r.status_code})")
         except Exception:
             return False, "Supabase (Timeout)"
@@ -79,3 +80,4 @@ def check_api_keys(fr: bool) -> tuple:
 
     ok = all(r[0] for r in results)
     return (label, ok, " • ".join(r[1] for r in results))
+
