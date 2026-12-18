@@ -1,3 +1,4 @@
+from datetime import datetime
 import streamlit as st
 import pandas as pd
 from ana_refine import render_refine, get_refine_factor
@@ -11,6 +12,25 @@ def _sync_lambdas(t1, t2, l1, l2):
     tot_l = max(1.2, float(l1) + float(l2))
     r = max(0.25, min(4.0, (float(t1) / max(1.0, float(t2))) ** 0.55))
     return round(tot_l * r / (1.0 + r), 2), round(tot_l / (1.0 + r), 2)
+
+def _format_data_freshness(df, fr: bool) -> str:
+    if not isinstance(df, pd.DataFrame) or df.empty:
+        return ""
+    src = str(df.attrs.get("source") or "CSV Football-Data")
+    last_d = str(df.attrs.get("last_date") or (df["Date"].iloc[-1] if "Date" in df.columns else "")).strip()
+    ico = "📡" if "Live" in src else "📊"
+    stale = ""
+    if len(last_d) >= 8:
+        for fmt in ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d"):
+            try:
+                dt_m = datetime.strptime(last_d[:10], fmt)
+                if (datetime.now() - dt_m).days >= 6:
+                    stale = " ⚠️ (CSV non actualisé)" if fr else " ⚠️ (CSV delayed)"
+                break
+            except Exception:
+                continue
+    d_txt = f" • {'au' if fr else 'as of'} **{last_d}**" if last_d else ""
+    return f"{ico} **{src}**{d_txt} ({len(df)} {'matchs' if fr else 'matches'}){stale}"
 
 def _render_panier_shortcut(u: dict, fr: bool):
     plist = u.get("paris") if isinstance(u, dict) else []
@@ -40,6 +60,8 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     t1, tn, t2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["c1"], res["cn"], res["c2"], res["dnb"]
     l1, l2 = _sync_lambdas(t1, t2, res["l1"], res["l2"])
     if ko: st.caption(f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** {ko}")
+    fresh_txt = _format_data_freshness(df, fr)
+    if fresh_txt: st.caption(fresh_txt)
     if res.get("q_info"): st.caption(res["q_info"])
     m1, mn, m2 = st.columns(3)
     fw = "Juste" if fr else "Fair"
