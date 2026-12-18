@@ -56,7 +56,7 @@ def _run_eval_raw(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
         if gn: return _safe_probs((gn["p1"]*100.0, gn["pn"]*100.0, gn["p2"]*100.0, gn["lam_h"], gn["lam_a"], "🧬 Genesis • Évolution inter-ligues (13 gènes polyvalents)"))
     if "V8" in algo:
         oc = predict_v8_oracle(df_s, eq1, eq2, c1=c1, cn=cn, c2=c2, v4c=v4c)
-        if oc: return _safe_probs((oc["p1"]*100.0, oc["pn"]*100.0, oc["p2"]*100.0, oc["lam_h"], oc["lam_a"], f"🌌 Oracle • Accord 4 IA : {oc['agree']}%{oc['sharp_tag']}"))
+        if oc: return _safe_probs((oc["p1"]*100.0, oc["pn"]*100.0, oc["p2"]*100.0, oc["lam_h"], oc["lam_a"], f"🌌 Oracle • Accord 5 IA : {oc['agree']}%{oc['sharp_tag']}"))
     if "V7" in algo:
         ax = predict_v7_apex(df_s, eq1, eq2, darwin_genes=dg, quant_params=qc, apex_params=ac)
         if ax: return _safe_probs((ax["p1"]*100.0, ax["pn"]*100.0, ax["p2"]*100.0, ax["lam_h"], ax["lam_a"], "🧪 V7 Symbolic • Programmation Génétique"))
@@ -88,7 +88,8 @@ def eval_match(algo, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c):
 
 def refine_top3(df, eq1, eq2, c1, cn, c2, dnb, v4c):
     dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
-    top3 = sorted([(float(v4c.get(k) if v4c.get(k) is not None else d), lbl) for k, lbl, d in (("roi_bt", "🤖 V4", -999.0), ("darwin_roi", "🦖 V5", -998.0), ("quant_roi", "⚛️ V6", -997.0), ("apex_roi", "🧪 V7", -996.0), ("oracle_roi", "🌌 V8", -995.0), ("genesis_roi", "🧬 V9", -994.0))], reverse=True)[:3]
+    pool = (("roi_bt", "🤖 V4", -999.0), ("darwin_roi", "🦖 V5", -998.0), ("quant_roi", "⚛️ V6", -997.0), ("apex_roi", "🧪 V7", -996.0), ("oracle_roi", "🌌 V8", -995.0), ("genesis_roi", "🧬 V9", -994.0), ("tony_v2_roi", "🎯 Tony (v2)", -993.0))
+    top3 = sorted([(float(v4c.get(k) if v4c.get(k) is not None else d), lbl) for k, lbl, d in pool], reverse=True)[:3]
     out = []
     for roi_m, name_m in top3:
         t1, tn, t2, _, _, _ = eval_match(name_m, df, eq1, eq2, c1, cn, c2, dg, qc, ac, v4c)
