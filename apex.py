@@ -37,29 +37,20 @@ def _eval_pair(cfg: dict, env: dict, env_m: dict) -> tuple[float, float, float]:
 def predict_v7_apex(df, home_team, away_team, darwin_genes=None, quant_params=None, apex_params=None, pre_v5=None, pre_v6=None):
     if df is None or len(df) < 10 or not home_team or not away_team:
         return None
-
     cfg = apex_params if (isinstance(apex_params, dict) and apex_params.get("mode") == "symbolic_gp_sym") else DEFAULT_GP_CFG
     env = extract_match_features(df, home_team, away_team)
     p1, pn, p2 = _eval_pair(cfg, env, _mirror_env(env))
     lam_h = round(max(0.4, min(3.5, 1.35 + (p1 - p2) * 1.1)), 2)
     lam_a = round(max(0.4, min(3.5, 1.15 + (p2 - p1) * 1.1)), 2)
-
     return {
-        "p1": round(p1, 4),
-        "pn": round(pn, 4),
-        "p2": round(p2, 4),
-        "lam_h": lam_h,
-        "lam_a": lam_a,
+        "p1": round(p1, 4), "pn": round(pn, 4), "p2": round(p2, 4),
+        "lam_h": lam_h, "lam_a": lam_a,
         "w_d": round(float(tree_size(cfg.get("tree_win", []))) / 20.0, 2),
         "consensus": round(max(p1, pn, p2), 2),
         "rest_days": (None, None),
     }
 
-def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter=45):
-    if df is None or len(df) < 55:
-        fb = seed_apex if (isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp_sym") else dict(DEFAULT_GP_CFG)
-        return fb, 0.0, 0
-
+def _build_gp_cache(df) -> list:
     sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(160).reset_index(drop=True)
     has_odds = {"B365H", "B365D", "B365A"}.issubset(sub.columns)
     cache = []
@@ -70,33 +61,47 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
         env = extract_match_features(sub.iloc[:i], row["HomeTeam"], row["AwayTeam"])
         cache.append((row["FTR"], c1_o, cn_o, c2_o, env, _mirror_env(env)))
+    return cache
 
-    def _eval_ind(ind):
-        cap, mise_tot, paris, gagnes = 100.0, 0.0, 0, 0
-        for ftr, c1_o, cn_o, c2_o, env, env_m in cache:
-            p1, pn, p2 = _eval_pair(ind, env, env_m)
-            side, top_p, c_th, c_re = max([("H", p1 * 100.0, 1.0 / max(0.01, p1), c1_o), ("D", pn * 100.0, 1.0 / max(0.01, pn), cn_o), ("A", p2 * 100.0, 1.0 / max(0.01, p2), c2_o)], key=lambda x: x[1])
-            if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
-                cr_s = max(1.01, c_re)
-                m = min(cap, ((cap / 20.0) / (cr_s - 1.0)) * (c_th / cr_s))
-                paris += 1
-                mise_tot += m
-                if ftr == side:
-                    gagnes += 1
-                    cap += m * (cr_s - 1.0)
-                else:
-                    cap -= m
-        if paris < 3:
-            return -25.0, 0.0, paris
-        roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0
-        wr = (gagnes / paris) * 100.0
-        bloat_pen = 0.40 * (tree_size(ind["tree_win"]) + tree_size(ind["tree_d"]))
-        return roi + (wr - 50.0) * 0.35 - bloat_pen, round(roi, 1), paris
+def _score_gp_cache(ind: dict, cache: list) -> tuple[float, float, int]:
+    cap, mise_tot, paris, gagnes = 100.0, 0.0, 0, 0
+    for ftr, c1_o, cn_o, c2_o, env, env_m in cache:
+        p1, pn, p2 = _eval_pair(ind, env, env_m)
+        side, top_p, c_th, c_re = max([("H", p1 * 100.0, 1.0 / max(0.01, p1), c1_o), ("D", pn * 100.0, 1.0 / max(0.01, pn), cn_o), ("A", p2 * 100.0, 1.0 / max(0.01, p2), c2_o)], key=lambda x: x[1])
+        if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
+            cr_s = max(1.01, c_re)
+            m = min(cap, ((cap / 20.0) / (cr_s - 1.0)) * (c_th / cr_s))
+            paris += 1; mise_tot += m
+            if ftr == side:
+                gagnes += 1; cap += m * (cr_s - 1.0)
+            else:
+                cap -= m
+    if paris < 3:
+        return -25.0, 0.0, paris
+    roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0
+    wr = (gagnes / paris) * 100.0
+    bloat_pen = 0.40 * (tree_size(ind["tree_win"]) + tree_size(ind["tree_d"]))
+    return roi + (wr - 50.0) * 0.35 - bloat_pen, round(roi, 1), paris
 
+def eval_apex_on_df(cfg: dict, df) -> tuple[float, int]:
+    if df is None or len(df) < 55:
+        return 0.0, 0
+    _, roi, paris = _score_gp_cache(cfg, _build_gp_cache(df))
+    return roi, paris
+
+def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter=45, migrant_pool=None):
+    if df is None or len(df) < 55:
+        fb = seed_apex if (isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp_sym") else dict(DEFAULT_GP_CFG)
+        return fb, 0.0, 0
+
+    cache = _build_gp_cache(df)
     rng = np.random.default_rng()
     pop = [dict(DEFAULT_GP_CFG)]
     if isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp_sym":
         pop.append(dict(seed_apex))
+    for m in (migrant_pool or [])[:4]:
+        if isinstance(m, dict) and m.get("mode") == "symbolic_gp_sym":
+            pop.append(dict(m))
 
     pop_sz = max(16, min(32, int(n_iter)))
     while len(pop) < pop_sz:
@@ -112,7 +117,7 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
     for _ in range(n_gens):
         scored = []
         for ind in pop:
-            sc, r_i, p_i = _eval_ind(ind)
+            sc, r_i, p_i = _score_gp_cache(ind, cache)
             scored.append((sc, r_i, p_i, ind))
             if sc > best_sc:
                 best_sc, best_roi, best_p, best_ind = sc, r_i, p_i, ind
@@ -124,14 +129,12 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
         while len(next_p) < pop_sz:
             p1_e, p2_e = elites[int(rng.integers(0, len(elites)))], elites[int(rng.integers(0, len(elites)))]
             hb_c = 0.5 * (float(p1_e.get("home_bias", 0.25)) + float(p2_e.get("home_bias", 0.25))) + float(rng.normal(0.0, 0.08))
-            child = {
+            next_p.append({
                 "mode": "symbolic_gp_sym",
                 "tree_win": mutate_tree(crossover_tree(p1_e["tree_win"], p2_e["tree_win"], rng), rng, 3),
                 "tree_d": mutate_tree(crossover_tree(p1_e["tree_d"], p2_e["tree_d"], rng), rng, 2),
                 "home_bias": round(float(np.clip(hb_c, -0.30, 0.90)), 3),
-            }
-            next_p.append(child)
+            })
         pop = next_p
 
     return best_ind, best_roi, best_p
-                    
