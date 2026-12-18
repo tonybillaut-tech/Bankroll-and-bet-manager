@@ -95,4 +95,3 @@ def render_ocr_box(fr: bool):
         st.session_state.pop("_last_ocr_sig", None)
         scan_bookmaker_image.clear()
         st.rerun()
-
