@@ -28,13 +28,14 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
-      - name: 4. Lancement de l entrainement nocturne
+      - name: 4. Lancement de l entrainement nocturne & diagnostic IA
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           FD_API_KEY: ${{ secrets.FD_API_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SELF_HEAL_ALGO_NAME: "Amy"
         run: |
           mkdir -p .streamlit
           python -c '
@@ -46,6 +47,8 @@ jobs:
                       f.write(f"{k} = \"{safe_v}\"\n")
           '
           python auto_train_league.py
+          export SELF_HEAL_CSV_PATHS=$(find . -maxdepth 3 -name "*.csv" -type f | paste -sd "," -)
+          python ai_self_heal.py
           rm -rf .streamlit/secrets.toml
 
       - name: 5. Sauvegarde automatique des nouveaux genes et poids
