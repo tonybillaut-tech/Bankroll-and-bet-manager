@@ -1,134 +1,154 @@
-import io
-import pandas as pd
 import streamlit as st
-from database import load_db
-from algo_studio import render_algo_studio
-from algo_studio_io import mobile_download_link
-from quotas import get_user_tier
-from i18n import get_lang
+from moteur import CHAMPIONNATS
+from custom_algo import DEFAULT_GENES, FORMULA_LABELS
+from algo_studio_bg import launch_studio_job, poll_studio_job
+from algo_studio_res import clamp_val, apply_genes_to_state, reset_studio_fields, render_studio_results_and_actions
 
-_REN_CSV = {
-    "Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR",
-    "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A",
-    "AvgH": "B365H", "AvgD": "B365D", "AvgA": "B365A",
-    "MaxH": "B365H", "MaxD": "B365D", "MaxA": "B365A"
-}
+def _pick_no_kb(titre: str, opts: list, key: str) -> str:
+    if key not in st.session_state or st.session_state[key] not in opts:
+        st.session_state[key] = opts[0]
+    cur = st.session_state[key]
+    with st.expander(f"{titre} : {cur}", expanded=False):
+        cols = st.columns(2) if len(opts) > 10 else [st.container()]
+        for i, op in enumerate(opts):
+            if cols[i % len(cols)].button(op, key=f"b_{key}_{i}", type="primary" if cur == op else "secondary", use_container_width=True):
+                st.session_state[key] = op
+                st.rerun()
+    return st.session_state[key]
 
-def render_studio(user=None):
-    fr = (get_lang() == "fr")
-    db = load_db() or {}
-    ukey = next((k for k in db if k != "_v4_meta" and str(k).lower() == str(user or "").strip().lower()), "")
-    if not ukey:
-        for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login")]:
-            if isinstance(v, str):
-                ukey = next((k for k in db if k != "_v4_meta" and str(k).lower() == v.strip().lower()), "")
-                if ukey:
-                    break
-    u_data = db.get(ukey, {}) if ukey else {}
-    tier = get_user_tier(u_data)
+def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
+    st.markdown("### 🧬 Laboratoire IA & Optimisation" if fr else "### 🧬 AI Lab & Auto-Optimization")
+    st.caption(
+        "Laisse l'IA forger la meilleure formule mathématique pour ton style de pari en 3 étapes simples."
+        if fr else
+        "Let the AI forge the best mathematical formula for your betting style in 3 simple steps."
+    )
 
-    if tier == "Gratuit":
-        st.subheader("🧪 Laboratoire IA & Données CSV" if fr else "🧪 AI Lab & Custom Data")
-        st.warning(
-            "👑 **Fonctionnalité réservée aux abonnés VIP Pro et VIP Oracle+.**\n\n"
-            "Passe à l'offre supérieure dans l'onglet **👑 VIP** pour forger tes propres algorithmes sur mesure, les calibrer sur ta bankroll et importer tes championnats CSV !"
-            if fr else
-            "👑 **Feature reserved for VIP Pro and VIP Oracle+ subscribers.**\n\n"
-            "Upgrade in the **👑 VIP** tab to build your own custom algorithms, calibrate them on your bankroll and import custom CSV leagues!"
+    saved_algos = dict(u_data.get("custom_algos") or {})
+    if isinstance(st.session_state.get("_local_custom_algos"), dict):
+        saved_algos.update(st.session_state["_local_custom_algos"])
+
+    if st.session_state.get("_st_flash"):
+        st.success(st.session_state.pop("_st_flash"))
+
+    is_running = poll_studio_job(fr)
+
+    opt_new = "✨ Nouveau modèle vierge" if fr else "✨ New blank model"
+    c_sel, c_new = st.columns([3, 1], vertical_alignment="bottom")
+    with c_sel:
+        sel_edit = _pick_no_kb(f"📂 {'Mes modèles' if fr else 'My models'} ({len(saved_algos)})", [opt_new] + list(saved_algos.keys()), "st_edit_sel")
+
+    def _on_new_click():
+        reset_studio_fields(fr)
+        st.session_state["st_edit_sel"] = opt_new
+        st.session_state.pop("st_bk_baseline", None)
+        st.session_state.pop("st_last_bk", None)
+        st.session_state.pop("st_last_bt", None)
+
+    c_new.button("➕ Nouveau" if fr else "➕ New", use_container_width=True, key="st_btn_new", on_click=_on_new_click)
+
+    if sel_edit in saved_algos and st.session_state.get("_st_loaded_name") != sel_edit:
+        st.session_state["_st_loaded_name"] = sel_edit
+        st.session_state["st_algo_name"] = sel_edit
+        st.session_state.pop("st_bk_baseline", None)
+        apply_genes_to_state({**DEFAULT_GENES, **saved_algos[sel_edit]})
+
+    f_cur = st.session_state.get("st_formula", "hybrid")
+    if f_cur not in FORMULA_LABELS:
+        f_cur = "hybrid"
+        st.session_state["st_formula"] = f_cur
+
+    genes_cur = {
+        "formula": f_cur,
+        "window": int(clamp_val(st.session_state.get("st_win"), 5, 16, 10)),
+        "vnd_weight": round(clamp_val(st.session_state.get("st_vnd"), 0, 100, 60) / 100.0, 2),
+        "home_boost": round(clamp_val(st.session_state.get("st_home"), 0.80, 1.50, 1.15), 2),
+        "draw_sens": round(clamp_val(st.session_state.get("st_draw"), 0.70, 1.35, 1.00), 2),
+        "decay": round(clamp_val(st.session_state.get("st_dec"), 0.85, 1.00, 0.94), 2),
+        "min_prob": round(clamp_val(st.session_state.get("st_minp"), 45.0, 65.0, 50.0), 1),
+    }
+
+    with st.container(border=True):
+        algo_name_in = st.text_input(
+            "🏷️ Nom de ton modèle" if fr else "🏷️ Model name",
+            value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"),
+            disabled=is_running,
         )
-        return
+        algo_name = str(algo_name_in or "").strip()
+        st.session_state["st_algo_name"] = algo_name
 
-    # 1. Laboratoire IA guidé en 3 étapes
-    render_algo_studio(db, ukey, u_data, fr)
-
-    st.divider()
-
-    # 2. Import & Données CSV fusionné
-    with st.expander("📂 Import & Données CSV (Championnats personnalisés)" if fr else "📂 CSV Import & Custom Leagues", expanded=False):
+        f_lbl = FORMULA_LABELS.get(f_cur, "⚖️ Hybride Linéaire")
         st.caption(
-            "Importe tes propres championnats (National, D2, coupes...) ou saisis des matchs à la main pour les utiliser dans **Analyse** et **Simulation**."
+            f"🧬 **ADN actif :** {f_lbl} • Fenêtre **{genes_cur['window']}m** • Seuil **{genes_cur['min_prob']:.0f}%**"
             if fr else
-            "Import your own leagues (lower divisions, cups...) or add matches manually to use them in **Analysis** and **Backtest**."
+            f"🧬 **Active DNA:** {f_lbl} • Window **{genes_cur['window']}m** • Threshold **{genes_cur['min_prob']:.0f}%**"
         )
 
-        csv_file = st.file_uploader("📥 Importer un fichier CSV" if fr else "📥 Upload a CSV file", type=["csv"])
-        if csv_file is not None:
-            raw = csv_file.getvalue().decode("utf-8", errors="ignore")
-            sep = ";" if raw.count(";") > raw.count(",") else ","
-            try:
-                df_up = pd.read_csv(io.StringIO(raw), sep=sep)
-                df_up.columns = [c.strip() for c in df_up.columns]
-                df_up = df_up.rename(columns={k: v for k, v in _REN_CSV.items() if k in df_up.columns and v not in df_up.columns})
-                req = {"HomeTeam", "AwayTeam", "FTR"}
-                if not req.issubset(set(df_up.columns)):
-                    st.error(
-                        "⚠️ Colonnes manquantes. Le fichier doit contenir au minimum : `HomeTeam`, `AwayTeam`, `FTR` (ou format football-data)."
-                        if fr else
-                        "⚠️ Missing columns. File must contain at least: `HomeTeam`, `AwayTeam`, `FTR` (or football-data format)."
-                    )
-                else:
-                    df_clean = df_up.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).reset_index(drop=True)
-                    if "FTHG" not in df_clean.columns:
-                        df_clean["FTHG"] = df_clean["FTR"].map({"H": 2, "D": 1, "A": 0}).fillna(1)
-                    if "FTAG" not in df_clean.columns:
-                        df_clean["FTAG"] = df_clean["FTR"].map({"H": 0, "D": 1, "A": 2}).fillna(1)
-                    st.session_state["custom_df"] = df_clean
-                    st.session_state["custom_name"] = csv_file.name
-                    has_c = {'B365H', 'B365D', 'B365A'}.issubset(df_clean.columns)
-                    st.success(
-                        f"✅ **{csv_file.name}** activé ({len(df_clean)} matchs{' • cotes détectées' if has_c else ''}) ! Disponible dans **⚽ Analyse** et **📊 Simulation**."
-                        if fr else
-                        f"✅ **{csv_file.name}** activated ({len(df_clean)} matches{' • bookmaker odds detected' if has_c else ''})! Available in **⚽ Analysis** and **📊 Backtest**."
-                    )
-            except Exception as e:
-                st.error(f"{'Erreur de lecture du CSV' if fr else 'CSV read error'}: {e}")
-
-        custom_df = st.session_state.get("custom_df")
-        if isinstance(custom_df, pd.DataFrame) and not custom_df.empty:
-            nom_actif = st.session_state.get("custom_name", "Ligue Perso" if fr else "Custom League")
-            st.info(
-                f"📌 **Fichier actif :** `{nom_actif}` (**{len(custom_df)} matchs**)"
-                if fr else
-                f"📌 **Active file:** `{nom_actif}` (**{len(custom_df)} matches**)"
-            )
-            st.dataframe(custom_df.tail(5), use_container_width=True, hide_index=True)
-
-            c1, c2 = st.columns(2)
-            h_team = c1.text_input("Équipe Domicile" if fr else "Home Team", key="st_csv_h")
-            a_team = c2.text_input("Équipe Extérieur" if fr else "Away Team", key="st_csv_a")
-            g1, g2 = st.columns(2)
-            hg = g1.number_input("Buts Domicile" if fr else "Home Goals", 0, 20, 1, key="st_csv_hg")
-            ag = g2.number_input("Buts Extérieur" if fr else "Away Goals", 0, 20, 0, key="st_csv_ag")
-            if st.button("➕ Ajouter ce match au CSV actif" if fr else "➕ Add match to active CSV", key="st_csv_add"):
-                if h_team.strip() and a_team.strip():
-                    ftr = "H" if hg > ag else ("A" if ag > hg else "D")
-                    new_row = pd.DataFrame([{"HomeTeam": h_team.strip(), "AwayTeam": a_team.strip(), "FTHG": int(hg), "FTAG": int(ag), "FTR": ftr}])
-                    st.session_state["custom_df"] = pd.concat([custom_df, new_row], ignore_index=True)
-                    st.toast("✅ Match ajouté !" if fr else "✅ Match added!"); st.rerun()
-
-            mobile_download_link(
-                custom_df.to_csv(index=False),
-                nom_actif if str(nom_actif).endswith(".csv") else f"{nom_actif}.csv",
-                "💾 Télécharger le CSV mis à jour" if fr else "💾 Download updated CSV",
-            )
-            if st.button("🗑️ Retirer le CSV actif" if fr else "🗑️ Remove active CSV", use_container_width=True, key="st_csv_del"):
-                st.session_state.pop("custom_df", None); st.session_state.pop("custom_name", None); st.rerun()
+    with st.container(border=True):
+        st.markdown("#### 1️⃣ Évaluer le point de départ" if fr else "#### 1️⃣ Benchmark starting point")
+        st.caption(
+            "Mesure les performances actuelles sur tes paris passés avant toute modification."
+            if fr else
+            "Measure current performance on your past bets before any optimization."
+        )
+        sub_bk_init = st.button(
+            "📋 Tester sur ma Bankroll (Référence)" if fr else "📋 Test on my Bankroll (Baseline)",
+            key="btn_st_bk_init",
+            disabled=is_running,
+            use_container_width=True,
+        )
 
         st.divider()
-        st.markdown("#### 📄 Besoin d'un modèle vierge ?" if fr else "#### 📄 Need a blank template?")
-        exemple = "HomeTeam,AwayTeam,FTHG,FTAG,FTR,B365H,B365D,B365A\nBordeaux,Caen,2,1,H,1.95,3.40,3.80\nMetz,Auxerre,1,1,D,2.30,3.20,3.10\n"
-        mobile_download_link(
-            exemple,
-            "modele_smartstake.csv" if fr else "smartstake_template.csv",
-            "⬇️ Télécharger le modèle CSV exemple" if fr else "⬇️ Download sample CSV template",
-        )
-        if st.button("⚡ Charger ce modèle vierge directement dans l'app" if fr else "⚡ Load blank template directly in app", use_container_width=True, key="st_csv_tpl"):
-            st.session_state["custom_df"] = pd.read_csv(io.StringIO(exemple))
-            st.session_state["custom_name"] = "modele_smartstake.csv" if fr else "smartstake_template.csv"
-            st.rerun()
-        st.code(exemple, language="csv")
 
-def selftest(db: dict, user: str, fr: bool):
-    sample = pd.read_csv(io.StringIO("HomeTeam,AwayTeam,FTHG,FTAG,FTR\nA,B,2,1,H\n"))
-    ok = {"HomeTeam", "AwayTeam", "FTR"}.issubset(set(sample.columns)) and (len(sample) == 1)
-    return ("🧪 SelfTest Labo IA & CSV" if fr else "🧪 AI Lab & CSV SelfTest", ok, "Labo IA & CSV unifiés OK")
+        st.markdown("#### 2️⃣ Lancer l'Auto-Optimisation IA" if fr else "#### 2️⃣ Run AI Auto-Optimization")
+        st.caption(
+            "L'IA explore toutes les formules mathématiques et paramètres pour trouver le meilleur compromis."
+            if fr else
+            "The AI explores all math formulas and parameters to find the best trade-off."
+        )
+        opt_bk_label = "📋 Ma Bankroll réelle (Multi-ligues)" if fr else "📋 My Real Bankroll (Multi-league)"
+        cal_opts = [opt_bk_label] + list(CHAMPIONNATS.keys())
+        lig_test = _pick_no_kb("🎯 Terrain d'entraînement" if fr else "🎯 Training ground", cal_opts, "st_test_lig")
+
+        sub_opt = st.button(
+            "✨ Optimiser automatiquement (Formule + Paramètres)" if fr else "✨ Auto-Optimize (Formula + Parameters)",
+            key="btn_st_opt",
+            type="primary",
+            disabled=is_running,
+            use_container_width=True,
+        )
+
+        st.divider()
+
+        st.markdown("#### 3️⃣ Valider & Enregistrer le champion" if fr else "#### 3️⃣ Validate & Save champion")
+        st.caption(
+            "Vérifie le gain réel après optimisation sur ta bankroll, puis sauvegarde ton modèle."
+            if fr else
+            "Verify real improvement after optimization on your bankroll, then save your model."
+        )
+        c_val1, c_val2 = st.columns(2)
+        sub_bk_val = c_val1.button(
+            "🔄 Retester Bankroll" if fr else "🔄 Re-test Bankroll",
+            key="btn_st_bk_val",
+            disabled=is_running,
+            use_container_width=True,
+        )
+        sub_save = c_val2.button(
+            "💾 Enregistrer" if fr else "💾 Save Model",
+            key="btn_st_save",
+            disabled=is_running,
+            use_container_width=True,
+        )
+
+    if sub_bk_init and not is_running:
+        launch_studio_job("bk_init", db, u_data, lig_test, algo_name, genes_cur, fr)
+        st.rerun()
+    elif sub_opt and not is_running:
+        mode_opt = "opt_bk" if lig_test == opt_bk_label else "opt"
+        launch_studio_job(mode_opt, db, u_data, lig_test, algo_name, genes_cur, fr)
+        st.rerun()
+    elif sub_bk_val and not is_running:
+        launch_studio_job("bk_val", db, u_data, lig_test, algo_name, genes_cur, fr)
+        st.rerun()
+
+    render_studio_results_and_actions(db, ukey, saved_algos, algo_name, genes_cur, sub_save, opt_new, fr)
