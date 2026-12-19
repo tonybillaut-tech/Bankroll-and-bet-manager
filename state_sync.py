@@ -8,7 +8,6 @@ URL_KEYS = ["selected_league", "league", "comp", "selected_match_id"]
 # Clés persistantes longues durées conservées dans draft_state (hors expiration 4h du brouillon OCR)
 PERSISTENT_STATE_KEYS = ("_ai_candidate_update", "_ai_backup_algos")
 
-
 def _sb_cfg():
     url = str(st.secrets.get("SUPABASE_URL", "")).rstrip("/")
     key = str(st.secrets.get("SUPABASE_KEY", ""))
@@ -21,7 +20,6 @@ def _sb_cfg():
         "Prefer": "resolution=merge-duplicates",
     }
     return f"{url}/rest/v1/user_workspace", headers
-
 
 def _fetch_raw_draft(user: str) -> tuple[dict, datetime | None]:
     endpoint, headers = _sb_cfg()
@@ -43,7 +41,6 @@ def _fetch_raw_draft(user: str) -> tuple[dict, datetime | None]:
         pass
     return {}, None
 
-
 def restore_user_workspace(user: str):
     """Restaure l'URL, les notifications IA et le dernier brouillon utilisateur après reconnexion mobile."""
     if not user:
@@ -59,6 +56,7 @@ def restore_user_workspace(user: str):
         st.session_state["_workspace_restored"] = True
         draft, updated_at = _fetch_raw_draft(user)
         if not draft:
+            save_user_workspace(user, {"_initialized": True})
             return
 
         # Restauration sans limite de temps des évolutions IA et sauvegardes N-1
@@ -85,14 +83,12 @@ def restore_user_workspace(user: str):
             icon="🧬",
         )
 
-
 def sync_url_params():
     """Maintient l'URL à jour avec la ligue/match en cours."""
     for key in URL_KEYS:
         val = st.session_state.get(key)
         if val is not None and st.query_params.get(key) != str(val):
             st.query_params[key] = str(val)
-
 
 def save_user_workspace(user: str, draft_dict: dict):
     """Sauvegarde les données lourdes (ex: scan OCR) en préservant les sauvegardes IA existantes."""
@@ -120,7 +116,6 @@ def save_user_workspace(user: str, draft_dict: dict):
         )
     except Exception:
         pass
-
 
 def persist_ai_evolution_state(user: str, candidate_update: dict | None, backups: dict | None):
     """Met à jour uniquement les blocs d'évolution IA (candidate + backup N-1) dans Supabase."""
