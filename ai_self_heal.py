@@ -9,12 +9,15 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 def _sb_workspace_endpoint() -> tuple[str | None, dict[str, str]]:
-    url = str(os.environ.get("SUPABASE_URL", "")).rstrip("/")
+    url = str(os.environ.get("SUPABASE_URL", "")).strip().rstrip("/")
+    sb_id = str(os.environ.get("SUPABASE_ID", "")).strip()
+    if not url and sb_id:
+        url = f"https://{sb_id}.supabase.co"
     key = str(
         os.environ.get("SUPABASE_KEY", "")
         or os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
         or os.environ.get("SUPABASE_ANON_KEY", "")
-    )
+    ).strip()
     if not url or not key:
         return None, {}
     headers = {
@@ -28,7 +31,7 @@ def _sb_workspace_endpoint() -> tuple[str | None, dict[str, str]]:
 def _fetch_workspaces() -> tuple[list[dict[str, Any]], str]:
     endpoint, headers = _sb_workspace_endpoint()
     if not endpoint:
-        return [], "MISSING_ENV_SUPABASE_URL_OR_KEY"
+        return [], "MISSING_ENV_SUPABASE_ID_OR_KEY"
     try:
         r = requests.get(
             endpoint,
