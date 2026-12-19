@@ -2,7 +2,9 @@ import streamlit as st
 from moteur import CHAMPIONNATS
 from custom_algo import DEFAULT_GENES, FORMULA_LABELS
 from algo_studio_bg import launch_studio_job, poll_studio_job
+from algo_studio_evo import render_candidate_banner
 from algo_studio_res import clamp_val, apply_genes_to_state, reset_studio_fields, render_studio_results_and_actions
+
 
 def _pick_no_kb(titre: str, opts: list, key: str) -> str:
     if key not in st.session_state or st.session_state[key] not in opts:
@@ -15,6 +17,7 @@ def _pick_no_kb(titre: str, opts: list, key: str) -> str:
                 st.session_state[key] = op
                 st.rerun()
     return st.session_state[key]
+
 
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Laboratoire IA & Optimisation" if fr else "### 🧬 AI Lab & Auto-Optimization")
@@ -30,6 +33,8 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
     if st.session_state.get("_st_flash"):
         st.success(st.session_state.pop("_st_flash"))
+
+    render_candidate_banner(db, ukey, saved_algos, apply_genes_to_state, fr)
 
     is_running = poll_studio_job(fr)
 
@@ -152,3 +157,4 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.rerun()
 
     render_studio_results_and_actions(db, ukey, saved_algos, algo_name, genes_cur, sub_save, opt_new, fr)
+
