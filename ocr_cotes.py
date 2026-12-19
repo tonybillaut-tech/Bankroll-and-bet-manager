@@ -15,25 +15,31 @@ _DIV2_HINTS = {
     "championship": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship", "league one": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League One", "league two": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League Two",
 }
 
-_SWISS_TEAMS = (
-    "lausanne", "st gall", "st. gall", "gallen", "young boys", "servette",
-    "lugano", "basel", "bale", "zurich", "zürich", "sion", "luzern",
-    "lucerne", "winterthur", "grasshopper", "yverdon", "thun", "aarau",
-)
+_COUNTRY_KEYWORDS = {
+    "🇧🇪": ("belgique", "belgium", "division 1a", "jupiler", "pro league", "lommel", "louviere", "louvière", "anderlecht", "brugge", "bruges", "standard", "genk", "gent", "antwerp", "charleroi", "mechelen", "westerlo", "kortrijk", "cercle", "sint truiden", "st truiden", "union sg", "saint gilloise", "dender", "beerschot", "ohl", "leuven"),
+    "🇨🇭": ("suisse", "swiss", "sse super", "lausanne", "st gall", "st. gall", "gallen", "young boys", "servette", "lugano", "basel", "bale", "zurich", "zürich", "sion", "luzern", "lucerne", "winterthur", "grasshopper", "yverdon", "thun", "aarau"),
+    "🇬🇷": ("grece", "grèce", "greece", "aek", "paok", "olympiakos", "olympiacos", "panathinaikos", "aris", "asteras", "ofi", "volos", "lamia", "panserraikos", "levadiakos", "kallithea"),
+    "🇳🇱": ("pays bas", "pays-bas", "netherlands", "holland", "eredivisie", "ajax", "psv", "feyenoord", "az alkmaar", "twente", "utrecht", "heerenveen", "groningen", "sparta rotterdam", "nec", "go ahead", "fortuna sittard", "pec zwolle", "heracles", "waalwijk", "almere", "nac breda", "willem ii"),
+    "🇵🇹": ("portugal", "liga portugal", "primeira", "benfica", "porto", "sporting", "braga", "vitoria", "guimaraes", "famalicao", "rio ave", "boavista", "gil vicente", "moreirense", "estoril", "arouca", "casa pia", "farense", "nacional", "santa clara", "avs", "estrela"),
+    "🇹🇷": ("turquie", "turkey", "super lig", "süper lig", "galatasaray", "fenerbahce", "besiktas", "trabzonspor", "basaksehir", "kasimpasa", "sivasspor", "alanyaspor", "antalyaspor", "konyaspor", "rizespor", "gaziantep", "kayserispor", "hatayspor", "adana", "samsunspor", "eyupspor", "goztepe", "bodrum"),
+    "🏴󠁧󠁢󠁳󠁣󠁴󠁿": ("ecosse", "écosse", "scotland", "premiership", "celtic", "rangers", "aberdeen", "hearts", "hibernian", "motherwell", "kilmarnock", "st mirren", "dundee", "ross county", "st johnstone"),
+}
 
-def _resolve_super_league(raw_lig: str, home_raw: str, away_raw: str) -> str | None:
-    """Désambiguïse Super League Suisse (🇨🇭) vs Super League Grecque (🇬🇷)."""
+def _resolve_by_country_or_club(raw_lig: str, home_raw: str, away_raw: str) -> str | None:
+    """Identifie le championnat via le pays, les alias de ligue ou les clubs détectés."""
     txt_l = f"{raw_lig} {home_raw} {away_raw}".lower()
-    swiss_lig = next((k for k in CHAMPIONNATS if "🇨🇭" in k or "suisse" in k.lower() or "swiss" in k.lower()), None)
-    greek_lig = next((k for k in CHAMPIONNATS if "🇬🇷" in k or "grece" in k.lower() or "grèce" in k.lower() or "greece" in k.lower()), None)
-
-    if swiss_lig and (any(w in txt_l for w in ("suisse", "swiss", "sse super")) or any(t in txt_l for t in _SWISS_TEAMS)):
-        return swiss_lig
-    if greek_lig and any(w in txt_l for w in ("grece", "grèce", "greece", "aek", "paok", "olympiakos", "panathinaikos", "aris")):
-        return greek_lig
+    # Ne pas déclencher si c'est explicitement une 2e division
+    if any(k in txt_l for k in _DIV2_HINTS):
+        return None
+    for flag, keywords in _COUNTRY_KEYWORDS.items():
+        if any(kw in txt_l for kw in keywords):
+            # Cherche la 1ère division correspondante dans CHAMPIONNATS
+            for k_champ in CHAMPIONNATS:
+                if flag in k_champ and not re.search(r"\b2\b", k_champ):
+                    return k_champ
     return None
 
-def _match_league(raw_val: str, cutoff: float = 0.55):
+def _match_league(raw_val: str, cutoff: float = 0.65):
     val = str(raw_val or "").strip()
     if not val or val.lower() in ("null", "none"):
         return None
@@ -64,9 +70,13 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/jpeg") -> dic
     lig_raw = str(data.get("ligue_raw") or "").strip()
     lig_full = f"{lig_raw} {data.get('ligue') or ''}".strip()
 
-    lig_match = _resolve_super_league(lig_full, home_raw, away_raw) or _match_league(lig_raw, cutoff=0.55) or _match_league(data.get("ligue"), cutoff=0.55)
-    home_lig = _match_league(data.get("home_ligue"), cutoff=0.55)
-    away_lig = _match_league(data.get("away_ligue"), cutoff=0.55)
+    lig_match = (
+        _resolve_by_country_or_club(lig_full, home_raw, away_raw)
+        or _match_league(lig_raw, cutoff=0.65)
+        or _match_league(data.get("ligue"), cutoff=0.65)
+    )
+    home_lig = _resolve_by_country_or_club(str(data.get("home_ligue") or ""), home_raw, "") or _match_league(data.get("home_ligue"), cutoff=0.65)
+    away_lig = _resolve_by_country_or_club(str(data.get("away_ligue") or ""), away_raw, "") or _match_league(data.get("away_ligue"), cutoff=0.65)
     is_cup = bool(data.get("is_cup")) or any(w in lig_raw.lower() for w in ("champions", "europa", "conference", "coupe", "cup", "pokal", "copa", "coppa", "taça"))
     if not lig_match and not (is_cup and home_lig and away_lig):
         det = f"« {lig_raw} »" if lig_raw and lig_raw.lower() != "null" else "cette compétition"
@@ -128,4 +138,3 @@ def render_ocr_box(fr: bool):
         st.session_state.pop("_ocr_b64_bridge", None)
         scan_bookmaker_image.clear()
         st.rerun()
-
