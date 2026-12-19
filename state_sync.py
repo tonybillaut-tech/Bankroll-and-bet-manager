@@ -1,96 +1,81 @@
-from datetime import datetime, timezone
-from typing import Any
+import requests
+import streamlit as st
+from datetime import datetime, timezone, timedelta
 
+# Clés légères synchronisées automatiquement dans l'URL
+URL_KEYS = ["selected_league", "league", "comp", "selected_match_id"]
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def apply_candidate_with_backup(
-    user_id: str,
-    workspace: dict[str, Any],
-    algo_name: str = "Amy",
-) -> tuple[bool, str]:
-    """
-    Sauvegarde le modèle actif dans previous_dna avant d'appliquer candidate_dna.
-    Efface ensuite le drapeau de notification pending_update.
-    """
-    current_dna = workspace.get("active_dna")
-    candidate_dna = workspace.get("candidate_dna")
-
-    if not isinstance(current_dna, dict) or not isinstance(candidate_dna, dict):
-        return False, "Configuration active ou candidate introuvable."
-
-    backup_payload = {
-        "algo_name": algo_name,
-        "saved_at": _now_iso(),
-        "formula": current_dna.get("formula"),
-        "roi_snapshot": current_dna.get("roi_snapshot"),
-        "dna": current_dna,
+def _sb_cfg():
+    url = str(st.secrets.get("SUPABASE_URL", "")).rstrip("/")
+    key = str(st.secrets.get("SUPABASE_KEY", ""))
+    if not url or not key:
+        return None, None
+    headers = {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates",
     }
+    return f"{url}/rest/v1/user_workspace", headers
 
-    next_active_dna = {
-        **candidate_dna,
-        "updated_at": _now_iso(),
-        "source": "nightly_candidate",
-    }
+def restore_user_workspace(user: str):
+    """Restaure l'URL et le dernier brouillon utilisateur après reconnexion mobile."""
+    if not user:
+        return
 
-    patch_body = {
-        "previous_dna": backup_payload,
-        "active_dna": next_active_dna,
-        "candidate_dna": None,
-        "pending_update": False,
-        "update_reason": None,
-    }
+    # 1. Restauration immédiate depuis les paramètres d'URL
+    for key in URL_KEYS:
+        if key not in st.session_state and key in st.query_params:
+            st.session_state[key] = st.query_params[key]
 
-    # Adapte cet appel à ta fonction REST Supabase existante dans state_sync.py
-    ok = supabase_patch_workspace(user_id=user_id, payload=patch_body)
-    if not ok:
-        return False, "Échec de la sauvegarde Supabase."
+    # 2. Si la session a été réinitialisée par le mobile, recharge depuis Supabase REST
+    if not st.session_state.get("_workspace_restored"):
+        st.session_state["_workspace_restored"] = True
+        endpoint, headers = _sb_cfg()
+        if not endpoint:
+            return
+        try:
+            r = requests.get(
+                endpoint,
+                headers=headers,
+                params={"workspace_id": f"eq.{str(user).lower()}", "select": "draft_state,updated_at"},
+                timeout=4,
+            )
+            if r.status_code == 200 and r.json():
+                row = r.json()[0]
+                draft = row.get("draft_state") or {}
+                updated_at = datetime.fromisoformat(row["updated_at"].replace("Z", "+00:00"))
+                if datetime.now(timezone.utc) - updated_at < timedelta(hours=4):
+                    for k, v in draft.items():
+                        if k not in st.session_state:
+                            st.session_state[k] = v
+        except Exception:
+            pass
 
-    return True, f"Modèle {algo_name} mis à jour. Ancienne version conservée."
+def sync_url_params():
+    """Maintient l'URL à jour avec la ligue/match en cours."""
+    for key in URL_KEYS:
+        val = st.session_state.get(key)
+        if val is not None and st.query_params.get(key) != str(val):
+            st.query_params[key] = str(val)
 
-
-def rollback_model(
-    user_id: str,
-    workspace: dict[str, Any],
-    algo_name: str = "Amy",
-) -> tuple[bool, str]:
-    """
-    Restaure previous_dna comme modèle actif et conserve l'actuel en secours
-    (échange N / N-1 pour éviter toute perte si le clic est accidentel).
-    """
-    backup = workspace.get("previous_dna")
-    current_dna = workspace.get("active_dna")
-
-    if not isinstance(backup, dict) or not isinstance(backup.get("dna"), dict):
-        return False, "Aucune version précédente disponible."
-
-    restored_dna = {
-        **backup["dna"],
-        "restored_at": _now_iso(),
-        "source": "rollback",
-    }
-
-    new_backup = None
-    if isinstance(current_dna, dict):
-        new_backup = {
-            "algo_name": algo_name,
-            "saved_at": _now_iso(),
-            "formula": current_dna.get("formula"),
-            "roi_snapshot": current_dna.get("roi_snapshot"),
-            "dna": current_dna,
-        }
-
-    patch_body = {
-        "active_dna": restored_dna,
-        "previous_dna": new_backup,
-        "pending_update": False,
-    }
-
-    ok = supabase_patch_workspace(user_id=user_id, payload=patch_body)
-    if not ok:
-        return False, "Échec de la restauration Supabase."
-
-    return True, f"Version précédente de {algo_name} restaurée."
-
+def save_user_workspace(user: str, draft_dict: dict):
+    """Sauvegarde les données lourdes (ex: scan OCR) via l'API REST Supabase."""
+    if not user or not draft_dict:
+        return
+    endpoint, headers = _sb_cfg()
+    if not endpoint:
+        return
+    try:
+        requests.post(
+            endpoint,
+            headers=headers,
+            json={
+                "workspace_id": str(user).lower(),
+                "draft_state": draft_dict,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
+            timeout=4,
+        )
+    except Exception:
+        pass
