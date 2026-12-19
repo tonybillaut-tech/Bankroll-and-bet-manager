@@ -1,6 +1,6 @@
 import streamlit as st
 from moteur import CHAMPIONNATS
-from custom_algo import DEFAULT_GENES
+from custom_algo import DEFAULT_GENES, FORMULA_LABELS
 from algo_studio_io import mobile_download_link
 from algo_studio_bg import launch_studio_job, poll_studio_job
 from algo_studio_res import clamp_val, apply_genes_to_state, reset_studio_fields, render_studio_results_and_actions
@@ -20,9 +20,9 @@ def _pick_no_kb(titre: str, opts: list, key: str) -> str:
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Studio IA & Banc d'Essai" if fr else "### 🧬 AI Studio & Test Bench")
     st.caption(
-        "Crée un modèle sur mesure, auto-optimise ses paramètres en tâche de fond et compare-le sur ton historique de bankroll."
+        "Crée un modèle sur mesure, auto-optimise ses paramètres et sa formule en tâche de fond et compare-le sur ton historique de bankroll."
         if fr else
-        "Build a custom model, auto-optimize parameters in the background, and benchmark it against your real bankroll."
+        "Build a custom model, auto-optimize parameters and formula in the background, and benchmark it against your real bankroll."
     )
 
     saved_algos = dict(u_data.get("custom_algos") or {})
@@ -50,6 +50,11 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.session_state["st_algo_name"] = sel_edit
         apply_genes_to_state({**DEFAULT_GENES, **saved_algos[sel_edit]})
 
+    f_cur = st.session_state.get("st_formula", "hybrid")
+    if f_cur not in FORMULA_LABELS:
+        f_cur = "hybrid"
+        st.session_state["st_formula"] = f_cur
+
     v_win = int(clamp_val(st.session_state.get("st_win"), 5, 16, 10))
     v_vnd = int(clamp_val(st.session_state.get("st_vnd"), 0, 100, 60))
     v_home = clamp_val(st.session_state.get("st_home"), 0.80, 1.50, 1.15)
@@ -59,6 +64,17 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.session_state["st_minp"] = v_minp
 
     lig_test = _pick_no_kb("🏟️ Ligue de calibration / test" if fr else "🏟️ Calibration / test league", list(CHAMPIONNATS.keys()), "st_test_lig")
+
+    f_labels_list = list(FORMULA_LABELS.values())
+    f_keys_list = list(FORMULA_LABELS.keys())
+    picked_f_lbl = _pick_no_kb("🧮 Formule mathématique" if fr else "🧮 Math formula", f_labels_list, "st_formula_lbl_pick")
+    # Synchronise si st_formula a été modifié par l'optimiseur
+    if FORMULA_LABELS.get(f_cur) != picked_f_lbl and st.session_state.get("_last_opt_formula") == f_cur:
+        st.session_state["st_formula_lbl_pick"] = FORMULA_LABELS[f_cur]
+        picked_f_lbl = FORMULA_LABELS[f_cur]
+    else:
+        f_cur = f_keys_list[f_labels_list.index(picked_f_lbl)]
+        st.session_state["st_formula"] = f_cur
 
     with st.container(border=True):
         algo_name_in = st.text_input("🏷️ Nom de ton algorithme" if fr else "🏷️ Algorithm name", value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"))
@@ -97,6 +113,7 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
     algo_name = str(algo_name_in or "").strip()
     genes_cur = {
+        "formula": f_cur,
         "window": int(clamp_val(win_n, 5, 16, 10)),
         "vnd_weight": round(clamp_val(vnd_pct, 0, 100, 60) / 100.0, 2),
         "home_boost": round(clamp_val(home_b, 0.80, 1.50, 1.15), 2),
