@@ -1,6 +1,6 @@
 import streamlit as st
 import pandas as pd
-from custom_algo import DEFAULT_GENES
+from custom_algo import DEFAULT_GENES, FORMULA_LABELS
 from algo_studio_io import persist_custom_algos, render_json_box
 
 def clamp_val(val, lo, hi, default):
@@ -11,6 +11,8 @@ def clamp_val(val, lo, hi, default):
         return default
 
 def apply_genes_to_state(g: dict):
+    f_code = str(g.get("formula", "hybrid"))
+    st.session_state["st_formula"] = f_code if f_code in FORMULA_LABELS else "hybrid"
     st.session_state["st_win"] = int(clamp_val(g.get("window"), 5, 16, 10))
     st.session_state["st_vnd"] = int(clamp_val(round(float(g.get("vnd_weight", 0.6)) * 100), 0, 100, 60))
     st.session_state["st_home"] = clamp_val(g.get("home_boost"), 0.80, 1.50, 1.15)
@@ -25,6 +27,9 @@ def reset_studio_fields(fr: bool):
     apply_genes_to_state(DEFAULT_GENES)
 
 def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, algo_name: str, genes_cur: dict, sub_save: bool, opt_new: str, fr: bool):
+    f_cur = FORMULA_LABELS.get(genes_cur.get("formula", "hybrid"), "⚖️ Hybride Linéaire")
+    st.caption(f"🧮 **{'Formule active' if fr else 'Active formula'} :** {f_cur}")
+
     if isinstance(st.session_state.get("st_last_bk"), tuple):
         m_nm, bkr = st.session_state["st_last_bk"]
         with st.container(border=True):
@@ -68,4 +73,3 @@ def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, al
         st.button("🗑️ Supprimer ce modèle" if fr else "🗑️ Delete this model", use_container_width=True, key="st_btn_del", on_click=_on_del_click)
 
     render_json_box(db, ukey, saved_algos, algo_name, genes_cur, fr)
-      
