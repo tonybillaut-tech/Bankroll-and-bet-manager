@@ -2,9 +2,17 @@ import numpy as np
 import pandas as pd
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
 
+FORMULA_LABELS = {
+    "hybrid": "⚖️ Hybride Linéaire",
+    "poisson_rel": "📐 Poisson Relatif Ligue",
+    "momentum_gd": "🚀 Momentum & Écart Buts",
+    "consensus_geo": "🧬 Consensus Géométrique",
+}
+
 DEFAULT_GENES = {
+    "formula": "hybrid", # Formule de calcul ("hybrid", "poisson_rel", "momentum_gd", "consensus_geo")
     "window": 10,        # Fenêtre de forme (5 à 16 matchs)
-    "vnd_weight": 0.60,  # 1.0 = pur V/N/D (Tony), 0.0 = pur Buts (Poisson)
+    "vnd_weight": 0.60,  # 1.0 = pur V/N/D, 0.0 = pur Buts
     "home_boost": 1.15,  # Avantage domicile (0.80 à 1.50)
     "draw_sens": 1.00,   # Sensibilité au nul (0.70 à 1.35)
     "decay": 0.94,       # Décroissance temporelle (0.85 à 1.00)
@@ -16,7 +24,7 @@ def _team_stats(df: pd.DataFrame, team: str, win_n: int, decay: float, is_home: 
     sub_loc = df[df["HomeTeam"] == team].tail(max(4, win_n // 2)) if is_home else df[df["AwayTeam"] == team].tail(max(4, win_n // 2))
 
     def _agg(sub):
-        w_sum = v = n = d = gf = ga = 0.0
+        w_sum = v = n = d = gf = ga = pts_mom = 0.0
         rows = list(sub.iterrows())
         m = len(rows)
         for idx, (_, r) in enumerate(rows):
@@ -29,22 +37,48 @@ def _team_stats(df: pd.DataFrame, team: str, win_n: int, decay: float, is_home: 
                 hg, ag = float(r.get("FTHG", 1.0) or 1.0), float(r.get("FTAG", 1.0) or 1.0)
                 gf += w * hg
                 ga += w * ag
-                if res == "H": v += w
-                elif res == "D": n += w
-                else: d += w
+                if res == "H":
+                    v += w
+                    pts_mom += w * (1.0 + 0.15 * max(0.0, hg - ag))
+                elif res == "D":
+                    n += w
+                    pts_mom += w * 0.35
+                else:
+                    d += w
             else:
                 hg, ag = float(r.get("FTHG", 1.0) or 1.0), float(r.get("FTAG", 1.0) or 1.0)
                 gf += w * ag
                 ga += w * hg
-                if res == "A": v += w
-                elif res == "D": n += w
-                else: d += w
+                if res == "A":
+                    v += w
+                    pts_mom += w * (1.0 + 0.15 * max(0.0, ag - hg))
+                elif res == "D":
+                    n += w
+                    pts_mom += w * 0.35
+                else:
+                    d += w
         w_sum = max(1e-6, w_sum)
-        return {"v": v / w_sum, "n": n / w_sum, "d": d / w_sum, "gf": gf / w_sum, "ga": ga / w_sum}
+        return {"v": v / w_sum, "n": n / w_sum, "d": d / w_sum, "gf": gf / w_sum, "ga": ga / w_sum, "mom": pts_mom / w_sum}
 
     g = _agg(sub_all)
     l = _agg(sub_loc)
-    return {k: 0.55 * g[k] + 0.45 * l[k] for k in ("v", "n", "d", "gf", "ga")}
+    return {k: 0.55 * g[k] + 0.45 * l[k] for k in ("v", "n", "d", "gf", "ga", "mom")}
+
+def _poisson_probs(lam1: float, lam2: float, d_sens: float, dixon_coles: bool = False) -> tuple[float, float, float]:
+    k = np.arange(7)
+    fact = np.array([1, 1, 2, 6, 24, 120, 720], dtype=float)
+    pmf1 = np.exp(-lam1) * (lam1 ** k) / fact
+    pmf2 = np.exp(-lam2) * (lam2 ** k) / fact
+    mat = np.outer(pmf1, pmf2)
+    if dixon_coles:
+        # Léger ajustement sur les scores nuls bas (0-0, 1-1)
+        mat[0, 0] *= 1.08
+        mat[1, 1] *= 1.05
+    p1 = float(np.tril(mat, -1).sum())
+    pn = float(np.trace(mat)) * d_sens
+    p2 = float(np.triu(mat, 1).sum())
+    tot = max(1e-6, p1 + pn + p2)
+    return p1 / tot, pn / tot, p2 / tot
 
 def eval_custom_algo(df: pd.DataFrame, eq1: str, eq2: str, genes: dict) -> tuple[float, float, float, float, float, str]:
     g = {**DEFAULT_GENES, **(genes or {})}
@@ -52,6 +86,10 @@ def eval_custom_algo(df: pd.DataFrame, eq1: str, eq2: str, genes: dict) -> tuple
         return 38.0, 31.0, 31.0, 1.35, 1.15, "🛠️ Studio IA"
 
     sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).reset_index(drop=True)
+    formula = str(g.get("formula", "hybrid"))
+    if formula not in FORMULA_LABELS:
+        formula = "hybrid"
+
     win_n = int(max(5, min(16, g["window"])))
     decay = float(max(0.85, min(1.00, g["decay"])))
     vnd_w = float(max(0.0, min(1.0, g["vnd_weight"])))
@@ -61,34 +99,60 @@ def eval_custom_algo(df: pd.DataFrame, eq1: str, eq2: str, genes: dict) -> tuple
     s1 = _team_stats(sub, eq1, win_n, decay, is_home=True)
     s2 = _team_stats(sub, eq2, win_n, decay, is_home=False)
 
-    # 1. Composante V/N/D (inspirée de Tony)
+    # Composante V/N/D
     p1_vnd = max(0.02, (s1["v"] + s2["d"]) * 0.5 * h_boost)
     pn_vnd = max(0.02, (s1["n"] + s2["n"]) * 0.5 * d_sens)
     p2_vnd = max(0.02, (s2["v"] + s1["d"]) * 0.5 / (h_boost ** 0.5))
     tot_vnd = p1_vnd + pn_vnd + p2_vnd
     p1_vnd, pn_vnd, p2_vnd = p1_vnd / tot_vnd, pn_vnd / tot_vnd, p2_vnd / tot_vnd
 
-    # 2. Composante Buts / Poisson
+    # Composante Poisson standard
     lam1 = float(np.clip(((s1["gf"] + s2["ga"]) * 0.5) * h_boost, 0.35, 3.6))
     lam2 = float(np.clip(((s2["gf"] + s1["ga"]) * 0.5) / (h_boost ** 0.35), 0.30, 3.2))
-    k = np.arange(7)
-    pmf1 = np.exp(-lam1) * (lam1 ** k) / np.array([1, 1, 2, 6, 24, 120, 720], dtype=float)
-    pmf2 = np.exp(-lam2) * (lam2 ** k) / np.array([1, 1, 2, 6, 24, 120, 720], dtype=float)
-    mat = np.outer(pmf1, pmf2)
-    p1_poi = float(np.tril(mat, -1).sum())
-    pn_poi = float(np.trace(mat)) * d_sens
-    p2_poi = float(np.triu(mat, 1).sum())
-    tot_poi = max(1e-6, p1_poi + pn_poi + p2_poi)
-    p1_poi, pn_poi, p2_poi = p1_poi / tot_poi, pn_poi / tot_poi, p2_poi / tot_poi
+    p1_poi, pn_poi, p2_poi = _poisson_probs(lam1, lam2, d_sens, dixon_coles=False)
 
-    # Fusion pondérée
-    p1 = (vnd_w * p1_vnd + (1.0 - vnd_w) * p1_poi) * 100.0
-    pn = (vnd_w * pn_vnd + (1.0 - vnd_w) * pn_poi) * 100.0
-    p2 = (vnd_w * p2_vnd + (1.0 - vnd_w) * p2_poi) * 100.0
+    if formula == "poisson_rel":
+        tail_lg = sub.tail(80)
+        avg_h = max(0.6, float(pd.to_numeric(tail_lg.get("FTHG"), errors="coerce").mean() or 1.45))
+        avg_a = max(0.5, float(pd.to_numeric(tail_lg.get("FTAG"), errors="coerce").mean() or 1.15))
+        att1, def1 = s1["gf"] / avg_h, s1["ga"] / avg_a
+        att2, def2 = s2["gf"] / avg_a, s2["ga"] / avg_h
+        lam1 = float(np.clip(att1 * def2 * avg_h * (h_boost / 1.15), 0.30, 3.8))
+        lam2 = float(np.clip(att2 * def1 * avg_a / ((h_boost / 1.15) ** 0.4), 0.25, 3.4))
+        p1_rel, pn_rel, p2_rel = _poisson_probs(lam1, lam2, d_sens, dixon_coles=True)
+        w_blend = 0.25 * vnd_w
+        p1 = (w_blend * p1_vnd + (1.0 - w_blend) * p1_rel) * 100.0
+        pn = (w_blend * pn_vnd + (1.0 - w_blend) * pn_rel) * 100.0
+        p2 = (w_blend * p2_vnd + (1.0 - w_blend) * p2_rel) * 100.0
+
+    elif formula == "momentum_gd":
+        gd1 = s1["gf"] - s1["ga"]
+        gd2 = s2["gf"] - s2["ga"]
+        diff = (s1["mom"] - s2["mom"]) * 1.6 + (gd1 - gd2) * 0.35 + (h_boost - 1.0) * 0.9
+        sig1 = 1.0 / (1.0 + np.exp(-diff))
+        sig2 = 1.0 / (1.0 + np.exp(diff))
+        pn_m = max(0.08, (0.28 - 0.08 * abs(diff)) * d_sens)
+        p1_m = max(0.04, sig1 * (1.0 - pn_m))
+        p2_m = max(0.04, sig2 * (1.0 - pn_m))
+        p1 = (vnd_w * p1_m + (1.0 - vnd_w) * p1_poi) * 100.0
+        pn = (vnd_w * pn_m + (1.0 - vnd_w) * pn_poi) * 100.0
+        p2 = (vnd_w * p2_m + (1.0 - vnd_w) * p2_poi) * 100.0
+
+    elif formula == "consensus_geo":
+        p1 = ((p1_vnd ** vnd_w) * (p1_poi ** (1.0 - vnd_w))) * 100.0
+        pn = ((pn_vnd ** vnd_w) * (pn_poi ** (1.0 - vnd_w))) * 100.0
+        p2 = ((p2_vnd ** vnd_w) * (p2_poi ** (1.0 - vnd_w))) * 100.0
+
+    else:  # "hybrid"
+        p1 = (vnd_w * p1_vnd + (1.0 - vnd_w) * p1_poi) * 100.0
+        pn = (vnd_w * pn_vnd + (1.0 - vnd_w) * pn_poi) * 100.0
+        p2 = (vnd_w * p2_vnd + (1.0 - vnd_w) * p2_poi) * 100.0
+
     tot_f = max(1.0, p1 + pn + p2)
     p1, pn, p2 = round(p1 * 100.0 / tot_f, 1), round(pn * 100.0 / tot_f, 1), round(p2 * 100.0 / tot_f, 1)
 
-    info = f"🛠️ Studio IA • Forme {win_n}m • V/N/D {int(round(vnd_w * 100))}%"
+    f_short = FORMULA_LABELS.get(formula, "Hybride").split(" ", 1)[-1]
+    info = f"🛠️ {f_short} • {win_n}m • V/N/D {int(round(vnd_w * 100))}%"
     return p1, pn, p2, round(lam1, 2), round(lam2, 2), info
 
 def backtest_custom_algo(df: pd.DataFrame, genes: dict) -> dict:
@@ -128,4 +192,4 @@ def backtest_custom_algo(df: pd.DataFrame, genes: dict) -> dict:
     roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0 if mise_tot > 0 else 0.0
     wr = (gagnes / paris) * 100.0 if paris > 0 else 0.0
     return {"paris": paris, "gagnes": gagnes, "wr": round(wr, 1), "roi": round(roi, 1), "gain": round(cap - 100.0, 2)}
-  
+
