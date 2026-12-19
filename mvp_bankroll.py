@@ -7,6 +7,7 @@ from onglets.analyse import render_analyse
 from onglets.backtest import render_backtest
 from onglets.donnees import render_donnees
 from onglets.panier import render_panier
+from state_sync import restore_user_workspace, sync_url_params
 from ui_shell import apply_theme, play_confirm_sound, render_auth, render_footer, render_user_bar
 
 st.set_page_config(page_title="SmartStake — Value Bet & Bankroll AI", page_icon="⚽", layout="centered")
@@ -94,6 +95,8 @@ if user and user in db and st.query_params.get("u") != user:
     st.query_params["u"] = user
     st.query_params["tok"] = _auth_sig(user)
 
+restore_user_workspace(user)
+
 ud = db.get(user, {"capital_depart": 20.0, "paris": [], "is_pro": False, "essai": 0})
 
 if is_android and st.query_params.get("gp_tier") in ("pro", "oracle"):
@@ -148,4 +151,5 @@ if str(user).lower() == "frexitony":
     from auto_check import render_autocheck_panel
     render_autocheck_panel(user)
 
+sync_url_params()
 render_footer()
