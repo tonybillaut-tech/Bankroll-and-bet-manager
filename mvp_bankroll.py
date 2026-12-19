@@ -13,34 +13,26 @@ from ui_shell import apply_theme, play_confirm_sound, render_auth, render_footer
 
 st.set_page_config(page_title="SmartStake — Value Bet & Bankroll AI", page_icon="⚽", layout="centered")
 
-def _inject_mobile_wakeup_guard():
-    """Recharge proprement la page au réveil mobile si le WebSocket risque d'être gelé."""
+def _auth_sig(uid: str) -> str:
+    sec = str(st.secrets.get("SUPABASE_KEY", "smartstake_salt")).encode("utf-8")
+    return hmac.new(sec, str(uid).lower().encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+def _persist_browser_auth(u: str, tok: str):
+    """Sauvegarde discrètement le jeton de connexion dans le localStorage du mobile."""
+    if not u or not tok:
+        return
     components.html(
-        """
+        f"""
         <script>
-        (function() {
-            const p = window.parent;
-            if (p._smartstakeWakeGuardInstalled) return;
-            p._smartstakeWakeGuardInstalled = true;
-            let hiddenAt = 0;
-            p.document.addEventListener("visibilitychange", function() {
-                if (p.document.hidden) {
-                    hiddenAt = Date.now();
-                } else if (hiddenAt > 0 && (Date.now() - hiddenAt) > 45000) {
-                    hiddenAt = 0;
-                    p.location.reload();
-                }
-            });
-        })();
+        try {{
+            window.parent.localStorage.setItem("ss_u", "{u}");
+            window.parent.localStorage.setItem("ss_tok", "{tok}");
+        }} catch(e) {{}}
         </script>
         """,
         height=0,
         width=0,
     )
-
-def _auth_sig(uid: str) -> str:
-    sec = str(st.secrets.get("SUPABASE_KEY", "smartstake_salt")).encode("utf-8")
-    return hmac.new(sec, str(uid).lower().encode("utf-8"), hashlib.sha256).hexdigest()[:16]
 
 lang = get_lang()
 is_android = st.query_params.get("platform", "") == "android"
@@ -115,7 +107,6 @@ ci = labels.index(st.session_state["active_tab"])
 _, cm, cfn = nav[ci]
 
 apply_theme(cm)
-_inject_mobile_wakeup_guard()
 render_lang_selector()
 st.title("⚽ SmartStake")
 
@@ -126,9 +117,12 @@ if qp_u and qp_u in db and hmac.compare_digest(qp_tok, _auth_sig(qp_u)):
         st.session_state.setdefault(k_auth, qp_u)
 
 user = render_auth(db, lang)
-if user and user in db and st.query_params.get("u") != user:
-    st.query_params["u"] = user
-    st.query_params["tok"] = _auth_sig(user)
+if user and user in db:
+    sig = _auth_sig(user)
+    if st.query_params.get("u") != user:
+        st.query_params["u"] = user
+        st.query_params["tok"] = sig
+    _persist_browser_auth(user, sig)
 
 restore_user_workspace(user)
 
