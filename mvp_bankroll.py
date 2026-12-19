@@ -95,6 +95,8 @@ def _call_render(fn, ctx: dict):
 def _tab_label(k: str | None, mn: str) -> str:
     if k == "nav_studio":
         return "🧪 Labo IA" if lang == "fr" else "🧪 AI Lab"
+    if k == "nav_csv":
+        return "📂 Import CSV" if lang == "fr" else "📂 CSV Import"
     return t(k) if k else f"📌 {mn.capitalize()}"
 
 nav = [(_tab_label(k, mn), mn, fn) for k, mn, fn in _load_tabs()]
