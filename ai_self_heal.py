@@ -5,14 +5,16 @@ from typing import Any
 import requests
 from ai_diag_csv import DEFAULT_GENES, diagnose_csv_errors, propose_candidate_genes
 
-
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
-
 def _sb_workspace_endpoint() -> tuple[str | None, dict[str, str]]:
     url = str(os.environ.get("SUPABASE_URL", "")).rstrip("/")
-    key = str(os.environ.get("SUPABASE_KEY", "") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY", ""))
+    key = str(
+        os.environ.get("SUPABASE_KEY", "")
+        or os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+        or os.environ.get("SUPABASE_ANON_KEY", "")
+    )
     if not url or not key:
         return None, {}
     headers = {
@@ -23,11 +25,10 @@ def _sb_workspace_endpoint() -> tuple[str | None, dict[str, str]]:
     }
     return f"{url}/rest/v1/user_workspace", headers
 
-
-def _fetch_workspaces() -> list[dict[str, Any]]:
+def _fetch_workspaces() -> tuple[list[dict[str, Any]], str]:
     endpoint, headers = _sb_workspace_endpoint()
     if not endpoint:
-        return []
+        return [], "MISSING_ENV_SUPABASE_URL_OR_KEY"
     try:
         r = requests.get(
             endpoint,
@@ -36,11 +37,10 @@ def _fetch_workspaces() -> list[dict[str, Any]]:
             timeout=10,
         )
         if r.status_code == 200 and isinstance(r.json(), list):
-            return r.json()
-    except Exception:
-        pass
-    return []
-
+            return r.json(), "OK"
+        return [], f"HTTP_{r.status_code}: {r.text[:140]}"
+    except Exception as exc:
+        return [], f"EXC: {exc}"
 
 def _upsert_workspace_draft(workspace_id: str, draft_state: dict[str, Any]) -> bool:
     endpoint, headers = _sb_workspace_endpoint()
@@ -57,7 +57,6 @@ def _upsert_workspace_draft(workspace_id: str, draft_state: dict[str, Any]) -> b
     except Exception:
         return False
 
-
 def run_self_heal(
     csv_paths: list[str],
     target_algo_name: str = "Amy",
@@ -66,7 +65,7 @@ def run_self_heal(
 ) -> dict[str, Any]:
     """Diagnostique les CSV et écrit `_ai_candidate_update` dans Supabase si un gain est trouvé."""
     diag = diagnose_csv_errors(csv_paths)
-    workspaces = _fetch_workspaces()
+    workspaces, sb_status = _fetch_workspaces()
     updated_users: list[str] = []
 
     for row in workspaces:
@@ -96,11 +95,11 @@ def run_self_heal(
             updated_users.append(ws_id)
 
     return {
+        "supabase_status": sb_status,
         "diagnostic": diag,
         "workspaces_scanned": len(workspaces),
         "workspaces_updated": updated_users,
     }
-
 
 if __name__ == "__main__":
     raw_paths = os.environ.get("SELF_HEAL_CSV_PATHS", "")
