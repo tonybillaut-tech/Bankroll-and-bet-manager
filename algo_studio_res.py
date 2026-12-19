@@ -2,6 +2,8 @@ import streamlit as st
 import pandas as pd
 from custom_algo import DEFAULT_GENES, FORMULA_LABELS
 from algo_studio_io import persist_custom_algos, render_json_box
+from algo_studio_evo import archive_version_before_save, render_rollback_box
+
 
 def clamp_val(val, lo, hi, default):
     try:
@@ -9,6 +11,7 @@ def clamp_val(val, lo, hi, default):
         return v if lo <= v <= hi else default
     except (TypeError, ValueError):
         return default
+
 
 def apply_genes_to_state(g: dict):
     f_code = str(g.get("formula", "hybrid"))
@@ -20,10 +23,12 @@ def apply_genes_to_state(g: dict):
     st.session_state["st_dec"] = clamp_val(g.get("decay"), 0.85, 1.00, 0.94)
     st.session_state["st_minp"] = clamp_val(g.get("min_prob"), 45.0, 65.0, 50.0)
 
+
 def reset_studio_fields(fr: bool):
     st.session_state["_st_loaded_name"] = ""
     st.session_state["st_algo_name"] = "Mon Modèle #1" if fr else "My Model #1"
     apply_genes_to_state(DEFAULT_GENES)
+
 
 def _render_bk_svg_chart(m_nm: str, bkr: dict):
     """Trace une courbe SVG statique 100% verrouillée au toucher mobile (zéro dépendance)."""
@@ -79,6 +84,7 @@ def _render_bk_svg_chart(m_nm: str, bkr: dict):
     """
     st.markdown(svg, unsafe_allow_html=True)
 
+
 def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, algo_name: str, genes_cur: dict, sub_save: bool, opt_new: str, fr: bool):
     if isinstance(st.session_state.get("st_last_bk"), tuple):
         m_nm, bkr = st.session_state["st_last_bk"]
@@ -118,11 +124,14 @@ def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, al
         if not algo_name:
             st.warning("⚠️ Donne un nom à ton algorithme." if fr else "⚠️ Please name your algorithm.")
         else:
+            archive_version_before_save(ukey, saved_algos, algo_name, genes_cur)
             saved_algos[algo_name] = genes_cur
             st.session_state["_st_loaded_name"] = algo_name
             persist_custom_algos(db, ukey, saved_algos)
             st.session_state["_st_flash"] = f"✅ Algorithme **{algo_name}** enregistré !" if fr else f"✅ Algorithm **{algo_name}** saved!"
             st.rerun()
+
+    render_rollback_box(db, ukey, saved_algos, algo_name, apply_genes_to_state, fr)
 
     if algo_name in saved_algos:
         def _on_del_click():
@@ -134,4 +143,3 @@ def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, al
         st.button("🗑️ Supprimer ce modèle" if fr else "🗑️ Delete this model", use_container_width=True, key="st_btn_del", on_click=_on_del_click)
 
     render_json_box(db, ukey, saved_algos, algo_name, genes_cur, fr)
-
