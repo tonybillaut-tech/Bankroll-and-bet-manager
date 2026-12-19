@@ -8,14 +8,29 @@ try:
 except ImportError:
     from team_aliases import best_team_match as _best_match
 
+_DIV2_HINTS = {
+    "bundesliga 2": "🇩🇪 2. Bundesliga", "2 bundesliga": "🇩🇪 2. Bundesliga", "2eme bundesliga": "🇩🇪 2. Bundesliga",
+    "ligue 2": "🇫🇷 Ligue 2", "serie b": "🇮🇹 Serie B", "segunda": "🇪🇸 Segunda División",
+    "laliga 2": "🇪🇸 Segunda División", "la liga 2": "🇪🇸 Segunda División",
+    "championship": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship", "league one": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League One", "league two": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League Two",
+}
+
 def _match_league(raw_val: str, cutoff: float = 0.55):
     val = str(raw_val or "").strip()
     if not val or val.lower() in ("null", "none"):
         return None
+    vl = re.sub(r"[^\w\s]", " ", val).strip().lower()
+    vl = re.sub(r"\s+", " ", vl)
+    for k_hint, target_l in _DIV2_HINTS.items():
+        if k_hint in vl and target_l in CHAMPIONNATS:
+            return target_l
     ligues = list(CHAMPIONNATS.keys())
-    vl = re.sub(r"[^\w\s]", "", val).strip().lower()
+    has_2 = bool(re.search(r"\b2\b", vl))
     for l in ligues:
-        ll = re.sub(r"[^\w\s]", "", l).strip().lower()
+        ll = re.sub(r"[^\w\s]", " ", l).strip().lower()
+        ll = re.sub(r"\s+", " ", ll)
+        if has_2 != bool(re.search(r"\b2\b", ll)):
+            continue
         if vl and (vl == ll or (len(vl) >= 5 and (vl in ll or ll in vl))):
             return l
     return _best_match(val, ligues, cutoff=cutoff)
@@ -27,7 +42,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/jpeg") -> dic
     if data.get("err"):
         return data
     lig_raw = str(data.get("ligue_raw") or "").strip()
-    lig_match = _match_league(data.get("ligue"), cutoff=0.55)
+    lig_match = _match_league(lig_raw, cutoff=0.55) or _match_league(data.get("ligue"), cutoff=0.55)
     home_lig = _match_league(data.get("home_ligue"), cutoff=0.55)
     away_lig = _match_league(data.get("away_ligue"), cutoff=0.55)
     is_cup = bool(data.get("is_cup")) or any(w in lig_raw.lower() for w in ("champions", "europa", "conference", "coupe", "cup", "pokal", "copa", "coppa", "taça"))
