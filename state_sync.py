@@ -9,8 +9,9 @@ URL_KEYS = ["selected_league", "league", "comp", "selected_match_id"]
 PERSISTENT_STATE_KEYS = ("_ai_candidate_update", "_ai_backup_algos")
 
 def _sb_cfg():
-    url = str(st.secrets.get("SUPABASE_URL", "")).rstrip("/")
-    key = str(st.secrets.get("SUPABASE_KEY", ""))
+    sb_id = str(st.secrets.get("SUPABASE_ID", "")).strip()
+    url = str(st.secrets.get("SUPABASE_URL", "") or (f"https://{sb_id}.supabase.co" if sb_id else "")).rstrip("/")
+    key = str(st.secrets.get("SUPABASE_KEY", "")).strip()
     if not url or not key:
         return None, None
     headers = {
