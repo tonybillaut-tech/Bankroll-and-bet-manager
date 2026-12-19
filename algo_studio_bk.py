@@ -1,5 +1,6 @@
 import re
 import numpy as np
+import streamlit as st
 from moteur import CHAMPIONNATS, fetch_matches, calc_v4_meta
 from custom_algo import DEFAULT_GENES, FORMULA_LABELS, eval_custom_algo
 from tony_v1 import calc_tony_v1
@@ -7,37 +8,29 @@ from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
 
 _CODE_TO_FD = {str(next(iter(v))): v for v in CHAMPIONNATS.values() if v}
 _FORMULAS = list(FORMULA_LABELS.keys())
+_MAX_BK_MATCHES = 100  # Plafonnement glissant sur les 100 derniers paris pour garder un temps constant
 
 def _bk_score(res: dict, min_bets: int = 3) -> float:
     paris = int(res.get("paris", 0))
     if paris < min_bets:
         return -100.0 + paris * 5.0
-    return float(res.get("roi", 0.0)) * 1.15 + (float(res.get("wr", 0.0)) - 50.0) * 0.45 + float(res.get("gain", 0.0)) * 0.25 + min(12.0, paris * 0.35)
+    return (
+        float(res.get("roi", 0.0)) * 1.15
+        + (float(res.get("wr", 0.0)) - 50.0) * 0.45
+        + float(res.get("gain", 0.0)) * 0.25
+        + min(12.0, paris * 0.35)
+    )
 
-def prepare_bankroll_dataset(u_data: dict) -> tuple[float, list[dict]]:
-    paris_raw = (u_data or {}).get("paris") or []
-    settled = [
-        p for p in paris_raw
-        if isinstance(p, dict)
-        and any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu"))
-        and str(p.get("Code", "")) not in ("CUP", "MIX", "")
-        and isinstance(p.get("Cotes3"), (list, tuple))
-        and len(p["Cotes3"]) >= 3
-    ]
-    cap_init = float((u_data or {}).get("capital_depart") or 20.0)
-    if not settled:
-        return cap_init, []
-
+@st.cache_data(ttl=300, max_entries=6, show_spinner=False)
+def _cached_prepare_dataset(cap_init: float, settled_sig: tuple) -> list[dict]:
+    """Prépare et met en cache les découpes historiques des 100 derniers paris."""
     cache_l = {}
     items = []
-    for p in settled:
-        clean_m = re.sub(r"\s*\([^)]*\)\s*$", "", str(p.get("Match", ""))).strip()
-        if " vs " not in clean_m:
+    for match_str, code, statut, prono, c1, cn, c2 in settled_sig:
+        clean_m = re.sub(r"\s*\([^)]*\)\s*$", "", match_str).strip()
+        if " vs " not in clean_m or code not in _CODE_TO_FD:
             continue
         eq1, eq2 = [x.strip() for x in clean_m.split(" vs ", 1)]
-        code = str(p.get("Code", ""))
-        if code not in _CODE_TO_FD:
-            continue
         if code not in cache_l:
             df_l, _ = fetch_matches(_CODE_TO_FD[code])
             cache_l[code] = df_l
@@ -53,19 +46,47 @@ def prepare_bankroll_dataset(u_data: dict) -> tuple[float, list[dict]]:
             ftr = str(m_hist.iloc[-1].get("FTR", "")).strip()
             if ftr in ("H", "D", "A"):
                 actual = ftr
-        if not actual and ("✅" in str(p.get("Statut", "")) or "Gagné" in str(p.get("Statut", ""))):
-            pr = str(p.get("Pronostic", ""))
-            actual = "H" if ("(1)" in pr or f"Victoire {eq1}" in pr) else ("A" if ("(2)" in pr or f"Victoire {eq2}" in pr) else ("D" if "(N)" in pr else ""))
+        if not actual and ("✅" in statut or "Gagné" in statut):
+            actual = "H" if ("(1)" in prono or f"Victoire {eq1}" in prono) else ("A" if ("(2)" in prono or f"Victoire {eq2}" in prono) else ("D" if "(N)" in prono else ""))
         if actual not in ("H", "D", "A"):
             continue
 
         items.append({
             "df_bef": df_l.iloc[:max(15, cut_idx)].reset_index(drop=True),
             "eq1": eq1, "eq2": eq2, "code": code, "actual": actual,
-            "odds": (float(p["Cotes3"][0]), float(p["Cotes3"][1]), float(p["Cotes3"][2])),
-            "match_label": str(p.get("Match", ""))[:24],
+            "odds": (c1, cn, c2),
+            "match_label": match_str[:24],
         })
-    return cap_init, items
+    return items
+
+def prepare_bankroll_dataset(u_data: dict) -> tuple[float, list[dict]]:
+    paris_raw = (u_data or {}).get("paris") or []
+    settled = [
+        p for p in paris_raw
+        if isinstance(p, dict)
+        and any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu"))
+        and str(p.get("Code", "")) not in ("CUP", "MIX", "")
+        and isinstance(p.get("Cotes3"), (list, tuple))
+        and len(p["Cotes3"]) >= 3
+    ][-_MAX_BK_MATCHES:]
+
+    cap_init = float((u_data or {}).get("capital_depart") or 20.0)
+    if not settled:
+        return cap_init, []
+
+    settled_sig = tuple(
+        (
+            str(p.get("Match", "")),
+            str(p.get("Code", "")),
+            str(p.get("Statut", "")),
+            str(p.get("Pronostic", "")),
+            float(p["Cotes3"][0]),
+            float(p["Cotes3"][1]),
+            float(p["Cotes3"][2]),
+        )
+        for p in settled
+    )
+    return cap_init, _cached_prepare_dataset(cap_init, settled_sig)
 
 def eval_custom_on_items(cap_init: float, items: list[dict], genes: dict) -> dict:
     cap, mise, paris, gagnes = cap_init, 0.0, 0, 0
@@ -128,7 +149,7 @@ def replay_custom_on_bankroll(db: dict, u_data: dict, genes: dict, on_progress=N
     cap_init, items = prepare_bankroll_dataset(u_data)
     if not items:
         return None
-    res_map = {k: {"cap": cap_init, "mise": 0.0, "paris": 0, "gagnes": 0} for k in ("custom", "tony1", "v4")}
+    res_map = {k: {"cap": cap_init, "mise": 0.0, "paris": 0, "gagnes": 0, "curve": [round(cap_init, 2)]} for k in ("custom", "tony1", "v4")}
     meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
     for idx_p, it in enumerate(items):
         if on_progress:
@@ -154,10 +175,11 @@ def replay_custom_on_bankroll(db: dict, u_data: dict, genes: dict, on_progress=N
                     res_map[key_m]["cap"] += mise * (cr_s - 1.0)
                 else:
                     res_map[key_m]["cap"] -= mise
+            res_map[key_m]["curve"].append(round(res_map[key_m]["cap"], 2))
 
-    out = {"valid_matches": len(items)}
+    out = {"valid_matches": len(items), "cap_init": round(cap_init, 2)}
     for k, v in res_map.items():
         roi = ((v["cap"] - cap_init) / max(1.0, v["mise"])) * 100.0 if v["mise"] > 0 else 0.0
         wr = (v["gagnes"] / v["paris"] * 100.0) if v["paris"] > 0 else 0.0
-        out[k] = {"paris": v["paris"], "wr": round(wr, 1), "roi": round(roi, 1), "gain": round(v["cap"] - cap_init, 2)}
+        out[k] = {"paris": v["paris"], "wr": round(wr, 1), "roi": round(roi, 1), "gain": round(v["cap"] - cap_init, 2), "curve": v["curve"]}
     return out
