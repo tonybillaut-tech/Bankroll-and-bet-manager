@@ -36,10 +36,21 @@ jobs:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
+          mkdir -p .streamlit
+          python -c '
+          import os
+          with open(".streamlit/secrets.toml", "w") as f:
+              for k, v in os.environ.items():
+                  if v and any(x in k for x in ["KEY", "URL", "TOKEN", "SECRET", "SUPABASE", "FD_", "ODDS", "GEMINI"]):
+                      safe_v = v.replace("\"", "\\\"")
+                      f.write(f"{k} = \"{safe_v}\"\n")
+          '
           python auto_train_league.py
+          rm -rf .streamlit/secrets.toml
 
       - name: 5. Sauvegarde automatique des nouveaux genes et poids
         run: |
+          rm -rf .streamlit/secrets.toml
           git config --local user.email "bot@smartstake.app"
           git config --local user.name "SmartStake Nightly Bot"
           git add -A
