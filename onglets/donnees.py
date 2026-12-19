@@ -2,7 +2,7 @@ import io
 import pandas as pd
 import streamlit as st
 from database import load_db
-from algo_studio import mobile_download_link, render_algo_studio
+from algo_studio_io import mobile_download_link
 from quotas import get_user_tier
 from i18n import get_lang
 
@@ -26,21 +26,17 @@ def render_donnees(user=None):
     u_data = db.get(ukey, {}) if ukey else {}
     tier = get_user_tier(u_data)
 
-    st.subheader("🧪 Studio IA & Données Personnalisées" if fr else "🧪 AI Studio & Custom Data")
+    st.subheader("📂 Import & Données CSV" if fr else "📂 CSV Import & Custom Leagues")
     if tier == "Gratuit":
         st.warning(
             "👑 **Fonctionnalité réservée aux abonnés VIP Pro et VIP Oracle+.**\n\n"
-            "Passe à l'offre supérieure dans l'onglet **👑 VIP** pour créer tes propres algorithmes sur mesure et importer tes championnats CSV !"
+            "Passe à l'offre supérieure dans l'onglet **👑 VIP** pour importer tes championnats CSV !"
             if fr else
             "👑 **Feature reserved for VIP Pro and VIP Oracle+ subscribers.**\n\n"
-            "Upgrade in the **👑 VIP** tab to build your own custom algorithms and import custom CSV leagues!"
+            "Upgrade in the **👑 VIP** tab to import custom CSV leagues!"
         )
         return
 
-    render_algo_studio(db, ukey, u_data, fr)
-    st.divider()
-
-    st.markdown("### 📂 Import & Données CSV" if fr else "### 📂 CSV Import & Custom Leagues")
     st.caption(
         "Importe tes propres championnats (National, D2, coupes...) ou saisis des matchs à la main pour les utiliser dans **Analyse** et **Simulation**."
         if fr else
@@ -129,5 +125,4 @@ def render_donnees(user=None):
 def selftest(db: dict, user: str, fr: bool):
     sample = pd.read_csv(io.StringIO("HomeTeam,AwayTeam,FTHG,FTAG,FTR\nA,B,2,1,H\n"))
     ok = {"HomeTeam", "AwayTeam", "FTR"}.issubset(set(sample.columns)) and (len(sample) == 1)
-    return ("🧪 SelfTest Studio IA & CSV" if fr else "🧪 AI Studio & CSV SelfTest", ok, "Éditeur & Parseur CSV OK")
-        
+    return ("📂 SelfTest Import CSV" if fr else "📂 CSV Import SelfTest", ok, "Éditeur & Parseur CSV OK")
