@@ -88,14 +88,6 @@ def _call_render(fn, ctx: dict):
         return fn(ctx["ud"], ctx["db"], ctx["cap"])
     return fn(ctx["db"], ctx["user"], ctx["is_pro"], ctx["is_android"])
 
-_fragment_deco = getattr(st, "fragment", lambda f: f)
-
-@_fragment_deco
-def _render_tab_isolated(fn, ctx: dict):
-    with st.container():
-        _call_render(fn, ctx)
-    sync_url_params()
-
 nav = [(t(k) if k else f"📌 {mn.capitalize()}", mn, fn) for k, mn, fn in _load_tabs()]
 labels = [x[0] for x in nav]
 mods = [x[1] for x in nav]
@@ -167,7 +159,8 @@ ctx = {
     "is_android": is_android, "lang": lang,
 }
 
-_render_tab_isolated(cfn, ctx)
+with st.container():
+    _call_render(cfn, ctx)
 
 st.divider()
 cp, cn = st.columns(2)
@@ -180,4 +173,5 @@ if str(user).lower() == "frexitony":
     from auto_check import render_autocheck_panel
     render_autocheck_panel(user)
 
+sync_url_params()
 render_footer()
