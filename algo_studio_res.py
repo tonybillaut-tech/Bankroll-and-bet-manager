@@ -1,6 +1,5 @@
 import streamlit as st
 import pandas as pd
-import plotly.graph_objects as go
 from custom_algo import DEFAULT_GENES, FORMULA_LABELS
 from algo_studio_io import persist_custom_algos, render_json_box
 
@@ -26,32 +25,59 @@ def reset_studio_fields(fr: bool):
     st.session_state["st_algo_name"] = "Mon Modèle #1" if fr else "My Model #1"
     apply_genes_to_state(DEFAULT_GENES)
 
-def _render_bk_plotly_chart(m_nm: str, bkr: dict, fr: bool):
+def _render_bk_svg_chart(m_nm: str, bkr: dict):
+    """Trace une courbe SVG statique 100% verrouillée au toucher mobile (zéro dépendance)."""
     c_cu = bkr.get("custom", {}).get("curve") or []
     c_v4 = bkr.get("v4", {}).get("curve") or []
     c_t1 = bkr.get("tony1", {}).get("curve") or []
     if len(c_cu) < 2:
         return
 
-    x_axis = list(range(len(c_cu)))
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(x=x_axis, y=c_cu, mode="lines+markers", name=f"🛠️ {m_nm}", line=dict(color="#10b981", width=3), marker=dict(size=5)))
-    if len(c_v4) == len(c_cu):
-        fig.add_trace(go.Scatter(x=x_axis, y=c_v4, mode="lines", name="🤖 V4 Méta-IA", line=dict(color="#3b82f6", width=2, dash="dot")))
-    if len(c_t1) == len(c_cu):
-        fig.add_trace(go.Scatter(x=x_axis, y=c_t1, mode="lines", name="📐 Tony (v1)", line=dict(color="#f59e0b", width=2, dash="dash")))
+    all_vals = c_cu + c_v4 + c_t1
+    ymin, ymax = min(all_vals), max(all_vals)
+    if ymax - ymin < 0.5:
+        ymax = ymin + 1.0
+    pad = (ymax - ymin) * 0.12
+    ymin -= pad
+    ymax += pad
 
-    fig.update_layout(
-        height=230,
-        margin=dict(l=10, r=10, t=28, b=10),
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(15,23,42,0.45)",
-        font=dict(color="#e2e8f0", size=11),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
-        xaxis=dict(title="Matchs" if fr else "Matches", fixedrange=True, showgrid=False),
-        yaxis=dict(title="Capital (€)", fixedrange=True, gridcolor="rgba(148,163,184,0.15)"),
-    )
-    st.plotly_chart(fig, use_container_width=True, config={"staticPlot": True, "displayModeBar": False})
+    w, h = 420, 165
+    pl, pr, pt, pb = 38, 12, 14, 22
+    pw, ph = w - pl - pr, h - pt - pb
+    n = len(c_cu)
+
+    def _pts(arr):
+        if len(arr) != n:
+            return ""
+        coords = []
+        for i, v in enumerate(arr):
+            x = pl + (i / max(1, n - 1)) * pw
+            y = pt + ph - ((v - ymin) / (ymax - ymin)) * ph
+            coords.append(f"{x:.1f},{y:.1f}")
+        return " ".join(coords)
+
+    y_mid = (ymin + ymax) * 0.5
+    svg = f"""
+    <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:8px;margin-top:6px;user-select:none;">
+      <div style="display:flex;justify-content:center;gap:14px;font-family:sans-serif;font-size:11px;color:#cbd5e1;margin-bottom:4px;">
+        <span><b style="color:#10b981;">━━</b> 🛠️ {m_nm}</span>
+        <span><b style="color:#3b82f6;">┄┄</b> 🤖 V4</span>
+        <span><b style="color:#f59e0b;">┄┄</b> 📐 Tony</span>
+      </div>
+      <svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;display:block;pointer-events:none;">
+        <line x1="{pl}" y1="{pt}" x2="{w-pr}" y2="{pt}" stroke="#1e293b" stroke-width="1"/>
+        <line x1="{pl}" y1="{pt+ph/2:.1f}" x2="{w-pr}" y2="{pt+ph/2:.1f}" stroke="#1e293b" stroke-width="1"/>
+        <line x1="{pl}" y1="{pt+ph}" x2="{w-pr}" y2="{pt+ph}" stroke="#1e293b" stroke-width="1"/>
+        <text x="{pl-4}" y="{pt+4}" fill="#64748b" font-size="9" text-anchor="end" font-family="sans-serif">{ymax:.1f}€</text>
+        <text x="{pl-4}" y="{pt+ph/2+3:.1f}" fill="#64748b" font-size="9" text-anchor="end" font-family="sans-serif">{y_mid:.1f}€</text>
+        <text x="{pl-4}" y="{pt+ph}" fill="#64748b" font-size="9" text-anchor="end" font-family="sans-serif">{ymin:.1f}€</text>
+        <polyline fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="4,3" points="{_pts(c_t1)}"/>
+        <polyline fill="none" stroke="#3b82f6" stroke-width="1.8" stroke-dasharray="2,2" points="{_pts(c_v4)}"/>
+        <polyline fill="none" stroke="#10b981" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="{_pts(c_cu)}"/>
+      </svg>
+    </div>
+    """
+    st.markdown(svg, unsafe_allow_html=True)
 
 def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, algo_name: str, genes_cur: dict, sub_save: bool, opt_new: str, fr: bool):
     if isinstance(st.session_state.get("st_last_bk"), tuple):
@@ -68,8 +94,7 @@ def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, al
                 ]).sort_values(by="Gain (€)", ascending=False)
                 st.dataframe(df_cmp, use_container_width=True, hide_index=True)
 
-                # Courbe Plotly verrouillée au balayage tactile
-                _render_bk_plotly_chart(m_nm, bkr, fr)
+                _render_bk_svg_chart(m_nm, bkr)
 
                 base = st.session_state.get("st_bk_baseline")
                 if isinstance(base, dict) and base.get("valid_matches", 0) > 0 and base is not bkr:
@@ -109,3 +134,4 @@ def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, al
         st.button("🗑️ Supprimer ce modèle" if fr else "🗑️ Delete this model", use_container_width=True, key="st_btn_del", on_click=_on_del_click)
 
     render_json_box(db, ukey, saved_algos, algo_name, genes_cur, fr)
+
