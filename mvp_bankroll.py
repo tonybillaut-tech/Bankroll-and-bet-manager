@@ -1,5 +1,6 @@
 import hashlib, hmac, importlib, inspect, pkgutil
 import streamlit as st
+import streamlit.components.v1 as components
 from database import load_db, save_db
 from i18n import get_lang, render_lang_selector, t
 from moteur import get_cap
@@ -11,6 +12,31 @@ from state_sync import restore_user_workspace, sync_url_params
 from ui_shell import apply_theme, play_confirm_sound, render_auth, render_footer, render_user_bar
 
 st.set_page_config(page_title="SmartStake — Value Bet & Bankroll AI", page_icon="⚽", layout="centered")
+
+def _inject_mobile_wakeup_guard():
+    """Recharge proprement la page au réveil mobile si le WebSocket risque d'être gelé."""
+    components.html(
+        """
+        <script>
+        (function() {
+            const p = window.parent;
+            if (p._smartstakeWakeGuardInstalled) return;
+            p._smartstakeWakeGuardInstalled = true;
+            let hiddenAt = 0;
+            p.document.addEventListener("visibilitychange", function() {
+                if (p.document.hidden) {
+                    hiddenAt = Date.now();
+                } else if (hiddenAt > 0 && (Date.now() - hiddenAt) > 45000) {
+                    hiddenAt = 0;
+                    p.location.reload();
+                }
+            });
+        })();
+        </script>
+        """,
+        height=0,
+        width=0,
+    )
 
 def _auth_sig(uid: str) -> str:
     sec = str(st.secrets.get("SUPABASE_KEY", "smartstake_salt")).encode("utf-8")
@@ -70,7 +96,6 @@ def _call_render(fn, ctx: dict):
         return fn(ctx["ud"], ctx["db"], ctx["cap"])
     return fn(ctx["db"], ctx["user"], ctx["is_pro"], ctx["is_android"])
 
-# Décorateur fragment : isole les interactions de l'onglet actif sans relancer toute l'app
 _fragment_deco = getattr(st, "fragment", lambda f: f)
 
 @_fragment_deco
@@ -90,6 +115,7 @@ ci = labels.index(st.session_state["active_tab"])
 _, cm, cfn = nav[ci]
 
 apply_theme(cm)
+_inject_mobile_wakeup_guard()
 render_lang_selector()
 st.title("⚽ SmartStake")
 
@@ -147,7 +173,6 @@ ctx = {
     "is_android": is_android, "lang": lang,
 }
 
-# Exécution isolée de l'onglet actif
 _render_tab_isolated(cfn, ctx)
 
 st.divider()
@@ -162,4 +187,3 @@ if str(user).lower() == "frexitony":
     render_autocheck_panel(user)
 
 render_footer()
-
