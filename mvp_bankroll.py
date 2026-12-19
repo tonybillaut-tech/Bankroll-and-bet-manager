@@ -8,6 +8,7 @@ from onglets.analyse import render_analyse
 from onglets.backtest import render_backtest
 from onglets.donnees import render_donnees
 from onglets.panier import render_panier
+from onglets.studio import render_studio
 from state_sync import restore_user_workspace, sync_url_params
 from ui_shell import apply_theme, play_confirm_sound, render_auth, render_footer, render_user_bar
 
@@ -18,7 +19,6 @@ def _auth_sig(uid: str) -> str:
     return hmac.new(sec, str(uid).lower().encode("utf-8"), hashlib.sha256).hexdigest()[:16]
 
 def _persist_browser_auth(u: str, tok: str):
-    """Sauvegarde discrètement le jeton de connexion dans le localStorage du mobile."""
     if not u or not tok:
         return
     components.html(
@@ -44,13 +44,17 @@ NAV_MAP = {
     "guide": "nav_guide", "charte": "nav_charte",
 }
 SKIP_MODS = {
-    "analyse", "backtest", "donnees", "bt_core", "panier", "panier_clean",
+    "studio", "analyse", "backtest", "donnees", "bt_core", "panier", "panier_clean",
     "panier_actions", "infos_fr", "infos_en", "ana_refine", "refine_core", "ana_view",
 }
-ORDRE_KEYS = ["nav_analyse", "nav_panier", "nav_bankroll", "nav_stats", "nav_backtest", "nav_csv", "nav_guide", "nav_charte", "nav_vip"]
+ORDRE_KEYS = [
+    "nav_studio", "nav_analyse", "nav_panier", "nav_bankroll",
+    "nav_stats", "nav_backtest", "nav_csv", "nav_guide", "nav_charte", "nav_vip",
+]
 
 def _load_tabs():
     tabs = [
+        ("nav_studio", "studio", render_studio),
         ("nav_analyse", "analyse", render_analyse),
         ("nav_panier", "panier", render_panier),
         ("nav_backtest", "backtest", render_backtest),
@@ -88,7 +92,12 @@ def _call_render(fn, ctx: dict):
         return fn(ctx["ud"], ctx["db"], ctx["cap"])
     return fn(ctx["db"], ctx["user"], ctx["is_pro"], ctx["is_android"])
 
-nav = [(t(k) if k else f"📌 {mn.capitalize()}", mn, fn) for k, mn, fn in _load_tabs()]
+def _tab_label(k: str | None, mn: str) -> str:
+    if k == "nav_studio":
+        return "🧪 Labo IA" if lang == "fr" else "🧪 AI Lab"
+    return t(k) if k else f"📌 {mn.capitalize()}"
+
+nav = [(_tab_label(k, mn), mn, fn) for k, mn, fn in _load_tabs()]
 labels = [x[0] for x in nav]
 mods = [x[1] for x in nav]
 
