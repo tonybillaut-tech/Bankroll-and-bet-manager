@@ -9,6 +9,12 @@ from algo_studio_res import apply_genes_to_state
 def _studio_jobs() -> dict:
     return {}
 
+def _full_rerun():
+    try:
+        st.rerun(scope="app")
+    except TypeError:
+        st.rerun()
+
 def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo_name: str, genes_cur: dict, fr: bool):
     jobs = _studio_jobs()
     job = {"run": True, "stop": False, "pct": 5, "msg": "Démarrage..." if fr else "Starting...", "type": job_type, "res": None, "err": ""}
@@ -62,7 +68,7 @@ def poll_studio_job(fr: bool) -> bool:
         if st.button("⏹️ Arrêter le calcul" if fr else "⏹️ Stop", use_container_width=True, key="st_stop_bg"):
             cur["stop"] = True
             cur["run"] = False
-            st.rerun()
+            _full_rerun()
         return True
 
     if cur.get("err"):
@@ -80,7 +86,6 @@ def poll_studio_job(fr: bool) -> bool:
             st.session_state["st_last_bt"] = (res["lig"], res["res_bt"])
         elif jtype == "bk":
             st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
-        st.rerun()
+        _full_rerun()
 
     return False
-      
