@@ -33,7 +33,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
     is_running = poll_studio_job(fr)
 
-    # Sélection ou création d'un modèle
     opt_new = "✨ Nouveau modèle vierge" if fr else "✨ New blank model"
     c_sel, c_new = st.columns([3, 1], vertical_alignment="bottom")
     with c_sel:
@@ -54,7 +53,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.session_state.pop("st_bk_baseline", None)
         apply_genes_to_state({**DEFAULT_GENES, **saved_algos[sel_edit]})
 
-    # Récupération silencieuse des gènes actuels (gérés par l'IA)
     f_cur = st.session_state.get("st_formula", "hybrid")
     if f_cur not in FORMULA_LABELS:
         f_cur = "hybrid"
@@ -70,7 +68,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         "min_prob": round(clamp_val(st.session_state.get("st_minp"), 45.0, 65.0, 50.0), 1),
     }
 
-    # Carte d'identité ADN du modèle actif (lecture seule, claire et lisible)
     with st.container(border=True):
         algo_name_in = st.text_input(
             "🏷️ Nom de ton modèle" if fr else "🏷️ Model name",
@@ -87,9 +84,7 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             f"🧬 **Active DNA:** {f_lbl} • Window **{genes_cur['window']}m** • Threshold **{genes_cur['min_prob']:.0f}%**"
         )
 
-    # PARCOURS GUIDÉ EN 3 ÉTAPES
     with st.container(border=True):
-        # ÉTAPE 1 : Référence initiale
         st.markdown("#### 1️⃣ Évaluer le point de départ" if fr else "#### 1️⃣ Benchmark starting point")
         st.caption(
             "Mesure les performances actuelles sur tes paris passés avant toute modification."
@@ -105,7 +100,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
         st.divider()
 
-        # ÉTAPE 2 : Optimisation automatique libre
         st.markdown("#### 2️⃣ Lancer l'Auto-Optimisation IA" if fr else "#### 2️⃣ Run AI Auto-Optimization")
         st.caption(
             "L'IA explore toutes les formules mathématiques et paramètres pour trouver le meilleur compromis."
@@ -126,7 +120,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
         st.divider()
 
-        # ÉTAPE 3 : Validation et Sauvegarde
         st.markdown("#### 3️⃣ Valider & Enregistrer le champion" if fr else "#### 3️⃣ Validate & Save champion")
         st.caption(
             "Vérifie le gain réel après optimisation sur ta bankroll, puis sauvegarde ton modèle."
@@ -159,4 +152,3 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.rerun()
 
     render_studio_results_and_actions(db, ukey, saved_algos, algo_name, genes_cur, sub_save, opt_new, fr)
-
