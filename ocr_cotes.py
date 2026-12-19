@@ -15,6 +15,24 @@ _DIV2_HINTS = {
     "championship": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship", "league one": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League One", "league two": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League Two",
 }
 
+_SWISS_TEAMS = (
+    "lausanne", "st gall", "st. gall", "gallen", "young boys", "servette",
+    "lugano", "basel", "bale", "zurich", "zürich", "sion", "luzern",
+    "lucerne", "winterthur", "grasshopper", "yverdon", "thun", "aarau",
+)
+
+def _resolve_super_league(raw_lig: str, home_raw: str, away_raw: str) -> str | None:
+    """Désambiguïse Super League Suisse (🇨🇭) vs Super League Grecque (🇬🇷)."""
+    txt_l = f"{raw_lig} {home_raw} {away_raw}".lower()
+    swiss_lig = next((k for k in CHAMPIONNATS if "🇨🇭" in k or "suisse" in k.lower() or "swiss" in k.lower()), None)
+    greek_lig = next((k for k in CHAMPIONNATS if "🇬🇷" in k or "grece" in k.lower() or "grèce" in k.lower() or "greece" in k.lower()), None)
+
+    if swiss_lig and (any(w in txt_l for w in ("suisse", "swiss", "sse super")) or any(t in txt_l for t in _SWISS_TEAMS)):
+        return swiss_lig
+    if greek_lig and any(w in txt_l for w in ("grece", "grèce", "greece", "aek", "paok", "olympiakos", "panathinaikos", "aris")):
+        return greek_lig
+    return None
+
 def _match_league(raw_val: str, cutoff: float = 0.55):
     val = str(raw_val or "").strip()
     if not val or val.lower() in ("null", "none"):
@@ -41,8 +59,12 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/jpeg") -> dic
     data = call_gemini_ocr([{"inline_data": {"mime_type": clean_mime, "data": base64.b64encode(small_bytes).decode("utf-8")}}])
     if data.get("err"):
         return data
+    home_raw = str(data.get("home") or "").strip()
+    away_raw = str(data.get("away") or "").strip()
     lig_raw = str(data.get("ligue_raw") or "").strip()
-    lig_match = _match_league(lig_raw, cutoff=0.55) or _match_league(data.get("ligue"), cutoff=0.55)
+    lig_full = f"{lig_raw} {data.get('ligue') or ''}".strip()
+
+    lig_match = _resolve_super_league(lig_full, home_raw, away_raw) or _match_league(lig_raw, cutoff=0.55) or _match_league(data.get("ligue"), cutoff=0.55)
     home_lig = _match_league(data.get("home_ligue"), cutoff=0.55)
     away_lig = _match_league(data.get("away_ligue"), cutoff=0.55)
     is_cup = bool(data.get("is_cup")) or any(w in lig_raw.lower() for w in ("champions", "europa", "conference", "coupe", "cup", "pokal", "copa", "coppa", "taça"))
@@ -52,7 +74,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/jpeg") -> dic
     c1, cn, c2 = float(data.get("c1") or 0), float(data.get("cn") or 0), float(data.get("c2") or 0)
     if not (1.01 <= c1 <= 50 and 1.01 <= cn <= 50 and 1.01 <= c2 <= 50):
         return {"err": "Cotes 1N2 non détectées clairement."}
-    return {"ligue": lig_match or home_lig, "is_cup": is_cup, "home_ligue": home_lig, "away_ligue": away_lig, "home_raw": str(data.get("home") or "").strip(), "away_raw": str(data.get("away") or "").strip(), "kickoff": format_kickoff(data.get("kickoff")), "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2)}
+    return {"ligue": lig_match or home_lig, "is_cup": is_cup, "home_ligue": home_lig, "away_ligue": away_lig, "home_raw": home_raw, "away_raw": away_raw, "kickoff": format_kickoff(data.get("kickoff")), "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2)}
 
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
     return _best_match(home_raw, eqs, 0.50), _best_match(away_raw, eqs, 0.50)
@@ -106,3 +128,4 @@ def render_ocr_box(fr: bool):
         st.session_state.pop("_ocr_b64_bridge", None)
         scan_bookmaker_image.clear()
         st.rerun()
+
