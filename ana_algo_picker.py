@@ -4,7 +4,16 @@ from ana_core import pick_opt
 def build_algo_choices(v4c: dict, custom_algos: dict, is_pro: bool, fr: bool) -> list[tuple[str, str]]:
     m4 = "🤖 V4 Méta-IA" if fr else "🤖 V4 Meta-AI"
     rec_tag = " ⭐ Modèle recommandé" if fr else " ⭐ Recommended model"
+    perso_tag = " ⭐ Modèle perso" if fr else " ⭐ Custom model"
 
+    choices = []
+    # 1. Vos modèles personnalisés du Labo IA en priorité tout en haut
+    for idx_c, cname in enumerate(custom_algos):
+        base_c = f"🛠️ {cname}"
+        disp_c = f"{base_c}{perso_tag}" if idx_c == 0 else base_c
+        choices.append((base_c, disp_c))
+
+    # 2. Moteurs natifs SmartStake triés par performance ligue
     pool = [
         ("V5", "🦖 V5 Darwin", float(v4c["darwin_roi"]) if v4c.get("darwin_roi") is not None else -998.0),
         ("V4", m4, float(v4c["roi_bt"]) if v4c.get("roi_bt") is not None else -999.0),
@@ -24,14 +33,10 @@ def build_algo_choices(v4c: dict, custom_algos: dict, is_pro: bool, fr: bool) ->
     order_pref = ["V9", "V8", "V7", "V6", "V5", "V4", "V3", "TONY2", "TONY"]
     pool_sorted = sorted(pool, key=lambda x: (0 if x[0] == best_code else 1, order_pref.index(x[0]) if x[0] in order_pref else 99))
 
-    choices = []
     for code, base_lbl, _ in pool_sorted:
         disp_lbl = f"{base_lbl}{rec_tag}" if code == best_code else base_lbl
         choices.append((base_lbl, disp_lbl))
 
-    for cname in custom_algos:
-        lbl_c = f"🛠️ {cname}"
-        choices.append((lbl_c, lbl_c))
     return choices
 
 def select_analysis_algo(ligue: str, v4c: dict, custom_algos: dict, is_pro: bool, fr: bool) -> str:
