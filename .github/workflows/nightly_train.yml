@@ -57,6 +57,9 @@ jobs:
           rm -rf .streamlit/secrets.toml
           git config --local user.email "bot@smartstake.app"
           git config --local user.name "SmartStake Nightly Bot"
-          git add -A
-          git diff --staged --quiet || git commit -m "chore(ai): calibration nocturne V9 Genesis & V8 Oracle [skip ci]"
-          git push
+          git add -A -- ':!.github'
+          if ! git diff --staged --quiet; then
+            git commit -m "chore(ai): calibration nocturne V9 Genesis & V8 Oracle [skip ci]"
+            git pull --rebase origin main || true
+            git push origin main
+          fi
