@@ -2,6 +2,7 @@ import base64
 import streamlit as st
 import streamlit.components.v1 as components
 from i18n import get_lang
+from state_sync import save_user_workspace
 
 def _get_html_pad(fr: bool) -> str:
     title = "📲 Sélection rapide mobile" if fr else "📲 Mobile quick upload"
@@ -64,7 +65,15 @@ def render_mobile_fast_upload() -> bytes | None:
     components.html(_get_html_pad(fr), height=82)
     if b64_val and len(b64_val) > 100:
         try:
-            return base64.b64decode(b64_val)
+            raw_bytes = base64.b64decode(b64_val)
+            # Sauvegarde dans Supabase uniquement si c'est une nouvelle capture
+            if st.session_state.get("_last_saved_b64_len") != len(b64_val):
+                st.session_state["_last_saved_b64_len"] = len(b64_val)
+                current_user = st.session_state.get("user") or st.query_params.get("u")
+                if current_user:
+                    save_user_workspace(current_user, {"_ocr_b64_bridge": b64_val})
+            return raw_bytes
         except Exception:
             return None
     return None
+
