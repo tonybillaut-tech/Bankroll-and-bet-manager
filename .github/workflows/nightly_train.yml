@@ -1,0 +1,47 @@
+name: SmartStake Nightly AI Training
+
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  train-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: 1. Recuperation du depot SmartStake
+        uses: actions/checkout@v4
+
+      - name: 2. Installation de Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: 3. Installation des dependances
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: 4. Lancement de l entrainement nocturne
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          FD_API_KEY: ${{ secrets.FD_API_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python auto_train_league.py
+
+      - name: 5. Sauvegarde automatique des nouveaux genes et poids
+        run: |
+          git config --local user.email "bot@smartstake.app"
+          git config --local user.name "SmartStake Nightly Bot"
+          git add -A
+          git diff --staged --quiet || git commit -m "chore(ai): calibration nocturne V9 Genesis & V8 Oracle [skip ci]"
+          git push
