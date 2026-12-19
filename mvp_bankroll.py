@@ -6,7 +6,6 @@ from i18n import get_lang, render_lang_selector, t
 from moteur import get_cap
 from onglets.analyse import render_analyse
 from onglets.backtest import render_backtest
-from onglets.donnees import render_donnees
 from onglets.panier import render_panier
 from onglets.studio import render_studio
 from state_sync import restore_user_workspace, sync_url_params
@@ -48,17 +47,16 @@ SKIP_MODS = {
     "panier_actions", "infos_fr", "infos_en", "ana_refine", "refine_core", "ana_view",
 }
 ORDRE_KEYS = [
-    "nav_studio", "nav_analyse", "nav_panier", "nav_bankroll",
-    "nav_stats", "nav_backtest", "nav_csv", "nav_guide", "nav_charte", "nav_vip",
+    "nav_analyse", "nav_panier", "nav_bankroll", "nav_stats",
+    "nav_backtest", "nav_studio", "nav_guide", "nav_charte", "nav_vip",
 ]
 
 def _load_tabs():
     tabs = [
-        ("nav_studio", "studio", render_studio),
         ("nav_analyse", "analyse", render_analyse),
         ("nav_panier", "panier", render_panier),
         ("nav_backtest", "backtest", render_backtest),
-        ("nav_csv", "donnees", render_donnees),
+        ("nav_studio", "studio", render_studio),
     ]
     for _, mn, _ in pkgutil.iter_modules(["onglets"]):
         if mn in SKIP_MODS:
@@ -95,8 +93,6 @@ def _call_render(fn, ctx: dict):
 def _tab_label(k: str | None, mn: str) -> str:
     if k == "nav_studio":
         return "🧪 Labo IA" if lang == "fr" else "🧪 AI Lab"
-    if k == "nav_csv":
-        return "📂 Import CSV" if lang == "fr" else "📂 CSV Import"
     return t(k) if k else f"📌 {mn.capitalize()}"
 
 nav = [(_tab_label(k, mn), mn, fn) for k, mn, fn in _load_tabs()]
