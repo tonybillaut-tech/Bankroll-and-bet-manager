@@ -30,9 +30,10 @@ jobs:
 
       - name: 4. Lancement de l entrainement nocturne & diagnostic IA
         env:
+          SUPABASE_ID: ${{ secrets.SUPABASE_ID }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-          FD_API_KEY: ${{ secrets.FD_API_KEY }}
+          FD_TOKEN: ${{ secrets.FD_TOKEN }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SELF_HEAL_ALGO_NAME: "Amy"
