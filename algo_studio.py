@@ -60,7 +60,7 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
     lig_test = _pick_no_kb("🏟️ Ligue de calibration / test" if fr else "🏟️ Calibration / test league", list(CHAMPIONNATS.keys()), "st_test_lig")
 
-    with st.form("st_studio_form", border=True):
+    with st.container(border=True):
         algo_name_in = st.text_input("🏷️ Nom de ton algorithme" if fr else "🏷️ Algorithm name", value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"))
 
         c1, c2 = st.columns(2, vertical_alignment="top")
@@ -88,12 +88,12 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             st.caption("Limites : **45.0 % à 65.0 %** (50.0 % conseillé)" if fr else "Limits: **45.0% to 65.0%** (50.0% advised)")
 
         fb1, fb2 = st.columns(2)
-        sub_opt = fb1.form_submit_button("✨ Optimiser (1 clic)" if fr else "✨ Auto-Optimize", disabled=is_running, use_container_width=True)
-        sub_bk = fb2.form_submit_button("📋 Tester sur ma Bankroll" if fr else "📋 Test on my Bankroll", disabled=is_running, use_container_width=True)
+        sub_opt = fb1.button("✨ Optimiser (1 clic)" if fr else "✨ Auto-Optimize", key="btn_st_opt", disabled=is_running, use_container_width=True)
+        sub_bk = fb2.button("📋 Tester sur ma Bankroll" if fr else "📋 Test on my Bankroll", key="btn_st_bk", disabled=is_running, use_container_width=True)
 
         fb3, fb4 = st.columns(2)
-        sub_test = fb3.form_submit_button("▶️ Tester sur la ligue" if fr else "▶️ Test on league", disabled=is_running, use_container_width=True)
-        sub_save = fb4.form_submit_button("💾 Enregistrer" if fr else "💾 Save", type="primary", disabled=is_running, use_container_width=True)
+        sub_test = fb3.button("▶️ Tester sur la ligue" if fr else "▶️ Test on league", key="btn_st_test", disabled=is_running, use_container_width=True)
+        sub_save = fb4.button("💾 Enregistrer" if fr else "💾 Save", key="btn_st_save", type="primary", disabled=is_running, use_container_width=True)
 
     algo_name = str(algo_name_in or "").strip()
     genes_cur = {
@@ -120,4 +120,3 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.rerun()
 
     render_studio_results_and_actions(db, ukey, saved_algos, algo_name, genes_cur, sub_save, opt_new, fr)
-                                    
