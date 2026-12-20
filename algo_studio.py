@@ -1,7 +1,12 @@
 import streamlit as st
 from moteur import CHAMPIONNATS
 from custom_algo import DEFAULT_GENES, FORMULA_LABELS
-from algo_studio_bg import is_studio_job_running, launch_studio_job, poll_studio_job
+from algo_studio_bg import (
+    finalize_studio_job_if_done,
+    is_studio_job_running,
+    launch_studio_job,
+    poll_studio_job,
+)
 from algo_studio_evo import render_candidate_banner
 from algo_studio_res import clamp_val, apply_genes_to_state, reset_studio_fields, render_studio_results_and_actions
 
@@ -36,8 +41,10 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
     render_candidate_banner(db, ukey, saved_algos, apply_genes_to_state, fr)
 
+    finalize_studio_job_if_done(fr)
     is_running = is_studio_job_running()
-    poll_studio_job(fr)
+    if is_running:
+        poll_studio_job(fr)
 
     opt_new = "✨ Nouveau modèle vierge" if fr else "✨ New blank model"
     c_sel, c_new = st.columns([3, 1], vertical_alignment="bottom")
@@ -158,4 +165,3 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.rerun()
 
     render_studio_results_and_actions(db, ukey, saved_algos, algo_name, genes_cur, sub_save, opt_new, fr)
-
