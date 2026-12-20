@@ -1,3 +1,4 @@
+import html
 import threading
 import streamlit as st
 from streamlit.runtime.scriptrunner import add_script_run_ctx
@@ -69,7 +70,7 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
     add_script_run_ctx(t)
     t.start()
 
-@st.fragment(run_every=1.0)
+@st.fragment(run_every=1.5)
 def poll_studio_job(fr: bool) -> bool:
     jobs = _studio_jobs()
     cur = jobs.get("active")
@@ -77,8 +78,21 @@ def poll_studio_job(fr: bool) -> bool:
         return False
 
     if cur.get("run"):
-        pct = max(5, int(cur.get("pct", 5)))
-        st.progress(pct, text=f"🔒 {pct}% • {cur.get('msg', '')}")
+        pct = max(5, min(99, int(cur.get("pct", 5))))
+        safe_msg = html.escape(str(cur.get("msg") or ""))
+        st.markdown(
+            f"""
+            <div style="height:54px;box-sizing:border-box;background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:8px 12px;margin-bottom:8px;overflow:hidden;">
+              <div style="font-family:sans-serif;font-size:12px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;">
+                🔒 <b>{pct}%</b> • {safe_msg}
+              </div>
+              <div style="width:100%;height:6px;background:#1e293b;border-radius:99px;overflow:hidden;">
+                <div style="width:{pct}%;height:100%;background:linear-gradient(90deg,#10b981,#3b82f6);transition:width 0.3s ease;"></div>
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
         return True
 
     if cur.get("err"):
