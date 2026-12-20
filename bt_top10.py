@@ -1,3 +1,4 @@
+import math
 import streamlit as st
 import pandas as pd
 from moteur import CHAMPIONNATS, get_v4_params
@@ -7,20 +8,41 @@ _FLAGS = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.items()}
 def _fmt_flag(s):
     txt = str(s or "—")
     for c, f in _FLAGS.items():
-        if txt.startswith(f"{c} "): return f"{f}{txt[len(c):]}"
+        if txt.startswith(f"{c} "):
+            return f"{f}{txt[len(c):]}"
     return txt
 
 def _dt_cols(x):
     pts = str(x.get("date", "—")).split(" ", 1)
     return next(iter(pts)), str(x.get("heure") or (pts[1] if len(pts) > 1 else "04:30 UTC"))
 
+def _grade_20_from_metrics(roi: float | None, wr_pct: float | None = None, selectivity: float = 0.45) -> float:
+    """
+    Convertit (sélectivité, réussite, ROI) en une note objective sur 20 :
+    I = sqrt(selectivity) * (wr / 100) * max(0, roi)
+    Note /20 = 20 * I / (I + 6)
+    """
+    if roi is None or float(roi) <= 0.0:
+        return 0.0
+    r_val = float(roi)
+    wr = float(wr_pct) if (wr_pct is not None and float(wr_pct) > 0) else min(72.0, 52.0 + r_val * 0.45)
+    sel = max(0.05, min(1.0, float(selectivity)))
+    raw_idx = math.sqrt(sel) * (wr / 100.0) * r_val
+    grade = 20.0 * (raw_idx / (raw_idx + 6.0))
+    return round(min(20.0, max(0.0, grade)), 1)
+
 def render_top10(db: dict, fr: bool):
     rows, col_lig = [], ("Ligue" if fr else "League")
+    col_note = "Note /20" if fr else "Score /20"
     key_map = [
         ("🧬 V9", "genesis_roi"), ("🌌 V8", "oracle_roi"), ("🧪 V7", "apex_roi"),
         ("⚛️ V6", "quant_roi"), ("🦖 V5", "darwin_roi"), ("🤖 V4", "roi_bt"),
         ("📈 V3", "v3_roi"), ("⚡ V2", "v2_roi"), ("🎯 Tv2", "tony_v2_roi"), ("📐 Tv1", "tony_v1_roi"),
     ]
+
+    leader_counts = {lbl: 0 for lbl, _ in key_map}
+    valid_leagues_count = 0
+
     for n, c in CHAMPIONNATS.items():
         p = get_v4_params(db, c)
         vals_row = {lbl: p.get(k) for lbl, k in key_map}
@@ -31,27 +53,64 @@ def render_top10(db: dict, fr: bool):
         if valid_pairs:
             top_val, lead = max(valid_pairs)
             max_disp = round(top_val, 1)
+            leader_counts[lead] = leader_counts.get(lead, 0) + 1
+            valid_leagues_count += 1
+            wr_lig = p.get("win_rate") or p.get("wr")
+            bets_lig = p.get("paris") or p.get("bets")
+            matches_lig = p.get("total_matches") or p.get("matches") or 100
+            sel_lig = (float(bets_lig) / float(matches_lig)) if (bets_lig and matches_lig) else 0.45
+            note_lig = f"{_grade_20_from_metrics(max_disp, wr_lig, sel_lig):.1f}"
         else:
-            lead, max_disp = "—", None
-        rows.append({col_lig: n, "Leader": lead, "Max": max_disp, **vals_row})
+            lead, max_disp, note_lig = "—", None, "—"
+        rows.append({col_lig: n, "Leader": lead, "Max": max_disp, col_note: note_lig, **vals_row})
 
     df_top = pd.DataFrame(rows).sort_values("Max", ascending=False, na_position="last")
     meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
     trained_items = [v for k, v in meta.items() if not str(k).startswith("_") and isinstance(v, dict) and v.get("trained")]
 
-    if trained_items:
-        podium_scores = []
-        for lbl, k_meta in key_map:
+    model_summary_rows = []
+    tot_lg = max(1, valid_leagues_count)
+    for lbl, k_meta in key_map:
+        if trained_items:
             vals = [float(it[k_meta]) for it in trained_items if it.get(k_meta) is not None]
-            podium_scores.append((round(sum(vals) / len(vals), 1) if vals else 0.0, lbl))
-        podium = sorted(podium_scores, reverse=True)[:3]
-    else:
-        podium = sorted([(round(float(df_top[k].dropna().mean()), 1) if df_top[k].notna().any() else 0.0, k) for k, _ in key_map], reverse=True)[:3]
+            avg_roi = round(sum(vals) / len(vals), 1) if vals else 0.0
+        else:
+            avg_roi = round(float(df_top[lbl].dropna().mean()), 1) if df_top[lbl].notna().any() else 0.0
+
+        lead_share = leader_counts.get(lbl, 0) / tot_lg
+        # Combinaison de la sélectivité moyenne et de la régularité sur les championnats
+        eff_sel = min(1.0, 0.35 + 0.50 * lead_share)
+        grade_m = _grade_20_from_metrics(avg_roi, selectivity=eff_sel)
+        model_summary_rows.append({
+            "Modèle" if fr else "Model": lbl,
+            col_note: f"{grade_m:.1f}",
+            "ROI Moyen" if fr else "Avg ROI": f"{avg_roi:+.1f}%",
+            "Ligues #1" if fr else "Top Leagues": f"{leader_counts.get(lbl, 0)}/{valid_leagues_count}",
+            "_sort_grade": grade_m,
+            "_sort_roi": avg_roi,
+        })
+
+    df_models_grade = (
+        pd.DataFrame(model_summary_rows)
+        .sort_values(by=["_sort_grade", "_sort_roi"], ascending=False)
+        .drop(columns=["_sort_grade", "_sort_roi"])
+    )
+
+    podium = list(
+        zip(
+            [float(r.replace("%", "")) for r in df_models_grade["ROI Moyen" if fr else "Avg ROI"].head(3)],
+            df_models_grade["Modèle" if fr else "Model"].head(3),
+            df_models_grade[col_note].head(3),
+        )
+    )
 
     with st.container(border=True):
         st.markdown(f"**{'🏅 Podium Moyen Global (10 modèles)' if fr else '🏅 Global Average Podium (10 models)'}**")
-        for col, med, (val, nom) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium):
-            col.metric(f"{med} {nom}", f"{val:+.1f}%")
+        for col, med, (val, nom, note_s) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium):
+            col.metric(f"{med} {nom}", f"{val:+.1f}%", f"{note_s} / 20")
+
+    with st.expander("📊 Classement & Note /20 des 10 modèles" if fr else "📊 10 Models Ranking & Score /20", expanded=False):
+        st.dataframe(df_models_grade, use_container_width=True, hide_index=True)
 
     st.dataframe(df_top, use_container_width=True, hide_index=True)
 
