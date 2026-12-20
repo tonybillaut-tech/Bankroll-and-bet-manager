@@ -1,6 +1,7 @@
 import html
 import threading
 import streamlit as st
+import streamlit.components.v1 as components
 from streamlit.runtime.scriptrunner import add_script_run_ctx
 from moteur import CHAMPIONNATS, fetch_matches
 from algo_studio_lab import optimize_custom_algo
@@ -14,6 +15,16 @@ def _studio_jobs() -> dict:
 def is_studio_job_running() -> bool:
     cur = _studio_jobs().get("active")
     return bool(isinstance(cur, dict) and cur.get("run"))
+
+def get_studio_job_snapshot() -> dict:
+    cur = _studio_jobs().get("active")
+    if not isinstance(cur, dict):
+        return {"run": False, "pct": 100, "msg": ""}
+    return {
+        "run": bool(cur.get("run")),
+        "pct": int(cur.get("pct", 0)),
+        "msg": str(cur.get("msg") or ""),
+    }
 
 def _full_rerun():
     try:
@@ -75,7 +86,6 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
     t.start()
 
 def finalize_studio_job_if_done(fr: bool):
-    """Récupère le résultat dès qu'un job est terminé (sans timer)."""
     jobs = _studio_jobs()
     cur = jobs.get("active")
     if not isinstance(cur, dict) or cur.get("run"):
@@ -100,9 +110,8 @@ def finalize_studio_job_if_done(fr: bool):
         jobs.pop("active", None)
         _full_rerun()
 
-@st.fragment(run_every=2.0)
 def poll_studio_job(fr: bool):
-    """Affiché uniquement pendant l'exécution d'un job : zéro DOM redraw inutile."""
+    """Affiche une barre figée mise à jour par JS client (zéro rerun Python pendant le calcul)."""
     jobs = _studio_jobs()
     cur = jobs.get("active")
     if not isinstance(cur, dict):
@@ -116,14 +125,48 @@ def poll_studio_job(fr: bool):
     safe_msg = html.escape(str(cur.get("msg") or ""))
     st.markdown(
         f"""
-        <div style="height:54px;box-sizing:border-box;background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:8px 12px;overflow-anchor:none;overflow:hidden;">
-          <div style="font-family:sans-serif;font-size:12px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;">
+        <div style="height:54px;box-sizing:border-box;background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:8px 12px;margin-bottom:8px;overflow:hidden;">
+          <div id="ss-bg-txt" style="font-family:sans-serif;font-size:12px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;">
             🔒 <b>{pct}%</b> • {safe_msg}
           </div>
           <div style="width:100%;height:6px;background:#1e293b;border-radius:99px;overflow:hidden;">
-            <div style="width:{pct}%;height:100%;background:#10b981;"></div>
+            <div id="ss-bg-bar" style="width:{pct}%;height:100%;background:#10b981;transition:width 0.3s ease;"></div>
           </div>
         </div>
         """,
         unsafe_allow_html=True,
+    )
+    components.html(
+        """
+        <script>
+        (function() {
+            const pDoc = window.parent.document;
+            const pollUrl = window.parent.location.pathname + "?bg_poll=1";
+            async function tick() {
+                try {
+                    const r = await fetch(pollUrl, { cache: "no-store" });
+                    const txt = await r.text();
+                    const m = txt.match(/<div id="ss-bg-json">([\\s\\S]*?)<\\/div>/);
+                    if (m) {
+                        const st = JSON.parse(m[1]);
+                        const elTxt = pDoc.getElementById("ss-bg-txt");
+                        const elBar = pDoc.getElementById("ss-bg-bar");
+                        if (elTxt) elTxt.innerHTML = "🔒 <b>" + st.pct + "%</b> • " + st.msg;
+                        if (elBar) elBar.style.width = st.pct + "%";
+                        if (!st.run) {
+                            const btn = Array.from(pDoc.querySelectorAll("button")).find(b => b.id === "ss-bg-done-btn")
+                                     || pDoc.querySelector('[data-testid="stBaseButton-secondary"][kind="secondary"]');
+                            window.parent.location.reload();
+                            return;
+                        }
+                    }
+                } catch (e) {}
+                setTimeout(tick, 1200);
+            }
+            setTimeout(tick, 1200);
+        })();
+        </script>
+        """,
+        height=0,
+        width=0,
     )
