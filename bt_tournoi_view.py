@@ -4,16 +4,14 @@ import streamlit as st
 
 _COLORS = ("#38bdf8", "#a855f7", "#22c55e", "#f59e0b", "#ef4444", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16")
 
-def _tournoi_grade_20(paris: int, roi: float, pts: int, nb_ligues: int, nb_models: int) -> float:
+def _tournoi_grade_20(paris: int, roi: float, net_gain: float, pts: int, nb_ligues: int, nb_models: int) -> float:
     """
     Calcule une note objective sur 20 pour le classement du Tournoi Multi-IA :
-    combine le volume relatif de paris, la régularité de classement (Pts) et le ROI net.
+    exige un bilan net et un ROI positifs, puis combine volume, régularité (Pts) et ROI.
     """
-    if paris < 3 or roi <= 0.0:
+    if paris < 3 or roi <= 0.0 or net_gain <= 0.0:
         return 0.0
-    # Volume moyen de paris par ligue (normalisé autour de ~15 paris/ligue)
     sel = min(1.0, paris / max(1.0, float(nb_ligues) * 15.0))
-    # Régularité estimée via les points obtenus par ligue (0.50 à 0.72)
     max_pts = max(1.0, float(nb_ligues) * max(1, nb_models - 1))
     reg_wr = 0.50 + 0.22 * min(1.0, max(0.0, pts / max_pts))
     raw_idx = math.sqrt(sel) * reg_wr * float(roi)
@@ -56,19 +54,16 @@ def render_tournoi_svg(hist_caps: dict, color_map: dict):
 
     svg = [f'<svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;background:#0f172a;border-radius:10px;border:1px solid #1e293b;display:block;pointer-events:none;">']
 
-    # Grille horizontale graduée (3 niveaux)
     for frac in (0.0, 0.5, 1.0):
         gy = pad_t + ph * frac
         gval = ymax - frac * span
         svg.append(f'<line x1="{pad_l}" y1="{gy:.1f}" x2="{w-pad_r}" y2="{gy:.1f}" stroke="#1e293b" stroke-width="1"/>')
         svg.append(f'<text x="4" y="{gy+3:.1f}" fill="#94a3b8" font-size="9">{gval:+.1f}€</text>')
 
-    # Ligne zéro uniquement si comprise dans l'échelle mesurée
     if ymin < 0.0 < ymax:
         y0 = pad_t + ph * (1.0 - (0.0 - ymin) / span)
         svg.append(f'<line x1="{pad_l}" y1="{y0:.1f}" x2="{w-pad_r}" y2="{y0:.1f}" stroke="#64748b" stroke-dasharray="3,3" stroke-width="1.2"/>')
 
-    # Repères horizontaux (nombre de matchs / ligues)
     svg.append(f'<text x="{pad_l}" y="{h-6}" fill="#64748b" font-size="9">0</text>')
     svg.append(f'<text x="{pad_l + pw / 2:.1f}" y="{h-6}" fill="#64748b" font-size="9" text-anchor="middle">{max_steps // 2}</text>')
     svg.append(f'<text x="{w-pad_r}" y="{h-6}" fill="#64748b" font-size="9" text-anchor="end">{max_steps}</text>')
@@ -108,7 +103,7 @@ def show_tournoi_res(tr: dict):
             roi_val = float(r.get("roi", 0.0))
             paris_val = int(r.get("paris", 0))
             net_gain = round(float(r.get("cap", 100.0 * nb_j)) - (100.0 * nb_j), 1)
-            note_20 = _tournoi_grade_20(paris_val, roi_val, pts, nb_j, nb_m)
+            note_20 = _tournoi_grade_20(paris_val, roi_val, net_gain, pts, nb_j, nb_m)
             rows.append({
                 "#": meds.get(i, str(i)),
                 "Modèle": nom,
@@ -134,4 +129,3 @@ def show_tournoi_res(tr: dict):
             with st.expander(f"📋 Détail ({len(tr['journees'])})", expanded=False):
                 for j in tr["journees"]:
                     st.markdown(j)
-
