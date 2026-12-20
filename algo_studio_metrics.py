@@ -1,5 +1,6 @@
 import math
 import streamlit as st
+import pandas as pd
 
 def compute_model_grade_20(stats: dict, total_matches: int) -> float:
     """
@@ -107,3 +108,44 @@ def render_bk_svg_chart(m_nm: str, bkr: dict):
     </div>
     """
     st.markdown(svg, unsafe_allow_html=True)
+
+def render_before_after_table(base: dict, bkr: dict, valid_m: int, g_cu: float, fr: bool):
+    """Affiche le bilan Avant / Après entre l'Étape 1 et l'optimisation finale."""
+    if not isinstance(base, dict) or base.get("valid_matches", 0) <= 0 or base is bkr:
+        return
+
+    b_cu = base["custom"]
+    n_cu = bkr["custom"]
+    g_base = compute_model_grade_20(b_cu, int(base["valid_matches"]))
+
+    d_grade = round(g_cu - g_base, 1)
+    d_paris = int(n_cu["paris"] - b_cu["paris"])
+    d_wr = round(n_cu["wr"] - b_cu["wr"], 1)
+    d_roi = round(n_cu["roi"] - b_cu["roi"], 1)
+    d_gain = round(n_cu["gain"] - b_cu["gain"], 2)
+
+    st.markdown("---")
+    st.caption("⚖️ **Bilan Optimisation : Avant (Étape 1) vs Après (Étape 3)**" if fr else "⚖️ **Optimization Summary: Before (Step 1) vs After (Step 3)**")
+
+    c_crit = "Critère" if fr else "Metric"
+    c_av = "Avant (Ét. 1)" if fr else "Before (Step 1)"
+    c_ap = "Après (Ét. 3)" if fr else "After (Step 3)"
+    c_ev = "Évolution" if fr else "Change"
+
+    rows = [
+        {c_crit: "🏆 Note /20" if fr else "🏆 Score /20", c_av: f"{g_base:.1f}", c_ap: f"{g_cu:.1f}", c_ev: f"{d_grade:+.1f} pts"},
+        {c_crit: "🎯 Paris joués" if fr else "🎯 Bets placed", c_av: f"{b_cu['paris']}", c_ap: f"{n_cu['paris']}", c_ev: f"{d_paris:+d}"},
+        {c_crit: "✅ Réussite" if fr else "✅ Win rate", c_av: f"{b_cu['wr']:.1f}%", c_ap: f"{n_cu['wr']:.1f}%", c_ev: f"{d_wr:+.1f}%"},
+        {c_crit: "📊 ROI net", c_av: f"{b_cu['roi']:+.1f}%", c_ap: f"{n_cu['roi']:+.1f}%", c_ev: f"{d_roi:+.1f}%"},
+        {c_crit: "💶 Gain net" if fr else "💶 Net profit", c_av: f"{b_cu['gain']:+.2f} €", c_ap: f"{n_cu['gain']:+.2f} €", c_ev: f"{d_gain:+.2f} €"},
+    ]
+    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+    if d_gain > 0 and d_grade >= 0:
+        st.success("✅ **Optimisation fructueuse :** le modèle gagne plus et améliore sa Note /20. Tu peux enregistrer !" if fr else "✅ **Successful optimization:** higher profit and improved Score /20. Safe to save!")
+    elif d_gain > 0 or d_roi > 0:
+        st.info("⚠️ **Résultat mitigé :** rentabilité en hausse, mais vérifie l'évolution de la réussite et du volume de paris." if fr else "⚠️ **Mixed result:** profitability increased, but check win rate and bet volume.")
+    elif d_gain == 0 and d_roi == 0 and d_wr == 0:
+        st.info("➖ **Aucun changement :** les performances sont identiques à l'Étape 1." if fr else "➖ **No change:** performance is identical to Step 1.")
+    else:
+        st.error("❌ **Optimisation moins performante :** l'Étape 1 faisait mieux. Évite d'enregistrer ces réglages." if fr else "❌ **Underperforming optimization:** Step 1 performed better. Avoid saving these settings.")
