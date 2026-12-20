@@ -1,7 +1,24 @@
+import math
 import pandas as pd
 import streamlit as st
 
 _COLORS = ("#38bdf8", "#a855f7", "#22c55e", "#f59e0b", "#ef4444", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16")
+
+def _tournoi_grade_20(paris: int, roi: float, pts: int, nb_ligues: int, nb_models: int) -> float:
+    """
+    Calcule une note objective sur 20 pour le classement du Tournoi Multi-IA :
+    combine le volume relatif de paris, la régularité de classement (Pts) et le ROI net.
+    """
+    if paris < 3 or roi <= 0.0:
+        return 0.0
+    # Volume moyen de paris par ligue (normalisé autour de ~15 paris/ligue)
+    sel = min(1.0, paris / max(1.0, float(nb_ligues) * 15.0))
+    # Régularité estimée via les points obtenus par ligue (0.50 à 0.72)
+    max_pts = max(1.0, float(nb_ligues) * max(1, nb_models - 1))
+    reg_wr = 0.50 + 0.22 * min(1.0, max(0.0, pts / max_pts))
+    raw_idx = math.sqrt(sel) * reg_wr * float(roi)
+    grade = 20.0 * (raw_idx / (raw_idx + 6.0))
+    return round(min(20.0, max(0.0, grade)), 1)
 
 def _smooth_path(coords: list[tuple[float, float]]) -> str:
     if len(coords) < 2:
@@ -75,6 +92,7 @@ def show_tournoi_res(tr: dict):
     if not isinstance(tr, dict) or not tr.get("classement"):
         return
     nb_j = len(tr.get("journees") or []) or 1
+    nb_m = len(tr["classement"])
     hist_caps = tr.get("hist_caps") if isinstance(tr.get("hist_caps"), dict) else {}
     color_map = {str(r.get("nom", "")): _COLORS[i % len(_COLORS)] for i, r in enumerate(tr["classement"])}
     ordered_hist = {r["nom"]: hist_caps[r["nom"]] for r in tr["classement"] if r.get("nom") in hist_caps}
@@ -86,14 +104,19 @@ def show_tournoi_res(tr: dict):
         rows = []
         for i, r in enumerate(tr["classement"], 1):
             nom = str(r.get("nom", ""))
+            pts = int(r.get("pts", 0))
+            roi_val = float(r.get("roi", 0.0))
+            paris_val = int(r.get("paris", 0))
             net_gain = round(float(r.get("cap", 100.0 * nb_j)) - (100.0 * nb_j), 1)
+            note_20 = _tournoi_grade_20(paris_val, roi_val, pts, nb_j, nb_m)
             rows.append({
                 "#": meds.get(i, str(i)),
                 "Modèle": nom,
-                "Pts": int(r.get("pts", 0)),
+                "Pts": pts,
+                "Note /20": f"{note_20:.1f}",
                 "Bilan (€)": f"{net_gain:+.1f} €",
-                "ROI": f"{float(r.get('roi', 0.0)):+.1f}%",
-                "Paris": int(r.get("paris", 0)),
+                "ROI": f"{roi_val:+.1f}%",
+                "Paris": paris_val,
             })
         df_res = pd.DataFrame(rows)
 
@@ -111,4 +134,4 @@ def show_tournoi_res(tr: dict):
             with st.expander(f"📋 Détail ({len(tr['journees'])})", expanded=False):
                 for j in tr["journees"]:
                     st.markdown(j)
-                    
+
