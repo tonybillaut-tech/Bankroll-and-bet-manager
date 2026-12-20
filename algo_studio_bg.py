@@ -74,30 +74,11 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
     add_script_run_ctx(t)
     t.start()
 
-@st.fragment(run_every=1.5)
-def poll_studio_job(fr: bool):
-    """Fragment 100% isolé : ne retourne rien pour éviter tout rerun de la page principale."""
+def finalize_studio_job_if_done(fr: bool):
+    """Récupère le résultat dès qu'un job est terminé (sans timer)."""
     jobs = _studio_jobs()
     cur = jobs.get("active")
-    if not isinstance(cur, dict):
-        return
-
-    if cur.get("run"):
-        pct = max(5, min(99, int(cur.get("pct", 5))))
-        safe_msg = html.escape(str(cur.get("msg") or ""))
-        st.markdown(
-            f"""
-            <div style="height:54px;box-sizing:border-box;background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:8px 12px;margin-bottom:8px;overflow:hidden;">
-              <div style="font-family:sans-serif;font-size:12px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;">
-                🔒 <b>{pct}%</b> • {safe_msg}
-              </div>
-              <div style="width:100%;height:6px;background:#1e293b;border-radius:99px;overflow:hidden;">
-                <div style="width:{pct}%;height:100%;background:linear-gradient(90deg,#10b981,#3b82f6);transition:width 0.3s ease;"></div>
-              </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    if not isinstance(cur, dict) or cur.get("run"):
         return
 
     if cur.get("err"):
@@ -116,4 +97,33 @@ def poll_studio_job(fr: bool):
             st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
         elif jtype == "bk_val":
             st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
+        jobs.pop("active", None)
         _full_rerun()
+
+@st.fragment(run_every=2.0)
+def poll_studio_job(fr: bool):
+    """Affiché uniquement pendant l'exécution d'un job : zéro DOM redraw inutile."""
+    jobs = _studio_jobs()
+    cur = jobs.get("active")
+    if not isinstance(cur, dict):
+        return
+
+    if not cur.get("run"):
+        finalize_studio_job_if_done(fr)
+        return
+
+    pct = max(5, min(99, int(cur.get("pct", 5))))
+    safe_msg = html.escape(str(cur.get("msg") or ""))
+    st.markdown(
+        f"""
+        <div style="height:54px;box-sizing:border-box;background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:8px 12px;overflow-anchor:none;overflow:hidden;">
+          <div style="font-family:sans-serif;font-size:12px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;">
+            🔒 <b>{pct}%</b> • {safe_msg}
+          </div>
+          <div style="width:100%;height:6px;background:#1e293b;border-radius:99px;overflow:hidden;">
+            <div style="width:{pct}%;height:100%;background:#10b981;"></div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
