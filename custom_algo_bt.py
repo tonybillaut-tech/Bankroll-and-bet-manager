@@ -1,0 +1,41 @@
+import pandas as pd
+from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
+
+def run_custom_backtest(df: pd.DataFrame, genes: dict, eval_fn) -> dict:
+    """Exécute la simulation historique de bankroll pour un jeu de gènes donné."""
+    sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(150).reset_index(drop=True)
+    if len(sub) < 45:
+        return {"paris": 0, "gagnes": 0, "wr": 0.0, "roi": 0.0, "gain": 0.0}
+
+    has_odds = {"B365H", "B365D", "B365A"}.issubset(sub.columns)
+    p_min = float((genes or {}).get("min_prob", PROB_MIN_PCT))
+    cap = 100.0
+    mise_tot = 0.0
+    paris = gagnes = 0
+
+    for i in range(40, len(sub)):
+        row = sub.iloc[i]
+        h, aw, ftr = row["HomeTeam"], row["AwayTeam"], row["FTR"]
+        if ftr not in ("H", "D", "A"):
+            continue
+        c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
+        p1, pn, p2, _, _, _ = eval_fn(sub.iloc[:i], h, aw, genes)
+        tot = max(1.0, p1 + pn + p2)
+        cands = [("H", p1, tot / max(1.0, p1), c1_o), ("D", pn, tot / max(1.0, pn), cn_o), ("A", p2, tot / max(1.0, p2), c2_o)]
+        top_side, top_p, c_th, c_re = max(cands, key=lambda x: x[1])
+
+        if top_p >= p_min and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
+            cr_safe = max(1.01, c_re)
+            mkt_ratio = float(c_th) / cr_safe
+            m = min(cap, ((cap / 20.0) / (cr_safe - 1.0)) * mkt_ratio)
+            paris += 1
+            mise_tot += m
+            if ftr == top_side:
+                gagnes += 1
+                cap += m * (cr_safe - 1.0)
+            else:
+                cap -= m
+
+    roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0 if mise_tot > 0 else 0.0
+    wr = (gagnes / paris) * 100.0 if paris > 0 else 0.0
+    return {"paris": paris, "gagnes": gagnes, "wr": round(wr, 1), "roi": round(roi, 1), "gain": round(cap - 100.0, 2)}
