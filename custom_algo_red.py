@@ -68,21 +68,31 @@ def team_red_penalty(df: pd.DataFrame, team: str, decay: float) -> tuple[float, 
     final_pen = w_team * team_ratio + (1.0 - w_team) * league_pen
     return float(np.clip(final_pen, 0.82, 1.02)), n_obs
 
-def last_match_reds(df: pd.DataFrame, team: str) -> int:
-    """Retourne le nombre de cartons rouges reçus par l'équipe lors de son dernier match."""
+def last_match_red_context(df: pd.DataFrame, team: str) -> tuple[int, bool]:
+    """
+    Retourne (nb_cartons_rouges, defaite_au_dernier_match) pour l'équipe.
+    """
     if not has_red_cards(df):
-        return 0
+        return 0, False
     sub = df[(df["HomeTeam"] == team) | (df["AwayTeam"] == team)]
     if sub.empty:
-        return 0
+        return 0, False
     last_r = sub.iloc[-1]
-    return safe_red(last_r.get("HR")) if last_r.get("HomeTeam") == team else safe_red(last_r.get("AR"))
+    res = last_r.get("FTR")
+    if last_r.get("HomeTeam") == team:
+        return safe_red(last_r.get("HR")), (res == "A")
+    return safe_red(last_r.get("AR")), (res == "H")
 
-def apply_suspension_penalty(stats: dict, red_count: int, team_pen: float) -> dict:
-    """Applique la pénalité évolutive propre à l'équipe sur ses forces offensives et défensives."""
+def apply_suspension_penalty(stats: dict, red_count: int, team_pen: float, lost_last: bool = False) -> dict:
+    """
+    Applique la pénalité évolutive propre à l'équipe, amplifiée si le carton rouge
+    s'est accompagné d'une défaite lors du dernier match.
+    """
     if red_count <= 0:
         return stats
     factor = team_pen ** min(2, red_count)
+    if lost_last:
+        factor = max(0.78, factor * 0.96)
     inv_factor = max(0.85, 1.0 + (1.0 - factor) * 0.85)
     return {
         "v": stats["v"] * factor,
