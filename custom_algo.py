@@ -5,7 +5,7 @@ from custom_algo_red import (
     safe_red,
     has_red_cards,
     team_red_penalty,
-    last_match_reds,
+    last_match_red_context,
     apply_suspension_penalty,
 )
 
@@ -113,17 +113,21 @@ def eval_custom_algo(df: pd.DataFrame, eq1: str, eq2: str, genes: dict) -> tuple
     s1 = _team_stats(sub, eq1, win_n, decay, is_home=True)
     s2 = _team_stats(sub, eq2, win_n, decay, is_home=False)
 
-    rc1 = last_match_reds(sub, eq1)
-    rc2 = last_match_reds(sub, eq2)
+    rc1, lost1 = last_match_red_context(sub, eq1)
+    rc2, lost2 = last_match_red_context(sub, eq2)
     susp_details: list[str] = []
     if rc1 > 0:
         pen1, n1 = team_red_penalty(sub, eq1, decay)
-        s1 = apply_suspension_penalty(s1, rc1, pen1)
-        susp_details.append(f"1:{int(round((pen1 - 1.0) * 100))}%({n1})")
+        s1 = apply_suspension_penalty(s1, rc1, pen1, lost_last=lost1)
+        eff1 = pen1 * (0.96 if lost1 else 1.0)
+        tag1 = "💀" if lost1 else ""
+        susp_details.append(f"1{tag1}:{int(round((eff1 - 1.0) * 100))}%({n1})")
     if rc2 > 0:
         pen2, n2 = team_red_penalty(sub, eq2, decay)
-        s2 = apply_suspension_penalty(s2, rc2, pen2)
-        susp_details.append(f"2:{int(round((pen2 - 1.0) * 100))}%({n2})")
+        s2 = apply_suspension_penalty(s2, rc2, pen2, lost_last=lost2)
+        eff2 = pen2 * (0.96 if lost2 else 1.0)
+        tag2 = "💀" if lost2 else ""
+        susp_details.append(f"2{tag2}:{int(round((eff2 - 1.0) * 100))}%({n2})")
 
     p1_vnd = max(0.02, (s1["v"] + s2["d"]) * 0.5 * h_boost)
     pn_vnd = max(0.02, (s1["n"] + s2["n"]) * 0.5 * d_sens)
@@ -200,7 +204,7 @@ def backtest_custom_algo(df: pd.DataFrame, genes: dict) -> dict:
         p1, pn, p2, _, _, _ = eval_custom_algo(sub.iloc[:i], h, aw, genes)
         tot = max(1.0, p1 + pn + p2)
         cands = [("H", p1, tot / max(1.0, p1), c1_o), ("D", pn, tot / max(1.0, pn), cn_o), ("A", p2, tot / max(1.0, p2), c2_o)]
-        top_side, top_p, c_th, c_re = max(cands, key=lambda x: x)
+        top_side, top_p, c_th, c_re = max(cands, key=lambda x: x[1])
 
         if top_p >= p_min and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
             cr_safe = max(1.01, c_re)
@@ -217,4 +221,3 @@ def backtest_custom_algo(df: pd.DataFrame, genes: dict) -> dict:
     roi = ((cap - 100.0) / max(1.0, mise_tot)) * 100.0 if mise_tot > 0 else 0.0
     wr = (gagnes / paris) * 100.0 if paris > 0 else 0.0
     return {"paris": paris, "gagnes": gagnes, "wr": round(wr, 1), "roi": round(roi, 1), "gain": round(cap - 100.0, 2)}
-
