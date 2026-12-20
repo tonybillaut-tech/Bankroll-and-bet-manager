@@ -3,7 +3,7 @@ import pandas as pd
 from custom_algo import DEFAULT_GENES, FORMULA_LABELS
 from algo_studio_io import persist_custom_algos, render_json_box
 from algo_studio_evo import archive_version_before_save, render_rollback_box
-from algo_studio_metrics import attach_eval_metrics, compute_model_grade_20, render_bk_svg_chart
+from algo_studio_metrics import attach_eval_metrics, compute_model_grade_20, render_before_after_table, render_bk_svg_chart
 
 def clamp_val(val, lo, hi, default):
     try:
@@ -48,17 +48,7 @@ def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, al
                 st.dataframe(df_cmp, use_container_width=True, hide_index=True)
 
                 render_bk_svg_chart(m_nm, bkr)
-
-                base = st.session_state.get("st_bk_baseline")
-                if isinstance(base, dict) and base.get("valid_matches", 0) > 0 and base is not bkr:
-                    d_gain = round(bkr["custom"]["gain"] - base["custom"]["gain"], 2)
-                    d_roi = round(bkr["custom"]["roi"] - base["custom"]["roi"], 1)
-                    g_base = compute_model_grade_20(base["custom"], int(base["valid_matches"]))
-                    d_grade = round(g_cu - g_base, 1)
-                    if d_gain > 0 or d_roi > 0:
-                        st.success(f"📈 **Progression vs Étape 1 :** {d_gain:+.2f} € ({d_roi:+.1f}% ROI • {d_grade:+.1f} pts /20)")
-                    elif d_gain < 0 or d_roi < 0:
-                        st.warning(f"📉 **Évolution vs Étape 1 :** {d_gain:+.2f} € ({d_roi:+.1f}% ROI • {d_grade:+.1f} pts /20)")
+                render_before_after_table(st.session_state.get("st_bk_baseline"), bkr, valid_m, g_cu, fr)
 
     if isinstance(st.session_state.get("st_last_bt"), tuple):
         lg_b, rb = st.session_state["st_last_bt"]
