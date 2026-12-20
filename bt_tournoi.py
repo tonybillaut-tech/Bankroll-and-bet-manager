@@ -15,37 +15,33 @@ ALL_MOTEURS = [
 def _gh_cfg() -> tuple[str, str, dict]:
     tok = str(st.secrets.get("GH_TOKEN", "")).strip()
     repo = str(st.secrets.get("GH_REPO", "tonybillaut-tech/Bankroll-and-bet-manager")).strip()
+    host = ".".join(["api", "github", "com"])
+    base_url = f"https://{host}/repos/{repo}/actions/workflows/tournoi.yml"
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"} if tok else {}
-    return tok, repo, headers
+    return tok, base_url, headers
 
 def _trigger_gha() -> tuple[bool, str]:
-    tok, repo, headers = _gh_cfg()
+    tok, base_url, headers = _gh_cfg()
     if not tok:
         return False, "Ajoute GH_TOKEN dans les Secrets Streamlit."
     try:
-        url = f"https://github.com{repo}/actions/workflows/tournoi.yml/dispatches"
-        r = requests.post(url, headers=headers, json={"ref": "main"}, timeout=10)
+        r = requests.post(f"{base_url}/dispatches", headers=headers, json={"ref": "main"}, timeout=10)
         return (True, "OK") if r.status_code in (200, 201, 204) else (False, f"HTTP {r.status_code}")
     except Exception as e:
         return False, str(e)
 
 def _check_gha_tournoi_status(started_ts: float) -> tuple[str, str]:
-    """
-    Interroge l'API GitHub Actions pour suivre le run `tournoi.yml` en cours.
-    Retourne (etat, conclusion) : etat in ('queued', 'in_progress', 'completed', 'unknown').
-    """
-    tok, repo, headers = _gh_cfg()
+    """Interroge l'API GitHub Actions pour suivre le run `tournoi.yml` en cours."""
+    tok, base_url, headers = _gh_cfg()
     if not tok:
         return "unknown", ""
     try:
-        url = f"https://github.com{repo}/actions/workflows/tournoi.yml/runs"
-        r = requests.get(url, headers=headers, params={"per_page": 3}, timeout=6)
+        r = requests.get(f"{base_url}/runs", headers=headers, params={"per_page": 3}, timeout=6)
         if r.status_code != 200:
             return "unknown", ""
         runs = r.json().get("workflow_runs") or []
         for run in runs:
             created = str(run.get("created_at") or "")
-            # Vérifie que le run est récent (postérieur au clic, avec 20s de marge horloge)
             if created:
                 from datetime import datetime
                 ts_run = datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()
@@ -67,7 +63,6 @@ def _render_tournoi_live_tracker():
     zone_lbl = str(track.get("zone_lbl") or "Tournoi")
     elapsed = max(0.0, time.time() - started_ts)
 
-    # Estimation réaliste : ~12s de démarrage Python + ~3.5s par ligue
     est_total = 12.0 + nb_items * 3.5
     status, conclusion = _check_gha_tournoi_status(started_ts)
 
