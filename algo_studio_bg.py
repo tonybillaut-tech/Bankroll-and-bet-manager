@@ -1,4 +1,5 @@
 import html
+import json
 import threading
 import streamlit as st
 import streamlit.components.v1 as components
@@ -110,8 +111,38 @@ def finalize_studio_job_if_done(fr: bool):
         jobs.pop("active", None)
         _full_rerun()
 
+@st.fragment(run_every=1.5)
+def _sync_progress_dom(fr: bool):
+    """Met à jour uniquement le DOM JS existant (hauteur 0, zéro re-render visuel)."""
+    jobs = _studio_jobs()
+    cur = jobs.get("active")
+    if not isinstance(cur, dict):
+        return
+
+    if not cur.get("run"):
+        finalize_studio_job_if_done(fr)
+        return
+
+    pct = max(5, min(99, int(cur.get("pct", 5))))
+    safe_msg = json.dumps(html.escape(str(cur.get("msg") or "")))
+    components.html(
+        f"""
+        <script>
+        try {{
+            const pDoc = window.parent.document;
+            const elTxt = pDoc.getElementById("ss-bg-txt");
+            const elBar = pDoc.getElementById("ss-bg-bar");
+            if (elTxt) elTxt.innerHTML = "🔒 <b>{pct}%</b> • " + {safe_msg};
+            if (elBar) elBar.style.width = "{pct}%";
+        }} catch (e) {{}}
+        </script>
+        """,
+        height=0,
+        width=0,
+    )
+
 def poll_studio_job(fr: bool):
-    """Affiche une barre figée mise à jour par JS client (zéro rerun Python pendant le calcul)."""
+    """Affiche la barre statique une seule fois et pilote sa progression via _sync_progress_dom."""
     jobs = _studio_jobs()
     cur = jobs.get("active")
     if not isinstance(cur, dict):
@@ -130,43 +161,10 @@ def poll_studio_job(fr: bool):
             🔒 <b>{pct}%</b> • {safe_msg}
           </div>
           <div style="width:100%;height:6px;background:#1e293b;border-radius:99px;overflow:hidden;">
-            <div id="ss-bg-bar" style="width:{pct}%;height:100%;background:#10b981;transition:width 0.3s ease;"></div>
+            <div id="ss-bg-bar" style="width:{pct}%;height:100%;background:#10b981;transition:width 0.35s ease;"></div>
           </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    components.html(
-        """
-        <script>
-        (function() {
-            const pDoc = window.parent.document;
-            const pollUrl = window.parent.location.pathname + "?bg_poll=1";
-            async function tick() {
-                try {
-                    const r = await fetch(pollUrl, { cache: "no-store" });
-                    const txt = await r.text();
-                    const m = txt.match(/<div id="ss-bg-json">([\\s\\S]*?)<\\/div>/);
-                    if (m) {
-                        const st = JSON.parse(m[1]);
-                        const elTxt = pDoc.getElementById("ss-bg-txt");
-                        const elBar = pDoc.getElementById("ss-bg-bar");
-                        if (elTxt) elTxt.innerHTML = "🔒 <b>" + st.pct + "%</b> • " + st.msg;
-                        if (elBar) elBar.style.width = st.pct + "%";
-                        if (!st.run) {
-                            const btn = Array.from(pDoc.querySelectorAll("button")).find(b => b.id === "ss-bg-done-btn")
-                                     || pDoc.querySelector('[data-testid="stBaseButton-secondary"][kind="secondary"]');
-                            window.parent.location.reload();
-                            return;
-                        }
-                    }
-                } catch (e) {}
-                setTimeout(tick, 1200);
-            }
-            setTimeout(tick, 1200);
-        })();
-        </script>
-        """,
-        height=0,
-        width=0,
-    )
+    _sync_progress_dom(fr)
