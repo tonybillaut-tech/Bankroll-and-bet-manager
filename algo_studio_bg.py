@@ -11,6 +11,10 @@ from algo_studio_res import apply_genes_to_state
 def _studio_jobs() -> dict:
     return {}
 
+def is_studio_job_running() -> bool:
+    cur = _studio_jobs().get("active")
+    return bool(isinstance(cur, dict) and cur.get("run"))
+
 def _full_rerun():
     try:
         st.rerun(scope="app")
@@ -19,7 +23,7 @@ def _full_rerun():
 
 def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo_name: str, genes_cur: dict, fr: bool):
     jobs = _studio_jobs()
-    if isinstance(jobs.get("active"), dict) and jobs["active"].get("run"):
+    if is_studio_job_running():
         return
 
     job = {
@@ -71,11 +75,12 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
     t.start()
 
 @st.fragment(run_every=1.5)
-def poll_studio_job(fr: bool) -> bool:
+def poll_studio_job(fr: bool):
+    """Fragment 100% isolé : ne retourne rien pour éviter tout rerun de la page principale."""
     jobs = _studio_jobs()
     cur = jobs.get("active")
     if not isinstance(cur, dict):
-        return False
+        return
 
     if cur.get("run"):
         pct = max(5, min(99, int(cur.get("pct", 5))))
@@ -93,7 +98,7 @@ def poll_studio_job(fr: bool) -> bool:
             """,
             unsafe_allow_html=True,
         )
-        return True
+        return
 
     if cur.get("err"):
         st.error(f"⚠️ {'Erreur' if fr else 'Error'} : {cur.pop('err')}")
@@ -112,5 +117,3 @@ def poll_studio_job(fr: bool) -> bool:
         elif jtype == "bk_val":
             st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
         _full_rerun()
-
-    return False
