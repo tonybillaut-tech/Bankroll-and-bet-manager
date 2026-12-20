@@ -1,6 +1,13 @@
 import numpy as np
 import pandas as pd
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
+from custom_algo_red import (
+    safe_red,
+    has_red_cards,
+    team_red_penalty,
+    last_match_reds,
+    apply_suspension_penalty,
+)
 
 FORMULA_LABELS = {
     "hybrid": "⚖️ Hybride Linéaire",
@@ -20,6 +27,7 @@ DEFAULT_GENES = {
 }
 
 def _team_stats(df: pd.DataFrame, team: str, win_n: int, decay: float, is_home: bool) -> dict:
+    has_rc = has_red_cards(df)
     sub_all = df[(df["HomeTeam"] == team) | (df["AwayTeam"] == team)].tail(win_n)
     sub_loc = df[df["HomeTeam"] == team].tail(max(4, win_n // 2)) if is_home else df[df["AwayTeam"] == team].tail(max(4, win_n // 2))
 
@@ -32,8 +40,15 @@ def _team_stats(df: pd.DataFrame, team: str, win_n: int, decay: float, is_home: 
             if res not in ("H", "D", "A"):
                 continue
             w = float(decay) ** (m - 1 - idx)
+            is_h_row = r.get("HomeTeam") == team
+
+            if has_rc:
+                team_rc = safe_red(r.get("HR")) if is_h_row else safe_red(r.get("AR"))
+                if team_rc > 0:
+                    w *= 0.50
+
             w_sum += w
-            if r.get("HomeTeam") == team:
+            if is_h_row:
                 hg, ag = float(r.get("FTHG", 1.0) or 1.0), float(r.get("FTAG", 1.0) or 1.0)
                 gf += w * hg
                 ga += w * ag
@@ -71,7 +86,6 @@ def _poisson_probs(lam1: float, lam2: float, d_sens: float, dixon_coles: bool = 
     pmf2 = np.exp(-lam2) * (lam2 ** k) / fact
     mat = np.outer(pmf1, pmf2)
     if dixon_coles:
-        # Léger ajustement sur les scores nuls bas (0-0, 1-1)
         mat[0, 0] *= 1.08
         mat[1, 1] *= 1.05
     p1 = float(np.tril(mat, -1).sum())
@@ -99,14 +113,24 @@ def eval_custom_algo(df: pd.DataFrame, eq1: str, eq2: str, genes: dict) -> tuple
     s1 = _team_stats(sub, eq1, win_n, decay, is_home=True)
     s2 = _team_stats(sub, eq2, win_n, decay, is_home=False)
 
-    # Composante V/N/D
+    rc1 = last_match_reds(sub, eq1)
+    rc2 = last_match_reds(sub, eq2)
+    susp_details: list[str] = []
+    if rc1 > 0:
+        pen1, n1 = team_red_penalty(sub, eq1, decay)
+        s1 = apply_suspension_penalty(s1, rc1, pen1)
+        susp_details.append(f"1:{int(round((pen1 - 1.0) * 100))}%({n1})")
+    if rc2 > 0:
+        pen2, n2 = team_red_penalty(sub, eq2, decay)
+        s2 = apply_suspension_penalty(s2, rc2, pen2)
+        susp_details.append(f"2:{int(round((pen2 - 1.0) * 100))}%({n2})")
+
     p1_vnd = max(0.02, (s1["v"] + s2["d"]) * 0.5 * h_boost)
     pn_vnd = max(0.02, (s1["n"] + s2["n"]) * 0.5 * d_sens)
     p2_vnd = max(0.02, (s2["v"] + s1["d"]) * 0.5 / (h_boost ** 0.5))
     tot_vnd = p1_vnd + pn_vnd + p2_vnd
     p1_vnd, pn_vnd, p2_vnd = p1_vnd / tot_vnd, pn_vnd / tot_vnd, p2_vnd / tot_vnd
 
-    # Composante Poisson standard
     lam1 = float(np.clip(((s1["gf"] + s2["ga"]) * 0.5) * h_boost, 0.35, 3.6))
     lam2 = float(np.clip(((s2["gf"] + s1["ga"]) * 0.5) / (h_boost ** 0.35), 0.30, 3.2))
     p1_poi, pn_poi, p2_poi = _poisson_probs(lam1, lam2, d_sens, dixon_coles=False)
@@ -152,7 +176,8 @@ def eval_custom_algo(df: pd.DataFrame, eq1: str, eq2: str, genes: dict) -> tuple
     p1, pn, p2 = round(p1 * 100.0 / tot_f, 1), round(pn * 100.0 / tot_f, 1), round(p2 * 100.0 / tot_f, 1)
 
     f_short = FORMULA_LABELS.get(formula, "Hybride").split(" ", 1)[-1]
-    info = f"🛠️ {f_short} • {win_n}m • V/N/D {int(round(vnd_w * 100))}%"
+    susp_tag = f" • 🟥 {' '.join(susp_details)}" if susp_details else ""
+    info = f"🛠️ {f_short} • {win_n}m • V/N/D {int(round(vnd_w * 100))}%{susp_tag}"
     return p1, pn, p2, round(lam1, 2), round(lam2, 2), info
 
 def backtest_custom_algo(df: pd.DataFrame, genes: dict) -> dict:
@@ -175,7 +200,7 @@ def backtest_custom_algo(df: pd.DataFrame, genes: dict) -> dict:
         p1, pn, p2, _, _, _ = eval_custom_algo(sub.iloc[:i], h, aw, genes)
         tot = max(1.0, p1 + pn + p2)
         cands = [("H", p1, tot / max(1.0, p1), c1_o), ("D", pn, tot / max(1.0, pn), cn_o), ("A", p2, tot / max(1.0, p2), c2_o)]
-        top_side, top_p, c_th, c_re = max(cands, key=lambda x: x[1])
+        top_side, top_p, c_th, c_re = max(cands, key=lambda x: x)
 
         if top_p >= p_min and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
             cr_safe = max(1.01, c_re)
