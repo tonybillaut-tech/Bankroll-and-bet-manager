@@ -1,3 +1,4 @@
+import streamlit as st
 from ana_core import eval_match
 from algo_v5 import run_evolution
 from quant import evolve_quant
@@ -31,18 +32,62 @@ def get_refine_factor(res, dnb, target_lbl=None):
         return 0.50, "Cote Fraîche 50%"
     return (1.0, "Confirmé 3/3") if nb_v == 3 else ((0.75, "Confirmé 2/3 (75%)") if nb_v == 2 else (0.50, "Isolé 1/3 (50%)"))
 
-def run_top3_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, bar):
+def _norm_mot(name: str) -> str:
+    s = str(name or "").lower()
+    for tag, key in (("v4", "v4"), ("v5", "v5"), ("darwin", "v5"), ("v6", "v6"), ("quant", "v6"), ("v7", "v7"), ("symbolic", "v7"), ("apex", "v7"), ("v8", "v8"), ("oracle", "v8"), ("v9", "v9"), ("genesis", "v9"), ("tv2", "tv2"), ("tony (v2)", "tv2"), ("tony 2", "tv2")):
+        if tag in s:
+            return key
+    return s.replace("🛠️", "").strip()
+
+def _extract_custom_roi(ccfg) -> float:
+    if isinstance(ccfg, dict):
+        for k in ("roi_bt", "roi", "note_20", "score_20"):
+            if ccfg.get(k) is not None:
+                try:
+                    return float(ccfg[k])
+                except (TypeError, ValueError):
+                    pass
+    return 0.0
+
+def run_top3_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, bar, selected_moteur=None):
     sub = df[(df["HomeTeam"].isin([eq1, eq2])) | (df["AwayTeam"].isin([eq1, eq2]))].reset_index(drop=True)
     df_fit = sub if len(sub) >= 12 else df
     dg, qc, ac, oc = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params"), v4c.get("oracle_params")
     gn, tv2 = v4c.get("genesis_genes"), v4c.get("tony_v2_params")
+
     cands_m = [
         (float(v4c.get("roi_bt") or -999), "🤖 V4"), (float(v4c.get("darwin_roi") or -998), "🦖 V5"),
         (float(v4c.get("quant_roi") or -997), "⚛️ V6"), (float(v4c.get("apex_roi") or -996), "🧪 V7"),
         (float(v4c.get("oracle_roi") or -995), "🌌 V8"), (float(v4c.get("genesis_roi") or -994), "🧬 V9"),
         (float(v4c.get("tony_v2_roi") or -993), "🎯 Tv2"),
     ]
-    top3 = sorted(cands_m, reverse=True)[:3]
+    custom_algos = v4c.get("_user_custom_algos") if isinstance(v4c.get("_user_custom_algos"), dict) else {}
+    for cname, ccfg in custom_algos.items():
+        cands_m.append((_extract_custom_roi(ccfg), f"🛠️ {cname}"))
+
+    # Récupère le modèle actuellement sélectionné par l'utilisateur (y compris Labo IA)
+    sel_mot = selected_moteur or st.session_state.get("ana_moteur")
+    sel_key = _norm_mot(sel_mot) if sel_mot else ""
+
+    top3 = []
+    used_keys = set()
+    if sel_mot:
+        matched = next(((r, m) for r, m in cands_m if _norm_mot(m) == sel_key), None)
+        if matched:
+            top3.append(matched)
+        else:
+            top3.append((0.0, str(sel_mot)))
+        used_keys.add(sel_key)
+
+    # Complète avec les 2 autres meilleurs modèles de la ligue
+    for r, m in sorted(cands_m, key=lambda x: x[0], reverse=True):
+        k = _norm_mot(m)
+        if k not in used_keys:
+            top3.append((r, m))
+            used_keys.add(k)
+        if len(top3) == 3:
+            break
+
     names = [m for _, m in top3]
     if any(x in n for n in names for x in ("V5", "V7", "V8")):
         bar.progress(0.20, text="🦖 V5 Darwin...")
@@ -56,7 +101,7 @@ def run_top3_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, bar):
     if any("V9" in n for n in names):
         bar.progress(0.70, text="🧬 V9 Genesis...")
         gn, _, _ = evolve_genesis(df_fit, seed_genes=gn, n_pop=20, n_gen=12, mode="v9_adaptive")
-    if any("Tv2" in n for n in names):
+    if any(x in n for n in names for x in ("Tv2", "Tony (v2)", "Tony 2")):
         bar.progress(0.82, text="🎯 Tony v2...")
         tv2, _, _ = evolve_tony_v2(df_fit, seed_params=tv2, n_iter=12, n_gen_evo=6)
     meta_loc = {**v4c, "darwin_genes": dg, "quant_params": qc, "apex_params": ac, "oracle_params": oc, "genesis_genes": gn, "tony_v2_params": tv2}
@@ -73,3 +118,4 @@ def run_top3_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, bar):
         vbs = [(round(((cr / ct) - 1.0) * 100.0, 1), lbl) for lbl, ct, cr in cands if ((cr / ct) - 1.0) * 100.0 >= 5.0 and cr >= 1.40]
         out.append({"mot": name_m, "roi": roi_m, "p1": round(t1, 1), "pn": round(tn, 1), "p2": round(t2, 1), "vb": max(vbs, default=None), "n": len(df_fit)})
     return out
+
