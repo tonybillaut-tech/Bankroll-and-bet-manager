@@ -1,6 +1,12 @@
-import hashlib, hmac, importlib, inspect, pkgutil
+import hashlib, hmac, importlib, inspect, json, pkgutil
 import streamlit as st
 import streamlit.components.v1 as components
+
+if st.query_params.get("bg_poll") == "1":
+    from algo_studio_bg import get_studio_job_snapshot
+    st.markdown(f'<div id="ss-bg-json">{json.dumps(get_studio_job_snapshot())}</div>', unsafe_allow_html=True)
+    st.stop()
+
 from database import load_db, save_db
 from i18n import get_lang, render_lang_selector, t
 from moteur import get_cap
@@ -182,3 +188,4 @@ if str(user).lower() == "frexitony":
 
 sync_url_params()
 render_footer()
+
