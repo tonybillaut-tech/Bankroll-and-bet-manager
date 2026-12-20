@@ -2,66 +2,7 @@ import re
 import numpy as np
 import pandas as pd
 from sizing import PROB_MIN_PCT, COTE_MIN, COTE_MAX
-from tony_v2_features import fit_and_predict_tv2_ml
-
-DEF_TONY_V2 = (11, 6, 1.00, 1.00)
-
-def count_vnd(sub: pd.DataFrame, team: str) -> tuple[int, int, int]:
-    v = n = d = 0
-    for _, r in sub.iterrows():
-        res = r.get("FTR")
-        if res not in ("H", "D", "A"):
-            continue
-        if r.get("HomeTeam") == team:
-            if res == "H":
-                v += 1
-            elif res == "D":
-                n += 1
-            else:
-                d += 1
-        elif r.get("AwayTeam") == team:
-            if res == "A":
-                v += 1
-            elif res == "D":
-                n += 1
-            else:
-                d += 1
-    return v, n, d
-
-def tony_v2_raw(sub: pd.DataFrame, eq1: str, eq2: str, params) -> tuple[float, float, float, dict]:
-    n_gen = int(round(max(8, min(16, params[0]))))
-    n_loc = int(round(max(4, min(8, params[1]))))
-    w_ter = float(max(0.50, min(1.30, params[2])))
-    w_nul = float(max(0.80, min(1.25, params[3])))
-
-    g1_df = sub[(sub["HomeTeam"] == eq1) | (sub["AwayTeam"] == eq1)].tail(n_gen)
-    g2_df = sub[(sub["HomeTeam"] == eq2) | (sub["AwayTeam"] == eq2)].tail(n_gen)
-    v1, n1, d1 = count_vnd(g1_df, eq1)
-    v2, n2, d2 = count_vnd(g2_df, eq2)
-
-    dom1_df = sub[sub["HomeTeam"] == eq1].tail(n_loc)
-    ext2_df = sub[sub["AwayTeam"] == eq2].tail(n_loc)
-    vd1, nd1, dd1 = count_vnd(dom1_df, eq1)
-    ve2, ne2, de2 = count_vnd(ext2_df, eq2)
-
-    p1, pn, p2, mode_tag = fit_and_predict_tv2_ml(sub, eq1, eq2, n_gen, n_loc, w_ter, w_nul)
-    if mode_tag == "fallback":
-        t1_v = max(0.2, float(v1 + d2 + vd1 + de2) * w_ter)
-        t1_n = max(0.2, float(n1 + n2 + nd1 + ne2) * w_nul)
-        t1_d = max(0.2, float(v2 + d1 + ve2 + dd1) / max(0.6, w_ter))
-        tot = t1_v + t1_n + t1_d
-        p1, pn, p2 = t1_v / tot, t1_n / tot, t1_d / tot
-
-    det = {
-        "params": (n_gen, n_loc, round(w_ter, 2), round(w_nul, 2)),
-        "mode": mode_tag,
-        "general_1": (v1, n1, d1),
-        "general_2": (v2, n2, d2),
-        "domicile_1": (vd1, nd1, dd1),
-        "exterieur_2": (ve2, ne2, de2),
-        "total_3": (round(p1 * 10, 2), round(pn * 10, 2), round(p2 * 10, 2)),
-    }
-    return p1, pn, p2, det
+from tony_v2_raw import DEF_TONY_V2, count_vnd, tony_v2_fast_vnd, tony_v2_raw
 
 def _extract_real_league_bets(db: dict, league_code: str) -> list:
     if not isinstance(db, dict) or not league_code:
@@ -94,7 +35,7 @@ def _eval_tony_candidate(df_sub: pd.DataFrame, start_idx: int, end_idx: int, par
         if ftr not in ("H", "D", "A"):
             continue
         c1_o, cn_o, c2_o = (float(row["B365H"]), float(row["B365D"]), float(row["B365A"])) if has_odds else (2.25, 3.30, 3.10)
-        p1, pn, p2, _ = tony_v2_raw(df_sub.iloc[:i], h, aw, params)
+        p1, pn, p2, _ = tony_v2_fast_vnd(df_sub.iloc[:i], h, aw, params)
         cands = [("H", p1 * 100.0, 1.0 / max(0.01, p1), c1_o), ("D", pn * 100.0, 1.0 / max(0.01, pn), cn_o), ("A", p2 * 100.0, 1.0 / max(0.01, p2), c2_o)]
         top_side, top_p, c_th, c_re = max(cands, key=lambda x: x[1])
         if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX and cap > 1.0:
@@ -117,7 +58,7 @@ def _eval_tony_candidate(df_sub: pd.DataFrame, start_idx: int, end_idx: int, par
             cut = int(m_hist.index[-1])
             ftr_r = str(m_hist.iloc[-1].get("FTR", ""))
             if ftr_r in ("H", "D", "A") and cut >= 15:
-                p1, pn, p2, _ = tony_v2_raw(df_sub.iloc[:cut], eq1, eq2, params)
+                p1, pn, p2, _ = tony_v2_fast_vnd(df_sub.iloc[:cut], eq1, eq2, params)
                 top_side, top_p, c_re = max([("H", p1 * 100.0, c1_r), ("D", pn * 100.0, cn_r), ("A", p2 * 100.0, c2_r)], key=lambda x: x[1])
                 if top_p >= PROB_MIN_PCT and COTE_MIN <= c_re <= COTE_MAX:
                     real_bonus += 6.0 if ftr_r == top_side else -4.0
@@ -142,7 +83,7 @@ def evolve_tony_v2(df: pd.DataFrame, seed_params=None, n_iter: int = 24, n_gen_e
     if seed_params and len(seed_params) == 4:
         pop.append([int(round(seed_params[0])), int(round(seed_params[1])), float(seed_params[2]), float(seed_params[3])])
 
-    pop_size = max(10, min(16, int(n_iter)))
+    pop_size = max(12, int(n_iter))
     while len(pop) < pop_size:
         pop.append([int(rng.integers(8, 17)), int(rng.integers(4, 9)), round(float(np.clip(rng.normal(1.0, 0.16), 0.50, 1.30)), 3), round(float(np.clip(rng.normal(1.0, 0.10), 0.80, 1.25)), 3)])
 
@@ -156,7 +97,7 @@ def evolve_tony_v2(df: pd.DataFrame, seed_params=None, n_iter: int = 24, n_gen_e
             cache_scores[key] = _eval_tony_candidate(sub, start_tr, split_idx, key, has_odds, real_bets)[0]
         return cache_scores[key]
 
-    for _ in range(max(1, min(6, int(n_gen_evo)))):
+    for _ in range(max(1, int(n_gen_evo))):
         scored = sorted([(_get_tr_score(ind), ind) for ind in pop], key=lambda x: x[0], reverse=True)
         elites = [list(ind) for _, ind in scored[:4]]
         next_pop = [list(e) for e in elites]
@@ -177,7 +118,7 @@ def evolve_tony_v2(df: pd.DataFrame, seed_params=None, n_iter: int = 24, n_gen_e
         pop = next_pop
 
     scored_final = sorted([(_get_tr_score(ind), ind) for ind in pop], key=lambda x: x[0], reverse=True)
-    top_pool = [ind for _, ind in scored_final[:4]]
+    top_pool = [ind for _, ind in scored_final[:5]]
     if list(DEF_TONY_V2) not in top_pool:
         top_pool.append(list(DEF_TONY_V2))
 
