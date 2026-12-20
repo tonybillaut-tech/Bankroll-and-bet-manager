@@ -1,9 +1,9 @@
+import math
 import streamlit as st
 import pandas as pd
 from custom_algo import DEFAULT_GENES, FORMULA_LABELS
 from algo_studio_io import persist_custom_algos, render_json_box
 from algo_studio_evo import archive_version_before_save, render_rollback_box
-
 
 def clamp_val(val, lo, hi, default):
     try:
@@ -11,7 +11,6 @@ def clamp_val(val, lo, hi, default):
         return v if lo <= v <= hi else default
     except (TypeError, ValueError):
         return default
-
 
 def apply_genes_to_state(g: dict):
     f_code = str(g.get("formula", "hybrid"))
@@ -23,12 +22,31 @@ def apply_genes_to_state(g: dict):
     st.session_state["st_dec"] = clamp_val(g.get("decay"), 0.85, 1.00, 0.94)
     st.session_state["st_minp"] = clamp_val(g.get("min_prob"), 45.0, 65.0, 50.0)
 
-
 def reset_studio_fields(fr: bool):
     st.session_state["_st_loaded_name"] = ""
     st.session_state["st_algo_name"] = "Mon Modèle #1" if fr else "My Model #1"
     apply_genes_to_state(DEFAULT_GENES)
 
+def _compute_model_grade_20(stats: dict, total_matches: int) -> float:
+    """
+    Calcule une note objective sur 20 combinant sélectivité, taux de réussite et ROI :
+    I = sqrt(paris / matchs) * (wr / 100) * max(0, roi)
+    Note /20 = 20 * I / (I + 6)
+    """
+    if not isinstance(stats, dict) or total_matches <= 0:
+        return 0.0
+    paris = int(stats.get("paris", 0) or 0)
+    if paris < 5:
+        return 0.0
+    wr = max(0.0, float(stats.get("wr", 0.0) or 0.0))
+    roi = max(0.0, float(stats.get("roi", 0.0) or 0.0))
+    if roi <= 0.0 or wr <= 0.0:
+        return 0.0
+
+    selectivity = min(1.0, paris / float(total_matches))
+    raw_index = math.sqrt(selectivity) * (wr / 100.0) * roi
+    grade = 20.0 * (raw_index / (raw_index + 6.0))
+    return round(min(20.0, max(0.0, grade)), 1)
 
 def _render_bk_svg_chart(m_nm: str, bkr: dict):
     """Trace une courbe SVG statique 100% verrouillée au toucher mobile (zéro dépendance)."""
@@ -84,20 +102,24 @@ def _render_bk_svg_chart(m_nm: str, bkr: dict):
     """
     st.markdown(svg, unsafe_allow_html=True)
 
-
 def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, algo_name: str, genes_cur: dict, sub_save: bool, opt_new: str, fr: bool):
     if isinstance(st.session_state.get("st_last_bk"), tuple):
         m_nm, bkr = st.session_state["st_last_bk"]
         with st.container(border=True):
-            if not bkr or bkr.get("valid_matches", 0) == 0:
+            valid_m = int((bkr or {}).get("valid_matches", 0) or 0)
+            if not bkr or valid_m == 0:
                 st.info("Aucun match terminé avec 3 cotes trouvé dans ta bankroll." if fr else "No settled matches with 3 odds found in your bankroll.")
             else:
-                st.caption(f"📋 **{'Duel sur tes' if fr else 'Benchmark on your'} {bkr['valid_matches']} {'derniers matchs réels' if fr else 'latest real matches'}**")
+                g_cu = _compute_model_grade_20(bkr["custom"], valid_m)
+                g_t1 = _compute_model_grade_20(bkr["tony1"], valid_m)
+                g_v4 = _compute_model_grade_20(bkr["v4"], valid_m)
+
+                st.caption(f"📋 **{'Duel sur tes' if fr else 'Benchmark on your'} {valid_m} {'derniers matchs réels' if fr else 'latest real matches'}**")
                 df_cmp = pd.DataFrame([
-                    {"Modèle" if fr else "Model": f"🛠️ {m_nm}", "Paris" if fr else "Bets": bkr["custom"]["paris"], "%": f"{bkr['custom']['wr']:.0f}%", "ROI (%)": bkr["custom"]["roi"], "Gain (€)": bkr["custom"]["gain"]},
-                    {"Modèle" if fr else "Model": "📐 Tony (v1)", "Paris" if fr else "Bets": bkr["tony1"]["paris"], "%": f"{bkr['tony1']['wr']:.0f}%", "ROI (%)": bkr["tony1"]["roi"], "Gain (€)": bkr["tony1"]["gain"]},
-                    {"Modèle" if fr else "Model": "🤖 V4 Méta-IA", "Paris" if fr else "Bets": bkr["v4"]["paris"], "%": f"{bkr['v4']['wr']:.0f}%", "ROI (%)": bkr["v4"]["roi"], "Gain (€)": bkr["v4"]["gain"]},
-                ]).sort_values(by="Gain (€)", ascending=False)
+                    {"Modèle" if fr else "Model": f"🛠️ {m_nm}", "Note /20" if fr else "Score /20": f"{g_cu:.1f}", "Paris" if fr else "Bets": bkr["custom"]["paris"], "%": f"{bkr['custom']['wr']:.0f}%", "ROI (%)": bkr["custom"]["roi"], "Gain (€)": bkr["custom"]["gain"]},
+                    {"Modèle" if fr else "Model": "📐 Tony (v1)", "Note /20" if fr else "Score /20": f"{g_t1:.1f}", "Paris" if fr else "Bets": bkr["tony1"]["paris"], "%": f"{bkr['tony1']['wr']:.0f}%", "ROI (%)": bkr["tony1"]["roi"], "Gain (€)": bkr["tony1"]["gain"]},
+                    {"Modèle" if fr else "Model": "🤖 V4 Méta-IA", "Note /20" if fr else "Score /20": f"{g_v4:.1f}", "Paris" if fr else "Bets": bkr["v4"]["paris"], "%": f"{bkr['v4']['wr']:.0f}%", "ROI (%)": bkr["v4"]["roi"], "Gain (€)": bkr["v4"]["gain"]},
+                ]).sort_values(by=["Gain (€)", "Note /20" if fr else "Score /20"], ascending=False)
                 st.dataframe(df_cmp, use_container_width=True, hide_index=True)
 
                 _render_bk_svg_chart(m_nm, bkr)
@@ -106,10 +128,12 @@ def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, al
                 if isinstance(base, dict) and base.get("valid_matches", 0) > 0 and base is not bkr:
                     d_gain = round(bkr["custom"]["gain"] - base["custom"]["gain"], 2)
                     d_roi = round(bkr["custom"]["roi"] - base["custom"]["roi"], 1)
+                    g_base = _compute_model_grade_20(base["custom"], int(base["valid_matches"]))
+                    d_grade = round(g_cu - g_base, 1)
                     if d_gain > 0 or d_roi > 0:
-                        st.success(f"📈 **Progression vs Étape 1 :** {d_gain:+.2f} € ({d_roi:+.1f}% ROI)")
+                        st.success(f"📈 **Progression vs Étape 1 :** {d_gain:+.2f} € ({d_roi:+.1f}% ROI • {d_grade:+.1f} pts /20)")
                     elif d_gain < 0 or d_roi < 0:
-                        st.warning(f"📉 **Évolution vs Étape 1 :** {d_gain:+.2f} € ({d_roi:+.1f}% ROI)")
+                        st.warning(f"📉 **Évolution vs Étape 1 :** {d_gain:+.2f} € ({d_roi:+.1f}% ROI • {d_grade:+.1f} pts /20)")
 
     if isinstance(st.session_state.get("st_last_bt"), tuple):
         lg_b, rb = st.session_state["st_last_bt"]
