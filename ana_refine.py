@@ -7,7 +7,7 @@ def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
     btn_txt = f"🔬 Entraîner & Affiner le Top 3 IA sur {eq1} vs {eq2}" if fr else f"🔬 Train & Fine-Tune Top 3 AI on {eq1} vs {eq2}"
     if st.button(btn_txt, key="btn_ref_t3", use_container_width=True):
         bar = st.progress(0.05, text=f"📂 Extraction ({eq1} & {eq2})..." if fr else f"📂 Extracting ({eq1} & {eq2})...")
-        res["ref"] = run_top3_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, bar)
+        res["ref"] = run_top3_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, bar, selected_moteur=res.get("moteur"))
         bar.empty()
         st.rerun()
 
@@ -24,7 +24,8 @@ def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
             votes = {}
             for it in res["ref"]:
                 v_txt = f"💎 **{it['vb'][1]}** *(+{it['vb'][0]}%)*" if it["vb"] else ("🛡️ Abstention" if fr else "🛡️ No Bet")
-                st.write(f"• **{it['mot']}** *(ROI {it['roi']:+.1f}%)* : {it['p1']}% / {it['pn']}% / {it['p2']}% → {v_txt}")
+                meta_lbl = it.get("roi_lbl") or f"ROI {it['roi']:+.1f}%"
+                st.write(f"• **{it['mot']}** *({meta_lbl})* : {it['p1']}% / {it['pn']}% / {it['p2']}% → {v_txt}")
                 if it["vb"]:
                     votes[it["vb"][1]] = votes.get(it["vb"][1], 0) + 1
             if not votes:
@@ -43,3 +44,4 @@ def render_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, res):
                     st.success(f"✅ **Signal Confirmé ({nb_v}/3)** sur **{top_lbl}** → Confiance Kelly : **{coef}%**.")
                 else:
                     st.warning(f"⚠️ **Signal Isolé (1/3)** sur **{top_lbl}** → Mise prudente à **50%**.")
+
