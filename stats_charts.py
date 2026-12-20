@@ -24,18 +24,43 @@ def get_clv(p: dict):
 
 def render_bankroll_chart(courbe: list, cap_dep: float, fr: bool):
     vals = [float(x) for x in courbe]
-    try:
-        import plotly.graph_objects as go
-        color = "#10b981" if vals[-1] >= cap_dep else "#ef4444"
-        fill = "rgba(16,185,129,0.16)" if vals[-1] >= cap_dep else "rgba(239,68,68,0.16)"
-        fig = go.Figure()
-        fig.add_hline(y=cap_dep, line_dash="dot", line_color="rgba(148,163,184,0.45)", line_width=1)
-        fig.add_trace(go.Scatter(x=list(range(len(vals))), y=vals, mode="lines+markers", line=dict(color=color, width=2.4), marker=dict(size=4, color=color), fill="tozeroy", fillcolor=fill))
-        fig.update_layout(height=190, margin=dict(l=8, r=8, t=8, b=8), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(15,23,42,0.55)", showlegend=False, dragmode=False, xaxis=dict(fixedrange=True, showgrid=False, tickfont=dict(color="#94a3b8", size=10)), yaxis=dict(fixedrange=True, gridcolor="rgba(148,163,184,0.12)", tickfont=dict(color="#94a3b8", size=10), ticksuffix=" €"))
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False, "staticPlot": True})
-    except Exception:
-        col_cap = "Capital (€)" if fr else "Bankroll (€)"
-        st.line_chart(pd.DataFrame({col_cap: vals}), use_container_width=True)
+    if len(vals) < 2:
+        return
+    w, h, pad_x, pad_y = 600, 170, 16, 18
+    vmin, vmax = min(min(vals), cap_dep), max(max(vals), cap_dep)
+    span = (vmax - vmin) or 1.0
+    n = len(vals) - 1
+
+    def _xy(i, v):
+        x = pad_x + (i / max(1, n)) * (w - 2 * pad_x)
+        y = h - pad_y - ((v - vmin) / span) * (h - 2 * pad_y)
+        return round(x, 1), round(y, 1)
+
+    pts = [_xy(i, v) for i, v in enumerate(vals)]
+    poly = " ".join(f"{x},{y}" for x, y in pts)
+    area = f"{pts[0][0]},{h - pad_y} {poly} {pts[-1][0]},{h - pad_y}"
+    _, y_base = _xy(0, cap_dep)
+    is_pos = vals[-1] >= cap_dep
+    color = "#10b981" if is_pos else "#ef4444"
+    fill = "rgba(16,185,129,0.18)" if is_pos else "rgba(239,68,68,0.18)"
+    lbl_start = f"{cap_dep:.1f} €"
+    lbl_end = f"{vals[-1]:.2f} €"
+
+    svg = f"""
+    <div style="background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.16);border-radius:10px;padding:8px 10px;margin:6px 0 12px 0;">
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:#94a3b8;margin-bottom:4px;">
+        <span>{'Départ' if fr else 'Start'} : <b style="color:#e2e8f0">{lbl_start}</b></span>
+        <span>{'Actuel' if fr else 'Current'} : <b style="color:{color}">{lbl_end}</b></span>
+      </div>
+      <svg viewBox="0 0 {w} {h}" style="width:100%;height:140px;display:block;overflow:visible;">
+        <line x1="{pad_x}" y1="{y_base}" x2="{w - pad_x}" y2="{y_base}" stroke="rgba(148,163,184,0.45)" stroke-width="1.2" stroke-dasharray="4,4"/>
+        <polygon points="{area}" fill="{fill}"/>
+        <polyline points="{poly}" fill="none" stroke="{color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="{pts[-1][0]}" cy="{pts[-1][1]}" r="4.5" fill="{color}"/>
+      </svg>
+    </div>
+    """
+    st.markdown(svg, unsafe_allow_html=True)
 
 def render_duel_10(paris_hu: list, paris_ia: list, fr: bool):
     done_h = [p for p in paris_hu if any(k in str(p.get("Statut", "")) for k in ("✅", "Gagné", "❌", "Perdu"))][-10:]
