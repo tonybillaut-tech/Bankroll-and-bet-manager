@@ -10,7 +10,6 @@ from algo_studio_evo import render_candidate_banner
 from algo_studio_res import clamp_val, apply_genes_to_state, reset_studio_fields, render_studio_results_and_actions
 from algo_studio_steps import pick_no_kb, render_workflow_steps
 
-
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Laboratoire IA & Optimisation" if fr else "### 🧬 AI Lab & Auto-Optimization")
     st.caption(
@@ -83,7 +82,9 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         launch_studio_job("bk_init", db, u_data, lig_test, algo_name, genes_cur, fr)
         st.rerun()
     elif act["sub_opt"] and not is_running:
-        if lig_test == act["opt_csv_label"]:
+        if lig_test == act["opt_bench_label"]:
+            mode_opt, target_lig = "opt_bench", lig_test
+        elif lig_test == act["opt_csv_label"]:
             mode_opt, target_lig = "opt_csv", st.session_state.get("st_custom_csv_name", "CSV")
         elif lig_test == act["opt_bk_label"]:
             mode_opt, target_lig = "opt_bk", lig_test
