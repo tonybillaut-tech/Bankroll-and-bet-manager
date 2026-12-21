@@ -2,7 +2,6 @@ import pandas as pd
 import streamlit as st
 from moteur import CHAMPIONNATS
 
-
 def pick_no_kb(titre: str, opts: list, key: str) -> str:
     if key not in st.session_state or st.session_state[key] not in opts:
         st.session_state[key] = opts[0]
@@ -14,7 +13,6 @@ def pick_no_kb(titre: str, opts: list, key: str) -> str:
                 st.session_state[key] = op
                 st.rerun()
     return st.session_state[key]
-
 
 def render_step_header(num: str, title: str, state: str, fr: bool):
     if state == "active":
@@ -37,13 +35,13 @@ def render_step_header(num: str, title: str, state: str, fr: bool):
         unsafe_allow_html=True,
     )
 
-
 def render_workflow_steps(is_running: bool, fr: bool) -> dict:
     has_base = bool(st.session_state.get("st_bk_baseline"))
     has_opt = bool(st.session_state.get("st_last_bt"))
     cur_step = 3 if has_opt else (2 if has_base else 1)
 
     opt_bk_label = "📋 Ma Bankroll réelle (Multi-ligues)" if fr else "📋 My Real Bankroll (Multi-league)"
+    opt_bench_label = "🎲 Multi-Ligues Étalon (Anti-Overfitting)" if fr else "🎲 Random Benchmark Leagues (Anti-Overfitting)"
     opt_csv_label = "📁 Fichier CSV personnalisé" if fr else "📁 Custom CSV File"
 
     with st.container(border=True):
@@ -55,8 +53,15 @@ def render_workflow_steps(is_running: bool, fr: bool) -> dict:
 
         render_step_header("2️⃣", "Lancer l'Auto-Optimisation IA" if fr else "Run AI Auto-Optimization", "active" if cur_step == 2 else ("done" if cur_step > 2 else "pending"), fr)
         st.caption("L'IA explore toutes les formules mathématiques et paramètres pour trouver le meilleur compromis." if fr else "The AI explores all math formulas and parameters to find the best trade-off.")
-        cal_opts = [opt_bk_label] + list(CHAMPIONNATS.keys()) + [opt_csv_label]
+        cal_opts = [opt_bench_label, opt_bk_label] + list(CHAMPIONNATS.keys()) + [opt_csv_label]
         lig_test = pick_no_kb("🎯 Terrain d'entraînement" if fr else "🎯 Training ground", cal_opts, "st_test_lig")
+
+        if lig_test == opt_bench_label:
+            st.caption(
+                "🛡️ Tire au sort 4 championnats variés et pénalise l'instabilité pour forger un modèle généralisable."
+                if fr else
+                "🛡️ Randomly samples 4 diverse leagues and penalizes variance to forge a generalizable model."
+            )
 
         csv_ready = True
         if lig_test == opt_csv_label:
@@ -96,5 +101,6 @@ def render_workflow_steps(is_running: bool, fr: bool) -> dict:
         "sub_save": sub_save,
         "lig_test": lig_test,
         "opt_bk_label": opt_bk_label,
+        "opt_bench_label": opt_bench_label,
         "opt_csv_label": opt_csv_label,
     }
