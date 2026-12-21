@@ -1,6 +1,7 @@
 import html
 import json
 import threading
+import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit.runtime.scriptrunner import add_script_run_ctx
@@ -9,13 +10,58 @@ from algo_studio_lab import optimize_custom_algo
 from algo_studio_bk import optimize_on_bankroll, replay_custom_on_bankroll
 from algo_studio_res import apply_genes_to_state
 
+
+def _normalize_custom_csv(df: pd.DataFrame) -> pd.DataFrame:
+    """Harmonise les colonnes d'un CSV externe pour le moteur de backtest."""
+    if not isinstance(df, pd.DataFrame) or df.empty:
+        raise ValueError("Le fichier CSV est vide.")
+    out = df.copy()
+    out.columns = [str(c).strip() for c in out.columns]
+    col_map = {
+        "Domicile": "HomeTeam", "Home": "HomeTeam", "EquipeDom": "HomeTeam",
+        "Exterieur": "AwayTeam", "Extérieur": "AwayTeam", "Away": "AwayTeam", "EquipeExt": "AwayTeam",
+        "ButsDom": "FTHG", "HG": "FTHG", "ScoreDom": "FTHG",
+        "ButsExt": "FTAG", "AG": "FTAG", "ScoreExt": "FTAG",
+        "Resultat": "FTR", "Résultat": "FTR", "Res": "FTR",
+        "Cote1": "B365H", "Odds1": "B365H", "AvgH": "B365H", "PSH": "B365H",
+        "CoteN": "B365D", "CoteX": "B365D", "OddsX": "B365D", "AvgD": "B365D", "PSD": "B365D",
+        "Cote2": "B365A", "Odds2": "B365A", "AvgA": "B365A", "PSA": "B365A",
+    }
+    for src, dst in col_map.items():
+        if src in out.columns and dst not in out.columns:
+            out[dst] = out[src]
+
+    req = ["HomeTeam", "AwayTeam", "FTHG", "FTAG"]
+    missing = [c for c in req if c not in out.columns]
+    if missing:
+        raise ValueError(f"Colonnes manquantes dans le CSV : {', '.join(missing)}")
+
+    out["FTHG"] = pd.to_numeric(out["FTHG"], errors="coerce")
+    out["FTAG"] = pd.to_numeric(out["FTAG"], errors="coerce")
+    out = out.dropna(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).copy()
+    if len(out) < 20:
+        raise ValueError("Pas assez de matchs valides dans le CSV (minimum 20 requis).")
+
+    if "FTR" not in out.columns:
+        out["FTR"] = out.apply(
+            lambda r: "H" if r["FTHG"] > r["FTAG"] else ("A" if r["FTAG"] > r["FTHG"] else "D"),
+            axis=1,
+        )
+    if "Date" in out.columns:
+        out["Date"] = pd.to_datetime(out["Date"], dayfirst=True, errors="coerce")
+        out = out.sort_values("Date", na_position="last")
+    return out.reset_index(drop=True)
+
+
 @st.cache_resource
 def _studio_jobs() -> dict:
     return {}
 
+
 def is_studio_job_running() -> bool:
     cur = _studio_jobs().get("active")
     return bool(isinstance(cur, dict) and cur.get("run"))
+
 
 def get_studio_job_snapshot() -> dict:
     cur = _studio_jobs().get("active")
@@ -27,11 +73,13 @@ def get_studio_job_snapshot() -> dict:
         "msg": str(cur.get("msg") or ""),
     }
 
+
 def _full_rerun():
     try:
         st.rerun(scope="app")
     except TypeError:
         st.rerun()
+
 
 def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo_name: str, genes_cur: dict, fr: bool):
     jobs = _studio_jobs()
@@ -57,6 +105,14 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
             job["run"] = False
             job["err"] = str(e)
             return
+    elif job_type == "opt_csv":
+        try:
+            raw_csv = st.session_state.get("st_custom_csv_df")
+            preloaded_df = _normalize_custom_csv(raw_csv)
+        except Exception as e:
+            job["run"] = False
+            job["err"] = str(e)
+            return
 
     def _worker():
         try:
@@ -64,7 +120,7 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
                 job["pct"] = max(5, min(99, int(p * 100)))
                 job["msg"] = msg
 
-            if job_type == "opt":
+            if job_type in ("opt", "opt_csv"):
                 best_g, oos_r = optimize_custom_algo(preloaded_df, genes_cur, n_iter=36, on_progress=_on_prog)
                 job["res"] = {"best_g": best_g, "oos_r": oos_r, "lig": lig_test, "name": algo_name}
             elif job_type == "opt_bk":
@@ -86,6 +142,7 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
     add_script_run_ctx(t)
     t.start()
 
+
 def finalize_studio_job_if_done(fr: bool):
     jobs = _studio_jobs()
     cur = jobs.get("active")
@@ -98,11 +155,15 @@ def finalize_studio_job_if_done(fr: bool):
     res = cur.pop("res", None)
     if isinstance(res, dict):
         jtype = cur.get("type")
-        if jtype in ("opt", "opt_bk"):
+        if jtype in ("opt", "opt_bk", "opt_csv"):
             st.session_state["st_algo_name"] = res["name"]
             apply_genes_to_state(res["best_g"])
             st.session_state["st_last_bt"] = (res["lig"], res["oos_r"])
-            st.session_state["_st_flash"] = "✨ Optimisation terminée ! Passe à l'étape 3 pour valider sur ta bankroll." if fr else "✨ Optimization complete! Proceed to Step 3 to validate on your bankroll."
+            st.session_state["_st_flash"] = (
+                "✨ Optimisation terminée ! Passe à l'étape 3 pour valider sur ta bankroll."
+                if fr else
+                "✨ Optimization complete! Proceed to Step 3 to validate on your bankroll."
+            )
         elif jtype == "bk_init":
             st.session_state["st_bk_baseline"] = res["bk_res"]
             st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
@@ -110,6 +171,7 @@ def finalize_studio_job_if_done(fr: bool):
             st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
         jobs.pop("active", None)
         _full_rerun()
+
 
 @st.fragment(run_every=1.5)
 def _sync_progress_dom(fr: bool):
@@ -140,6 +202,7 @@ def _sync_progress_dom(fr: bool):
         height=0,
         width=0,
     )
+
 
 def poll_studio_job(fr: bool):
     """Affiche la barre statique une seule fois et pilote sa progression via _sync_progress_dom."""
