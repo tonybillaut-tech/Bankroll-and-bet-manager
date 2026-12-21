@@ -89,7 +89,7 @@ def _extract_custom_meta(ccfg) -> tuple[float, str]:
 
 def run_top3_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, bar, selected_moteur=None):
     sub = df[(df["HomeTeam"].isin([eq1, eq2])) | (df["AwayTeam"].isin([eq1, eq2]))].reset_index(drop=True)
-    df_fit = sub if len(sub) >= 12 else df
+    df_fit = sub if len(sub) >= 16 else df
     dg, qc, ac, oc = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params"), v4c.get("oracle_params")
     gn, tv2 = v4c.get("genesis_genes"), v4c.get("tony_v2_params")
 
@@ -132,28 +132,52 @@ def run_top3_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, bar, selected_moteur=Non
     names = [m for _, m, _ in top3]
     if any(x in n for n in names for x in ("V5", "V7", "V8")):
         bar.progress(0.20, text="🦖 V5 Darwin...")
-        dg, _ = run_evolution(df_fit, n_pop=20, n_gen=12, seed_genome=dg)
+        try:
+            dg, _ = run_evolution(df_fit, n_pop=16, n_gen=10, seed_genome=dg)
+        except Exception:
+            pass
     if any(x in n for n in names for x in ("V6", "V7", "V8")):
         bar.progress(0.38, text="⚛️ V6 Quant...")
-        qc, _, _ = evolve_quant(df_fit, seed_params=qc, n_iter=15)
+        try:
+            qc, _, _ = evolve_quant(df_fit, seed_params=qc, n_iter=10)
+        except Exception:
+            pass
     if any(x in n for n in names for x in ("V7", "V8")):
         bar.progress(0.55, text="🧪 V7 Symbolic...")
-        ac, _, _ = evolve_apex(df_fit, darwin_genes=dg, quant_params=qc, seed_apex=ac, n_iter=15)
+        try:
+            ac, _, _ = evolve_apex(df_fit, darwin_genes=dg, quant_params=qc, seed_apex=ac, n_iter=10)
+        except Exception:
+            pass
     if any("V9" in n for n in names):
         bar.progress(0.70, text="🧬 V9 Genesis...")
-        gn, _, _ = evolve_genesis(df_fit, seed_genes=gn, n_pop=20, n_gen=12, mode="v9_adaptive")
+        try:
+            gn, _, _ = evolve_genesis(df_fit, seed_genes=gn, n_pop=16, n_gen=10, mode="v9_adaptive")
+        except Exception:
+            pass
     if any(x in n for n in names for x in ("Tv2", "Tony (v2)", "Tony 2")):
         bar.progress(0.82, text="🎯 Tony v2...")
-        tv2, _, _ = evolve_tony_v2(df_fit, seed_params=tv2, n_iter=12, n_gen_evo=6)
+        try:
+            tv2, _, _ = evolve_tony_v2(df_fit, seed_params=tv2, n_iter=10, n_gen_evo=5)
+        except Exception:
+            pass
+
     meta_loc = {**v4c, "darwin_genes": dg, "quant_params": qc, "apex_params": ac, "oracle_params": oc, "genesis_genes": gn, "tony_v2_params": tv2}
     if any("V8" in n for n in names):
         bar.progress(0.90, text="🌌 V8 Oracle...")
-        oc, _, _ = evolve_oracle(df_fit, v4c=meta_loc, seed_oracle=oc, n_iter=15)
-        meta_loc["oracle_params"] = oc
+        try:
+            if not isinstance(oc, dict) or not oc:
+                oc, _, _ = evolve_oracle(df_fit, v4c=meta_loc, seed_oracle=oc, n_iter=4)
+                meta_loc["oracle_params"] = oc
+        except Exception:
+            pass
 
+    bar.progress(0.96, text="⚖️ Synthèse Top 3...")
     out = []
     for roi_m, name_m, badge_m in top3:
-        t1, tn, t2, _, _, _ = eval_match(name_m, df, eq1, eq2, c1, cn, c2, dg, qc, ac, meta_loc)
+        try:
+            t1, tn, t2, _, _, _ = eval_match(name_m, df, eq1, eq2, c1, cn, c2, dg, qc, ac, meta_loc)
+        except Exception:
+            continue
         tot = max(1.0, t1 + tn + t2)
         cands = [(f"1 DNB ({eq1})", 1.0 + t2/max(1.0, t1), c1*(cn-1)/cn), (f"2 DNB ({eq2})", 1.0 + t1/max(1.0, t2), c2*(cn-1)/cn)] if dnb else [(f"Victoire {eq1} (1)", tot/max(1.0, t1), c1), ("Match Nul (N)", tot/max(1.0, tn), cn), (f"Victoire {eq2} (2)", tot/max(1.0, t2), c2)]
         vbs = [(round(((cr / ct) - 1.0) * 100.0, 1), lbl) for lbl, ct, cr in cands if ((cr / ct) - 1.0) * 100.0 >= 5.0 and cr >= 1.40]
@@ -168,3 +192,4 @@ def run_top3_refine(df, eq1, eq2, c1, cn, c2, dnb, v4c, bar, selected_moteur=Non
             "n": len(df_fit),
         })
     return out
+
