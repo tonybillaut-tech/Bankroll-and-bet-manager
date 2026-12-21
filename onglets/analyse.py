@@ -1,9 +1,9 @@
-import time, streamlit as st, pandas as pd
+import importlib, time, streamlit as st, pandas as pd
 from database import load_db, save_db
 from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
 from ana_core import pick_opt, eval_match
 from ana_cup import render_cup
-from ana_view import render_ana_result
+import ana_blocks, ana_view
 from ana_ui import inject_analyse_css
 from ana_algo_picker import select_analysis_algo
 from ocr_cotes import match_teams_in_league, scan_bookmaker_image, render_ocr_box
@@ -19,6 +19,8 @@ def _dd_factor(u):
     return (0.5 if (dd_on and st_k >= 3) else 1.0), st_k
 
 def render_analyse(*args):
+    importlib.reload(ana_blocks)
+    importlib.reload(ana_view)
     fr, db = (get_lang() == "fr"), load_db()
     user, is_pro_f, cap_arg = "", False, None
     if len(args) >= 2 and isinstance(args[1], str) and args[1].strip():
@@ -144,7 +146,7 @@ def render_analyse(*args):
 
     res = st.session_state.get("last_ana")
     if isinstance(res, dict) and res.get("eq1") == eq1 and res.get("eq2") == eq2:
-        render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
+        ana_view.render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
         flash_after = st.session_state.pop("flash_msg", None)
         if flash_after:
             st.toast(flash_after, icon="✅")
