@@ -33,12 +33,21 @@ def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, al
         with st.container(border=True):
             valid_m = int((bkr or {}).get("valid_matches", 0) or 0)
             if not bkr or valid_m == 0:
-                st.info("Aucun match terminé avec 3 cotes trouvé dans ta bankroll." if fr else "No settled matches with 3 odds found in your bankroll.")
+                st.info("Aucun match terminé trouvé pour l'évaluation." if fr else "No settled matches found for evaluation.")
+            elif bkr.get("is_sample_a"):
+                g_cu = compute_model_grade_20(bkr["custom"], valid_m)
+                cu = bkr["custom"]
+                st.caption(f"🧪 **Échantillon A ({bkr.get('sample_label', '')})** • {valid_m} matchs évalués")
+                c1, c2, c3, c4 = st.columns(4)
+                c1.metric("Note /20", f"{g_cu:.1f}")
+                c2.metric("Paris" if fr else "Bets", f"{cu['paris']}")
+                c3.metric("Réussite" if fr else "Win Rate", f"{cu['wr']:.1f}%")
+                c4.metric("ROI", f"{cu['roi']:+.1f}%", f"{cu['gain']:+.2f} €")
+                render_before_after_table(st.session_state.get("st_bk_baseline"), bkr, valid_m, g_cu, fr)
             else:
                 g_cu = compute_model_grade_20(bkr["custom"], valid_m)
                 g_t1 = compute_model_grade_20(bkr["tony1"], valid_m)
                 g_v4 = compute_model_grade_20(bkr["v4"], valid_m)
-
                 st.caption(f"📋 **{'Duel sur tes' if fr else 'Benchmark on your'} {valid_m} {'derniers matchs réels' if fr else 'latest real matches'}**")
                 df_cmp = pd.DataFrame([
                     {"Modèle" if fr else "Model": f"🛠️ {m_nm}", "Note /20" if fr else "Score /20": f"{g_cu:.1f}", "Paris" if fr else "Bets": bkr["custom"]["paris"], "%": f"{bkr['custom']['wr']:.0f}%", "ROI (%)": bkr["custom"]["roi"], "Gain (€)": bkr["custom"]["gain"]},
@@ -46,14 +55,13 @@ def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, al
                     {"Modèle" if fr else "Model": "🤖 V4 Méta-IA", "Note /20" if fr else "Score /20": f"{g_v4:.1f}", "Paris" if fr else "Bets": bkr["v4"]["paris"], "%": f"{bkr['v4']['wr']:.0f}%", "ROI (%)": bkr["v4"]["roi"], "Gain (€)": bkr["v4"]["gain"]},
                 ]).sort_values(by=["Gain (€)", "Note /20" if fr else "Score /20"], ascending=False)
                 st.dataframe(df_cmp, use_container_width=True, hide_index=True)
-
                 render_bk_svg_chart(m_nm, bkr)
                 render_before_after_table(st.session_state.get("st_bk_baseline"), bkr, valid_m, g_cu, fr)
 
     if isinstance(st.session_state.get("st_last_bt"), tuple):
         lg_b, rb = st.session_state["st_last_bt"]
         with st.container(border=True):
-            st.caption(f"📊 **{'Résultat calibration' if fr else 'Calibration result'} : {lg_b}**")
+            st.caption(f"📊 **{'Résultat entraînement' if fr else 'Training result'} : {lg_b}**")
             m1, m2, m3 = st.columns(3)
             m1.metric("Paris" if fr else "Bets", f"{rb['paris']}")
             m2.metric("Réussite" if fr else "Win Rate", f"{rb['wr']:.1f}%")
