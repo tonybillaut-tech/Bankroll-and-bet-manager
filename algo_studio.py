@@ -1,4 +1,5 @@
 import streamlit as st
+import pandas as pd
 from moteur import CHAMPIONNATS
 from custom_algo import DEFAULT_GENES, FORMULA_LABELS
 from algo_studio_bg import (
@@ -120,14 +121,44 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             "The AI explores all math formulas and parameters to find the best trade-off."
         )
         opt_bk_label = "📋 Ma Bankroll réelle (Multi-ligues)" if fr else "📋 My Real Bankroll (Multi-league)"
-        cal_opts = [opt_bk_label] + list(CHAMPIONNATS.keys())
+        opt_csv_label = "📁 Fichier CSV personnalisé" if fr else "📁 Custom CSV File"
+        cal_opts = [opt_bk_label] + list(CHAMPIONNATS.keys()) + [opt_csv_label]
         lig_test = _pick_no_kb("🎯 Terrain d'entraînement" if fr else "🎯 Training ground", cal_opts, "st_test_lig")
+
+        csv_ready = True
+        if lig_test == opt_csv_label:
+            csv_ready = False
+            up_csv = st.file_uploader(
+                "Importer un historique de matchs (.csv)" if fr else "Upload match history (.csv)",
+                type=["csv"],
+                key="st_csv_uploader",
+                disabled=is_running,
+            )
+            if up_csv is not None:
+                try:
+                    df_csv = pd.read_csv(up_csv, sep=None, engine="python")
+                    st.session_state["st_custom_csv_df"] = df_csv
+                    st.session_state["st_custom_csv_name"] = up_csv.name
+                    csv_ready = len(df_csv) > 0
+                    st.caption(
+                        f"✅ **{up_csv.name}** chargé ({len(df_csv)} matchs)"
+                        if fr else
+                        f"✅ **{up_csv.name}** loaded ({len(df_csv)} matches)"
+                    )
+                except Exception as e:
+                    st.error(f"Erreur lecture CSV : {e}" if fr else f"CSV read error: {e}")
+            else:
+                st.session_state.pop("st_custom_csv_df", None)
+                st.session_state.pop("st_custom_csv_name", None)
+        else:
+            st.session_state.pop("st_custom_csv_df", None)
+            st.session_state.pop("st_custom_csv_name", None)
 
         sub_opt = st.button(
             "✨ Optimiser automatiquement (Formule + Paramètres)" if fr else "✨ Auto-Optimize (Formula + Parameters)",
             key="btn_st_opt",
             type="primary",
-            disabled=is_running,
+            disabled=is_running or not csv_ready,
             use_container_width=True,
         )
 
@@ -157,8 +188,16 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         launch_studio_job("bk_init", db, u_data, lig_test, algo_name, genes_cur, fr)
         st.rerun()
     elif sub_opt and not is_running:
-        mode_opt = "opt_bk" if lig_test == opt_bk_label else "opt"
-        launch_studio_job(mode_opt, db, u_data, lig_test, algo_name, genes_cur, fr)
+        if lig_test == opt_csv_label:
+            mode_opt = "opt_csv"
+            target_lig = st.session_state.get("st_custom_csv_name", "CSV")
+        elif lig_test == opt_bk_label:
+            mode_opt = "opt_bk"
+            target_lig = lig_test
+        else:
+            mode_opt = "opt"
+            target_lig = lig_test
+        launch_studio_job(mode_opt, db, u_data, target_lig, algo_name, genes_cur, fr)
         st.rerun()
     elif sub_bk_val and not is_running:
         launch_studio_job("bk_val", db, u_data, lig_test, algo_name, genes_cur, fr)
