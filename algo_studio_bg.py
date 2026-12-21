@@ -70,16 +70,33 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
 
             if job_type in ("opt", "opt_csv"):
                 best_g, oos_r = optimize_custom_algo(preloaded_df, genes_cur, n_iter=36, on_progress=_on_prog)
-                job["res"] = {"best_g": best_g, "oos_r": oos_r, "lig": lig_test, "name": algo_name, "auto_base": auto_base}
+                lig_out = lig_test
             elif job_type == "opt_bench":
-                best_g, bench_r = optimize_on_benchmark_leagues(bench_dfs, genes_cur, n_iter=28, on_progress=_on_prog)
-                job["res"] = {"best_g": best_g, "oos_r": bench_r, "lig": bench_label, "name": algo_name, "auto_base": auto_base}
+                best_g, oos_r = optimize_on_benchmark_leagues(bench_dfs, genes_cur, n_iter=28, on_progress=_on_prog)
+                lig_out = bench_label
             elif job_type == "opt_bk":
-                best_g, bk_opt_r = optimize_on_bankroll(u_data, genes_cur, on_progress=_on_prog)
-                job["res"] = {"best_g": best_g, "oos_r": bk_opt_r, "lig": lig_test, "name": algo_name, "auto_base": auto_base}
-            elif job_type in ("bk_init", "bk_val"):
+                best_g, oos_r = optimize_on_bankroll(u_data, genes_cur, on_progress=_on_prog)
+                lig_out = lig_test
+            else:
                 bk_res = replay_custom_on_bankroll(db, u_data, genes_cur, on_progress=_on_prog)
                 job["res"] = {"bk_res": bk_res if isinstance(bk_res, dict) else {"valid_matches": 0}, "name": algo_name or ("Modèle Perso" if fr else "Custom Model")}
+                job["pct"] = 100
+                return
+
+            auto_after = None
+            try:
+                auto_after = replay_custom_on_bankroll(db, u_data, best_g)
+            except Exception:
+                auto_after = None
+
+            job["res"] = {
+                "best_g": best_g,
+                "oos_r": oos_r,
+                "lig": lig_out,
+                "name": algo_name or ("Modèle Perso" if fr else "Custom Model"),
+                "auto_base": auto_base,
+                "auto_after": auto_after,
+            }
             job["pct"] = 100
         except Exception as e:
             job["err"] = str(e)
@@ -103,10 +120,12 @@ def finalize_studio_job_if_done(fr: bool):
         if jtype in ("opt", "opt_bk", "opt_csv", "opt_bench"):
             if isinstance(res.get("auto_base"), dict) and res["auto_base"].get("valid_matches", 0) > 0:
                 st.session_state["st_bk_baseline"] = res["auto_base"]
+            if isinstance(res.get("auto_after"), dict) and res["auto_after"].get("valid_matches", 0) > 0:
+                st.session_state["st_last_bk"] = (res["name"], res["auto_after"])
             st.session_state["st_algo_name"] = res["name"]
             apply_genes_to_state(res["best_g"])
             st.session_state["st_last_bt"] = (res["lig"], res["oos_r"])
-            st.session_state["_st_flash"] = "✨ Optimisation terminée ! Passe à l'étape 3 pour valider sur ta bankroll." if fr else "✨ Optimization complete! Proceed to Step 3 to validate on your bankroll."
+            st.session_state["_st_flash"] = "✨ Optimisation terminée ! Vérifie le bilan Avant/Après ci-dessous." if fr else "✨ Optimization complete! Check the Before/After summary below."
         elif jtype == "bk_init":
             st.session_state["st_bk_baseline"] = res["bk_res"]
             st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
@@ -138,3 +157,4 @@ def poll_studio_job(fr: bool):
     safe_msg = html.escape(str(cur.get("msg") or ""))
     st.markdown(f'<div style="height:54px;box-sizing:border-box;background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:8px 12px;margin-bottom:8px;overflow:hidden;"><div id="ss-bg-txt" style="font-family:sans-serif;font-size:12px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;">🔒 <b>{pct}%</b> • {safe_msg}</div><div style="width:100%;height:6px;background:#1e293b;border-radius:99px;overflow:hidden;"><div id="ss-bg-bar" style="width:{pct}%;height:100%;background:#10b981;transition:width 0.35s ease;"></div></div></div>', unsafe_allow_html=True)
     _sync_progress_dom(fr)
+
