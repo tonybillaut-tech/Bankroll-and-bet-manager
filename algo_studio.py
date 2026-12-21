@@ -134,6 +134,11 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
                 key="st_csv_uploader",
                 disabled=is_running,
             )
+            st.caption(
+                "ℹ️ Format standard Football-Data (`HomeTeam, AwayTeam, FTHG, FTAG, B365H, B365D, B365A`) ou colonnes FR (`Domicile, Exterieur, ButsDom, ButsExt, Cote1, CoteN, Cote2`). Min. 20 matchs."
+                if fr else
+                "ℹ️ Standard Football-Data format (`HomeTeam, AwayTeam, FTHG, FTAG, B365H, B365D, B365A`). Min. 20 matches."
+            )
             if up_csv is not None:
                 try:
                     df_csv = pd.read_csv(up_csv, sep=None, engine="python")
