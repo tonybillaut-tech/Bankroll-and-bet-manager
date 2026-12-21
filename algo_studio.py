@@ -25,6 +25,29 @@ def _pick_no_kb(titre: str, opts: list, key: str) -> str:
     return st.session_state[key]
 
 
+def _step_header(num: str, title: str, state: str, fr: bool):
+    """Affiche l'en-tête d'étape avec badge visuel (active, done, pending)."""
+    if state == "active":
+        bg, bdr, col = "rgba(16,185,129,0.16)", "#10b981", "#34d399"
+        badge = "👉 EN COURS" if fr else "👉 CURRENT"
+    elif state == "done":
+        bg, bdr, col = "rgba(59,130,246,0.10)", "rgba(59,130,246,0.35)", "#60a5fa"
+        badge = "✅ FAIT" if fr else "✅ DONE"
+    else:
+        bg, bdr, col = "rgba(30,41,59,0.45)", "rgba(148,163,184,0.18)", "#94a3b8"
+        badge = "⏳ À SUIVRE" if fr else "⏳ NEXT"
+
+    st.markdown(
+        f"""
+        <div style="display:flex;align-items:center;justify-content:space-between;background:{bg};border-left:4px solid {bdr};padding:7px 12px;border-radius:8px;margin-bottom:6px;">
+          <span style="font-weight:700;font-size:15px;color:#f8fafc;">{num} {title}</span>
+          <span style="font-size:11px;font-weight:700;color:{col};background:rgba(15,23,42,0.65);padding:2px 8px;border-radius:99px;border:1px solid {bdr};">{badge}</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Laboratoire IA & Optimisation" if fr else "### 🧬 AI Lab & Auto-Optimization")
     st.caption(
@@ -65,6 +88,7 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.session_state["_st_loaded_name"] = sel_edit
         st.session_state["st_algo_name"] = sel_edit
         st.session_state.pop("st_bk_baseline", None)
+        st.session_state.pop("st_last_bt", None)
         apply_genes_to_state({**DEFAULT_GENES, **saved_algos[sel_edit]})
 
     f_cur = st.session_state.get("st_formula", "hybrid")
@@ -98,8 +122,17 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             f"🧬 **Active DNA:** {f_lbl} • Window **{genes_cur['window']}m** • Threshold **{genes_cur['min_prob']:.0f}%**"
         )
 
+    has_base = bool(st.session_state.get("st_bk_baseline"))
+    has_opt = bool(st.session_state.get("st_last_bt"))
+    cur_step = 3 if has_opt else (2 if has_base else 1)
+
     with st.container(border=True):
-        st.markdown("#### 1️⃣ Évaluer le point de départ" if fr else "#### 1️⃣ Benchmark starting point")
+        _step_header(
+            "1️⃣",
+            "Évaluer le point de départ" if fr else "Benchmark starting point",
+            "active" if cur_step == 1 else "done",
+            fr,
+        )
         st.caption(
             "Mesure les performances actuelles sur tes paris passés avant toute modification."
             if fr else
@@ -108,13 +141,19 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         sub_bk_init = st.button(
             "📋 Tester sur ma Bankroll (Référence)" if fr else "📋 Test on my Bankroll (Baseline)",
             key="btn_st_bk_init",
+            type="primary" if cur_step == 1 else "secondary",
             disabled=is_running,
             use_container_width=True,
         )
 
         st.divider()
 
-        st.markdown("#### 2️⃣ Lancer l'Auto-Optimisation IA" if fr else "#### 2️⃣ Run AI Auto-Optimization")
+        _step_header(
+            "2️⃣",
+            "Lancer l'Auto-Optimisation IA" if fr else "Run AI Auto-Optimization",
+            "active" if cur_step == 2 else ("done" if cur_step > 2 else "pending"),
+            fr,
+        )
         st.caption(
             "L'IA explore toutes les formules mathématiques et paramètres pour trouver le meilleur compromis."
             if fr else
@@ -162,50 +201,20 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         sub_opt = st.button(
             "✨ Optimiser automatiquement (Formule + Paramètres)" if fr else "✨ Auto-Optimize (Formula + Parameters)",
             key="btn_st_opt",
-            type="primary",
+            type="primary" if cur_step == 2 else "secondary",
             disabled=is_running or not csv_ready,
             use_container_width=True,
         )
 
         st.divider()
 
-        st.markdown("#### 3️⃣ Valider & Enregistrer le champion" if fr else "#### 3️⃣ Validate & Save champion")
+        _step_header(
+            "3️⃣",
+            "Valider & Enregistrer le champion" if fr else "Validate & Save champion",
+            "active" if cur_step == 3 else "pending",
+            fr,
+        )
         st.caption(
             "Vérifie le gain réel après optimisation sur ta bankroll, puis sauvegarde ton modèle."
             if fr else
-            "Verify real improvement after optimization on your bankroll, then save your model."
-        )
-        c_val1, c_val2 = st.columns(2)
-        sub_bk_val = c_val1.button(
-            "🔄 Retester Bankroll" if fr else "🔄 Re-test Bankroll",
-            key="btn_st_bk_val",
-            disabled=is_running,
-            use_container_width=True,
-        )
-        sub_save = c_val2.button(
-            "💾 Enregistrer" if fr else "💾 Save Model",
-            key="btn_st_save",
-            disabled=is_running,
-            use_container_width=True,
-        )
 
-    if sub_bk_init and not is_running:
-        launch_studio_job("bk_init", db, u_data, lig_test, algo_name, genes_cur, fr)
-        st.rerun()
-    elif sub_opt and not is_running:
-        if lig_test == opt_csv_label:
-            mode_opt = "opt_csv"
-            target_lig = st.session_state.get("st_custom_csv_name", "CSV")
-        elif lig_test == opt_bk_label:
-            mode_opt = "opt_bk"
-            target_lig = lig_test
-        else:
-            mode_opt = "opt"
-            target_lig = lig_test
-        launch_studio_job(mode_opt, db, u_data, target_lig, algo_name, genes_cur, fr)
-        st.rerun()
-    elif sub_bk_val and not is_running:
-        launch_studio_job("bk_val", db, u_data, lig_test, algo_name, genes_cur, fr)
-        st.rerun()
-
-    render_studio_results_and_actions(db, ukey, saved_algos, algo_name, genes_cur, sub_save, opt_new, fr)
