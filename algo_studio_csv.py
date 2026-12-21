@@ -43,7 +43,8 @@ def normalize_custom_csv(df: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 def load_benchmark_leagues(n_leagues: int = 4) -> tuple[dict, str]:
-    all_keys = list(CHAMPIONNATS.keys())
+    cup_words = ("champions", "europa", "conference", "coupe", "cup", "trophy")
+    all_keys = [k for k in CHAMPIONNATS.keys() if not any(w in k.lower() for w in cup_words)]
     picked = random.sample(all_keys, k=min(n_leagues, len(all_keys)))
     bench_dfs = {}
     for k_l in picked:
@@ -54,3 +55,4 @@ def load_benchmark_leagues(n_leagues: int = 4) -> tuple[dict, str]:
         except Exception:
             continue
     return bench_dfs, "🎲 " + " + ".join(bench_dfs.keys())
+
