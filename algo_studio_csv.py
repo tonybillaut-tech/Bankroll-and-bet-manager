@@ -1,5 +1,6 @@
 import random
 import pandas as pd
+from custom_algo import backtest_custom_algo
 from moteur import CHAMPIONNATS, fetch_matches
 
 def normalize_custom_csv(df: pd.DataFrame) -> pd.DataFrame:
@@ -42,10 +43,17 @@ def normalize_custom_csv(df: pd.DataFrame) -> pd.DataFrame:
         out = out.sort_values("Date", na_position="last")
     return out.reset_index(drop=True)
 
-def load_benchmark_leagues(n_leagues: int = 4) -> tuple[dict, str]:
+def load_benchmark_leagues(n_leagues: int = 4, exclude: list | None = None, fixed_keys: list | None = None) -> tuple[dict, str]:
     cup_words = ("champions", "europa", "conference", "coupe", "cup", "trophy")
-    all_keys = [k for k in CHAMPIONNATS.keys() if not any(w in k.lower() for w in cup_words)]
-    picked = random.sample(all_keys, k=min(n_leagues, len(all_keys)))
+    excl_set = set(exclude or [])
+    if fixed_keys:
+        picked = [k for k in fixed_keys if k in CHAMPIONNATS]
+    else:
+        pool = [k for k in CHAMPIONNATS.keys() if not any(w in k.lower() for w in cup_words) and k not in excl_set]
+        if len(pool) < n_leagues:
+            pool = [k for k in CHAMPIONNATS.keys() if not any(w in k.lower() for w in cup_words)]
+        picked = random.sample(pool, k=min(n_leagues, len(pool)))
+
     bench_dfs = {}
     for k_l in picked:
         try:
@@ -54,5 +62,37 @@ def load_benchmark_leagues(n_leagues: int = 4) -> tuple[dict, str]:
                 bench_dfs[k_l] = df_b
         except Exception:
             continue
-    return bench_dfs, "🎲 " + " + ".join(bench_dfs.keys())
+    return bench_dfs, " + ".join(bench_dfs.keys())
 
+def eval_sample_a(dfs_map: dict, genes: dict, label_a: str) -> dict:
+    """Évalue un jeu de gènes sur l'Échantillon A (sans entraînement) au format compatible Avant/Après."""
+    tot_p, tot_g, tot_m, tot_gain, tot_matches = 0, 0, 0.0, 0.0, 0
+    curve = [20.0]
+    for df in (dfs_map or {}).values():
+        if not isinstance(df, pd.DataFrame) or len(df) < 65:
+            continue
+        sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(120).reset_index(drop=True)
+        tot_matches += max(1, len(sub) - 20)
+        r = backtest_custom_algo(sub, genes)
+        p = int(r.get("paris", 0))
+        wr = float(r.get("wr", 0.0))
+        roi = float(r.get("roi", 0.0))
+        gain = float(r.get("gain", 0.0))
+        tot_p += p
+        tot_g += round(p * wr / 100.0)
+        mise_est = (gain / (roi / 100.0)) if abs(roi) > 0.1 else float(p)
+        tot_m += max(0.0, mise_est)
+        tot_gain += gain
+        curve.append(round(curve[-1] + gain, 2))
+
+    wr_tot = round((tot_g / max(1, tot_p)) * 100.0, 1) if tot_p > 0 else 0.0
+    roi_tot = round((tot_gain / tot_m) * 100.0, 1) if tot_m > 0 else 0.0
+    cu_stats = {"paris": tot_p, "wr": wr_tot, "roi": roi_tot, "gain": round(tot_gain, 2), "curve": curve}
+    return {
+        "is_sample_a": True,
+        "sample_label": label_a,
+        "valid_matches": max(1, tot_matches),
+        "custom": cu_stats,
+        "tony1": {"paris": 0, "wr": 0.0, "roi": 0.0, "gain": 0.0, "curve": []},
+        "v4": {"paris": 0, "wr": 0.0, "roi": 0.0, "gain": 0.0, "curve": []},
+    }
