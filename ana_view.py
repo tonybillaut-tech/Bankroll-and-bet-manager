@@ -2,8 +2,7 @@ from datetime import datetime
 import streamlit as st
 import pandas as pd
 from ana_refine import render_refine, get_refine_factor
-from ana_blocks import _do_add_bet, score_exact_box
-from ana_manual import render_manual_bet_box
+from ana_blocks import _do_add_bet, manual_box, score_exact_box
 from panier_clean import now_paris
 from tony_view import render_tony_v1_box
 from sizing import calc_weighted_kelly, check_signal_rules
@@ -121,9 +120,6 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         except Exception:
             pass
 
-    render_manual_bet_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_val, m_lbl, ko, c3, dt_now, (round(t1, 1), round(tn, 1), round(t2, 1)), extra, fr)
-    try:
-        score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
-    except Exception:
-        pass
+    manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_val, ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)), cup_cfg=cup_cfg)
+    score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
     _render_panier_shortcut(u, fr)
