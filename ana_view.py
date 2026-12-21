@@ -2,7 +2,8 @@ from datetime import datetime
 import streamlit as st
 import pandas as pd
 from ana_refine import render_refine, get_refine_factor
-from ana_blocks import _do_add_bet, manual_box, score_exact_box
+from ana_blocks import _do_add_bet, score_exact_box
+from ana_manual import render_manual_bet_box
 from panier_clean import now_paris
 from tony_view import render_tony_v1_box
 from sizing import calc_weighted_kelly, check_signal_rules
@@ -112,13 +113,16 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         ew = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": res.get("moteur", "🤖 IA"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(float(c_re), 2), "Cote_init": round(float(c_re), 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": 0.0, "Statut": "🛒 Panier", **extra}
         st.button(f"🛒 {'Ajouter au panier IA' if fr else 'Add to AI slip'} ({disp} @{c_re:.2f})", key=f"bw_{code_val}_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ew, f"🛒 Ajouté au panier IA : {disp}" if fr else f"🛒 Added to AI slip: {disp}"))
 
-    if not cross_league and isinstance(df, pd.DataFrame) and len(df) >= 10:
+    mot_str = str(res.get("moteur") or "").lower()
+    is_tv2 = any(k in mot_str for k in ("tony (v2)", "tony 2", "tv2"))
+    if not is_tv2 and not cross_league and isinstance(df, pd.DataFrame) and len(df) >= 10:
         try:
             render_tony_v1_box(db, user, u, cap, dd_m, df, eq1, eq2, c1_b, cn_b, c2_b, code_val, m_lbl, ko, c3, dt_now, extra, lbl_db, fr)
         except Exception:
             pass
+
+    render_manual_bet_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_val, m_lbl, ko, c3, dt_now, (round(t1, 1), round(tn, 1), round(t2, 1)), extra, fr)
     try:
-        manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_val, ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)), cup_cfg=cup_cfg)
         score_exact_box(l1, l2, cap, r_pct, dd_m, fr)
     except Exception:
         pass
