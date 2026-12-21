@@ -10,10 +10,17 @@ except ImportError:
 
 _DIV2_HINTS = {
     "bundesliga 2": "🇩🇪 2. Bundesliga", "2 bundesliga": "🇩🇪 2. Bundesliga", "2eme bundesliga": "🇩🇪 2. Bundesliga",
-    "ligue 2": "🇫🇷 Ligue 2", "serie b": "🇮🇹 Serie B", "segunda": "🇪🇸 Segunda División",
-    "laliga 2": "🇪🇸 Segunda División", "la liga 2": "🇪🇸 Segunda División",
+    "ligue 2": "🇫🇷 Ligue 2", "serie b": "🇮🇹 Serie B",
+    "segunda division": "🇪🇸 Segunda División", "segunda división": "🇪🇸 Segunda División",
+    "laliga 2": "🇪🇸 Segunda División", "la liga 2": "🇪🇸 Segunda División", "hypermotion": "🇪🇸 Segunda División",
     "championship": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship", "league one": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League One", "league two": "🏴󠁧󠁢󠁥󠁮󠁧󠁿 League Two",
 }
+
+_UNSUPPORTED_DIV_HINTS = (
+    "segunda liga", "liga portugal 2", "liga 2 cabovisao", "sabseg",
+    "national 1", "national 2", "serie c", "3 liga", "3. liga",
+    "eerste divisie", "challenger pro", "1. lig", "super league 2",
+)
 
 _COUNTRY_KEYWORDS = {
     "🇧🇪": ("belgique", "belgium", "division 1a", "jupiler", "pro league", "lommel", "louviere", "louvière", "anderlecht", "brugge", "bruges", "standard", "genk", "gent", "antwerp", "charleroi", "mechelen", "westerlo", "kortrijk", "cercle", "sint truiden", "st truiden", "union sg", "saint gilloise", "dender", "beerschot", "ohl", "leuven"),
@@ -25,15 +32,16 @@ _COUNTRY_KEYWORDS = {
     "🏴󠁧󠁢󠁳󠁣󠁴󠁿": ("ecosse", "écosse", "scotland", "premiership", "celtic", "rangers", "aberdeen", "hearts", "hibernian", "motherwell", "kilmarnock", "st mirren", "dundee", "ross county", "st johnstone"),
 }
 
+def _is_unsupported_div(txt_l: str) -> bool:
+    return any(u in txt_l for u in _UNSUPPORTED_DIV_HINTS)
+
 def _resolve_by_country_or_club(raw_lig: str, home_raw: str, away_raw: str) -> str | None:
     """Identifie le championnat via le pays, les alias de ligue ou les clubs détectés."""
     txt_l = f"{raw_lig} {home_raw} {away_raw}".lower()
-    # Ne pas déclencher si c'est explicitement une 2e division
-    if any(k in txt_l for k in _DIV2_HINTS):
+    if _is_unsupported_div(txt_l) or any(k in txt_l for k in _DIV2_HINTS):
         return None
     for flag, keywords in _COUNTRY_KEYWORDS.items():
         if any(kw in txt_l for kw in keywords):
-            # Cherche la 1ère division correspondante dans CHAMPIONNATS
             for k_champ in CHAMPIONNATS:
                 if flag in k_champ and not re.search(r"\b2\b", k_champ):
                     return k_champ
@@ -45,6 +53,8 @@ def _match_league(raw_val: str, cutoff: float = 0.65):
         return None
     vl = re.sub(r"[^\w\s]", " ", val).strip().lower()
     vl = re.sub(r"\s+", " ", vl)
+    if _is_unsupported_div(vl):
+        return None
     for k_hint, target_l in _DIV2_HINTS.items():
         if k_hint in vl and target_l in CHAMPIONNATS:
             return target_l
@@ -70,13 +80,17 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/jpeg") -> dic
     lig_raw = str(data.get("ligue_raw") or "").strip()
     lig_full = f"{lig_raw} {data.get('ligue') or ''}".strip()
 
+    if _is_unsupported_div(lig_full.lower()):
+        det = f"« {lig_raw} »" if lig_raw and lig_raw.lower() != "null" else "cette division"
+        return {"err": f"⚠️ {det} indisponible dans les {len(CHAMPIONNATS)} ligues intégrées de SmartStake."}
+
     lig_match = (
         _resolve_by_country_or_club(lig_full, home_raw, away_raw)
-        or _match_league(lig_raw, cutoff=0.65)
-        or _match_league(data.get("ligue"), cutoff=0.65)
+        or _match_league(lig_raw, cutoff=0.68)
+        or _match_league(data.get("ligue"), cutoff=0.68)
     )
-    home_lig = _resolve_by_country_or_club(str(data.get("home_ligue") or ""), home_raw, "") or _match_league(data.get("home_ligue"), cutoff=0.65)
-    away_lig = _resolve_by_country_or_club(str(data.get("away_ligue") or ""), away_raw, "") or _match_league(data.get("away_ligue"), cutoff=0.65)
+    home_lig = _resolve_by_country_or_club(str(data.get("home_ligue") or ""), home_raw, "") or _match_league(data.get("home_ligue"), cutoff=0.68)
+    away_lig = _resolve_by_country_or_club(str(data.get("away_ligue") or ""), away_raw, "") or _match_league(data.get("away_ligue"), cutoff=0.68)
     is_cup = bool(data.get("is_cup")) or any(w in lig_raw.lower() for w in ("champions", "europa", "conference", "coupe", "cup", "pokal", "copa", "coppa", "taça"))
     if not lig_match and not (is_cup and home_lig and away_lig):
         det = f"« {lig_raw} »" if lig_raw and lig_raw.lower() != "null" else "cette compétition"
@@ -87,7 +101,7 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/jpeg") -> dic
     return {"ligue": lig_match or home_lig, "is_cup": is_cup, "home_ligue": home_lig, "away_ligue": away_lig, "home_raw": home_raw, "away_raw": away_raw, "kickoff": format_kickoff(data.get("kickoff")), "c1": round(c1, 2), "cn": round(cn, 2), "c2": round(c2, 2)}
 
 def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
-    return _best_match(home_raw, eqs, 0.50), _best_match(away_raw, eqs, 0.50)
+    return _best_match(home_raw, eqs, 0.62), _best_match(away_raw, eqs, 0.62)
 
 def _apply_ocr_result(res_ocr: dict, sig: str):
     if res_ocr.get("err"):
