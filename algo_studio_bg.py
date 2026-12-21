@@ -1,18 +1,17 @@
 import html
 import json
+import random
 import threading
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit.runtime.scriptrunner import add_script_run_ctx
 from moteur import CHAMPIONNATS, fetch_matches
-from algo_studio_lab import optimize_custom_algo
+from algo_studio_lab import optimize_custom_algo, optimize_on_benchmark_leagues
 from algo_studio_bk import optimize_on_bankroll, replay_custom_on_bankroll
 from algo_studio_res import apply_genes_to_state
 
-
 def _normalize_custom_csv(df: pd.DataFrame) -> pd.DataFrame:
-    """Harmonise les colonnes d'un CSV externe pour le moteur de backtest."""
     if not isinstance(df, pd.DataFrame) or df.empty:
         raise ValueError("Le fichier CSV est vide.")
     out = df.copy()
@@ -52,16 +51,13 @@ def _normalize_custom_csv(df: pd.DataFrame) -> pd.DataFrame:
         out = out.sort_values("Date", na_position="last")
     return out.reset_index(drop=True)
 
-
 @st.cache_resource
 def _studio_jobs() -> dict:
     return {}
 
-
 def is_studio_job_running() -> bool:
     cur = _studio_jobs().get("active")
     return bool(isinstance(cur, dict) and cur.get("run"))
-
 
 def get_studio_job_snapshot() -> dict:
     cur = _studio_jobs().get("active")
@@ -73,13 +69,11 @@ def get_studio_job_snapshot() -> dict:
         "msg": str(cur.get("msg") or ""),
     }
 
-
 def _full_rerun():
     try:
         st.rerun(scope="app")
     except TypeError:
         st.rerun()
-
 
 def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo_name: str, genes_cur: dict, fr: bool):
     jobs = _studio_jobs()
@@ -98,6 +92,9 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
     fd_codes = CHAMPIONNATS.get(lig_test)
 
     preloaded_df = None
+    bench_dfs = {}
+    bench_label = lig_test
+
     if job_type == "opt" and fd_codes:
         try:
             preloaded_df, _ = fetch_matches(fd_codes)
@@ -113,6 +110,22 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
             job["run"] = False
             job["err"] = str(e)
             return
+    elif job_type == "opt_bench":
+        all_keys = list(CHAMPIONNATS.keys())
+        picked = random.sample(all_keys, k=min(4, len(all_keys)))
+        for k_l in picked:
+            try:
+                df_b, _ = fetch_matches(CHAMPIONNATS[k_l])
+                if isinstance(df_b, pd.DataFrame) and len(df_b) >= 65:
+                    bench_dfs[k_l] = df_b
+            except Exception:
+                continue
+        if not bench_dfs:
+            job["run"] = False
+            job["err"] = "Impossible de charger les ligues étalons." if fr else "Could not load benchmark leagues."
+            return
+        bench_label = "🎲 " + " + ".join(bench_dfs.keys())
+        job["msg"] = f"Tirage étalons : {', '.join(bench_dfs.keys())}" if fr else f"Sampled leagues: {', '.join(bench_dfs.keys())}"
 
     def _worker():
         try:
@@ -123,6 +136,9 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
             if job_type in ("opt", "opt_csv"):
                 best_g, oos_r = optimize_custom_algo(preloaded_df, genes_cur, n_iter=36, on_progress=_on_prog)
                 job["res"] = {"best_g": best_g, "oos_r": oos_r, "lig": lig_test, "name": algo_name}
+            elif job_type == "opt_bench":
+                best_g, bench_r = optimize_on_benchmark_leagues(bench_dfs, genes_cur, n_iter=28, on_progress=_on_prog)
+                job["res"] = {"best_g": best_g, "oos_r": bench_r, "lig": bench_label, "name": algo_name}
             elif job_type == "opt_bk":
                 best_g, bk_opt_r = optimize_on_bankroll(u_data, genes_cur, on_progress=_on_prog)
                 job["res"] = {"best_g": best_g, "oos_r": bk_opt_r, "lig": lig_test, "name": algo_name}
@@ -142,7 +158,6 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
     add_script_run_ctx(t)
     t.start()
 
-
 def finalize_studio_job_if_done(fr: bool):
     jobs = _studio_jobs()
     cur = jobs.get("active")
@@ -155,7 +170,7 @@ def finalize_studio_job_if_done(fr: bool):
     res = cur.pop("res", None)
     if isinstance(res, dict):
         jtype = cur.get("type")
-        if jtype in ("opt", "opt_bk", "opt_csv"):
+        if jtype in ("opt", "opt_bk", "opt_csv", "opt_bench"):
             st.session_state["st_algo_name"] = res["name"]
             apply_genes_to_state(res["best_g"])
             st.session_state["st_last_bt"] = (res["lig"], res["oos_r"])
@@ -172,10 +187,8 @@ def finalize_studio_job_if_done(fr: bool):
         jobs.pop("active", None)
         _full_rerun()
 
-
 @st.fragment(run_every=1.5)
 def _sync_progress_dom(fr: bool):
-    """Met à jour uniquement le DOM JS existant (hauteur 0, zéro re-render visuel)."""
     jobs = _studio_jobs()
     cur = jobs.get("active")
     if not isinstance(cur, dict):
@@ -203,9 +216,7 @@ def _sync_progress_dom(fr: bool):
         width=0,
     )
 
-
 def poll_studio_job(fr: bool):
-    """Affiche la barre statique une seule fois et pilote sa progression via _sync_progress_dom."""
     jobs = _studio_jobs()
     cur = jobs.get("active")
     if not isinstance(cur, dict):
