@@ -3,8 +3,12 @@ from datetime import datetime, timedelta
 import pandas as pd
 from database import load_db, SUPABASE_URL, _sb_headers
 
-FD_TOKEN = os.environ.get("FD_TOKEN", "d2193c7f2b1e47458dbed1b4e8c10732")
-_HDRS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36", "Accept": "text/csv,text/plain,*/*", "Referer": "https://football-data.co.uk"}
+FD_TOKEN = os.environ.get("FD_TOKEN", "").strip()
+_HDRS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
+    "Accept": "text/csv,text/plain,*/*",
+    "Referer": "https://football-data.co.uk",
+}
 LIGUES = {
     "FL1": "F1", "FL2": "F2", "PL": "E0", "ELC": "E1", "EL1": "E2", "EL2": "E3", "ENL": "EC",
     "PD": "SP1", "SD": "SP2", "SA": "I1", "SB": "I2", "BL1": "D1", "BL2": "D2",
@@ -56,32 +60,52 @@ def fetch_data(fd_code, csv_code):
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
         try:
-            r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/new/", cc, ".csv"]), headers=_HDRS, timeout=(8, 25))
+            r = requests.get(f"https://football-data.co.uk{cc}.csv", headers=_HDRS, timeout=(8, 25))
             if r.status_code == 200:
                 df = _prep_df(r.content.decode("utf-8", errors="replace"))
-                if len(df) >= 65: return df, True
-        except Exception as e: print(f"  err NEW {cc}: {e}", flush=True)
+                if len(df) >= 65:
+                    return df, True
+        except Exception as e:
+            print(f"  err NEW {cc}: {e}", flush=True)
     elif csv_code not in ("CL", "WC"):
         dfs = []
         for s in _saisons_auto():
             try:
-                r = requests.get("".join(["ht", "tps:", "//", "www.football-data.co.uk/mmz4281/", s, "/", csv_code, ".csv"]), headers=_HDRS, timeout=(8, 25))
+                r = requests.get(f"https://football-data.co.uk{s}/{csv_code}.csv", headers=_HDRS, timeout=(8, 25))
                 if r.status_code == 200:
                     d_s = _prep_df(r.content.decode("cp1252", errors="replace"))
-                    if not d_s.empty: dfs.append(d_s)
-            except Exception as e: print(f"  err CSV {s}/{csv_code}: {e}", flush=True)
+                    if not d_s.empty:
+                        dfs.append(d_s)
+            except Exception as e:
+                print(f"  err CSV {s}/{csv_code}: {e}", flush=True)
         if dfs:
             df_all = pd.concat(dfs[::-1], ignore_index=True).tail(140).reset_index(drop=True)
-            if len(df_all) >= 65: return df_all, True
+            if len(df_all) >= 65:
+                return df_all, True
+
+    if not FD_TOKEN:
+        return pd.DataFrame(), False
+
     rows = []
     try:
-        r = requests.get("".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/", fd_code, "/matches?status=FINISHED"]), headers={"X-Auth-Token": FD_TOKEN}, timeout=(8, 20))
+        r = requests.get(
+            f"https://football-data.org{fd_code}/matches?status=FINISHED",
+            headers={"X-Auth-Token": FD_TOKEN},
+            timeout=(8, 20),
+        )
         if r.status_code == 200:
             for m in r.json().get("matches", []):
                 ft = m.get("score", {}).get("fullTime", {})
                 hg, ag = ft.get("home"), ft.get("away")
                 if hg is not None and ag is not None:
-                    rows.append({"Date": str(m.get("utcDate", ""))[:10], "HomeTeam": m["homeTeam"].get("shortName") or m["homeTeam"]["name"], "AwayTeam": m["awayTeam"].get("shortName") or m["awayTeam"]["name"], "FTHG": int(hg), "FTAG": int(ag), "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
+                    rows.append({
+                        "Date": str(m.get("utcDate", ""))[:10],
+                        "HomeTeam": m["homeTeam"].get("shortName") or m["homeTeam"]["name"],
+                        "AwayTeam": m["awayTeam"].get("shortName") or m["awayTeam"]["name"],
+                        "FTHG": int(hg),
+                        "FTAG": int(ag),
+                        "FTR": "H" if hg > ag else ("A" if ag > hg else "D"),
+                    })
         else:
             print(f"  API {fd_code} HTTP {r.status_code}", flush=True)
     except Exception as e:
@@ -89,7 +113,13 @@ def fetch_data(fd_code, csv_code):
     return pd.DataFrame(rows).tail(140).reset_index(drop=True), False
 
 def push_sb(meta_dict):
-    r = requests.post(f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id", headers=_sb_headers(), json={"user_id": "_v4_meta", "v4_meta": meta_dict}, timeout=(8, 25))
+    r = requests.post(
+        f"{SUPABASE_URL}/rest/v1/smartstake_users?on_conflict=user_id",
+        headers=_sb_headers(),
+        json={"user_id": "_v4_meta", "v4_meta": meta_dict},
+        timeout=(8, 25),
+    )
     print(f"Supabase HTTP {r.status_code}", flush=True)
-    if r.status_code not in (200, 201, 204): raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
-    
+    if r.status_code not in (200, 201, 204):
+        raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
+
