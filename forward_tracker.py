@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import pandas as pd
 import streamlit as st
 from cloud_io import push_sb
+from database import load_db
 
 MAX_LEDGER_ITEMS = 600
 
@@ -35,10 +36,6 @@ def log_forward_pick(
     kickoff_utc: str = "",
     sync_cloud: bool = True,
 ) -> tuple[bool, str]:
-    """
-    Enregistre un pronostic AVANT le coup d'envoi dans _v4_meta['_forward_ledger'].
-    Refuse tout enregistrement si kickoff_utc est dépassé (garantie anti-triche).
-    """
     if side not in ("H", "D", "A") or float(odds_taken) <= 1.01 or float(stake) <= 0:
         return False, "Paramètres de pari invalides."
 
@@ -86,10 +83,6 @@ def log_forward_pick(
     return True, "Pronostic verrouillé avant coup d'envoi."
 
 def settle_forward_ledger(db: dict, dfs_by_league: dict[str, pd.DataFrame]) -> int:
-    """
-    Résout automatiquement les paris PENDING à partir des résultats officiels téléchargés.
-    Calcule le PnL réel et le CLV (Closing Line Value) si la cote de clôture est disponible.
-    """
     meta = db.get("_v4_meta")
     if not isinstance(meta, dict):
         return 0
@@ -121,7 +114,6 @@ def settle_forward_ledger(db: dict, dfs_by_league: dict[str, pd.DataFrame]) -> i
         if k not in lookup:
             continue
         ftr, odds_map, res_date = lookup[k]
-        # Vérifie que le match résolu n'est pas antérieur à la date d'enregistrement
         logged_day = str(item.get("logged_at_utc", ""))[:10]
         if res_date and logged_day and res_date < logged_day:
             continue
@@ -147,24 +139,22 @@ def settle_forward_ledger(db: dict, dfs_by_league: dict[str, pd.DataFrame]) -> i
 
     return settled_count
 
-def render_forward_scoreboard(db: dict, fr: bool = True):
-    """Affiche le bilan pur Forward-Test (100% pré-match) par moteur."""
-    ledger = (db.get("_v4_meta") or {}).get("_forward_ledger") or []
+def render_forward_scoreboard(db: dict | None = None, fr: bool = True):
+    data = db if isinstance(db, dict) else (load_db() or {})
+    ledger = (data.get("_v4_meta") or {}).get("_forward_ledger") or []
     st.markdown("### ⏱️ Forward-Test Réel (Pré-Match Certifié)" if fr else "### ⏱️ Live Forward-Test (Pre-Match Certified)")
     if not ledger:
-        st.info("Aucun pronostic journalisé avant coup d'envoi pour le moment." if fr else "No pre-match picks logged yet.")
+        st.caption("Aucun pronostic journalisé avant coup d'envoi pour le moment." if fr else "No pre-match picks logged yet.")
         return
 
     df = pd.DataFrame(ledger)
     settled = df[df["status"].isin(["WON", "LOST"])].copy()
     pending = df[df["status"] == "PENDING"]
 
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2 = st.columns(2)
     c1.metric("🔒 Verrouillés" if fr else "🔒 Locked", len(df), f"{len(pending)} en cours" if fr else f"{len(pending)} pending")
     if settled.empty:
-        c2.metric("🎯 Win Rate", "—")
-        c3.metric("📈 ROI Réel" if fr else "📈 Live ROI", "—")
-        c4.metric("📊 CLV Moyen" if fr else "📊 Avg CLV", "—")
+        c2.metric("📈 ROI Réel" if fr else "📈 Live ROI", "—", "En attente de résultats" if fr else "Awaiting results")
         return
 
     wr = round((settled["status"] == "WON").mean() * 100.0, 1)
@@ -172,24 +162,25 @@ def render_forward_scoreboard(db: dict, fr: bool = True):
     tot_pnl = float(settled["pnl"].sum())
     roi = round((tot_pnl / max(0.01, tot_stake)) * 100.0, 1)
     valid_clv = settled["clv_pct"].dropna()
-    avg_clv = f"{valid_clv.mean():+.1f}%" if not valid_clv.empty else "—"
+    avg_clv = f" • CLV {valid_clv.mean():+.1f}%" if not valid_clv.empty else ""
+    c2.metric("📈 ROI Réel" if fr else "📈 Live ROI", f"{roi:+.1f}%", f"{wr:.1f}% ({int((settled['status'] == 'WON').sum())}/{len(settled)}){avg_clv}")
 
-    c2.metric("🎯 Win Rate", f"{wr:.1f}%", f"{int((settled['status'] == 'WON').sum())}/{len(settled)}")
-    c3.metric("📈 ROI Réel" if fr else "📈 Live ROI", f"{roi:+.1f}%", f"{tot_pnl:+.2f} u")
-    c4.metric("📊 CLV Moyen" if fr else "📊 Avg CLV", avg_clv)
-
-    summary = (
-        settled.groupby("engine", as_index=False)
-        .agg(
-            Paris=("id", "count"),
-            Gagnes=("status", lambda s: int((s == "WON").sum())),
-            Mise=("stake", "sum"),
-            Gain=("pnl", "sum"),
-            CLV=("clv_pct", "mean"),
-        )
+    summary = settled.groupby("engine", as_index=False).agg(
+        Paris=("id", "count"),
+        Gagnes=("status", lambda s: int((s == "WON").sum())),
+        Mise=("stake", "sum"),
+        Gain=("pnl", "sum"),
+        CLV=("clv_pct", "mean"),
     )
-    summary["WinRate"] = (summary["Gagnes"] / summary["Paris"] * 100.0).round(1)
-    summary["ROI"] = (summary["Gain"] / summary["Mise"].clip(lower=0.01) * 100.0).round(1)
-    summary["CLV"] = summary["CLV"].round(1)
-    summary = summary.sort_values("ROI", ascending=False)[["engine", "Paris", "WinRate", "ROI", "Gain", "CLV"]]
-    st.markdown(summary.to_html(index=False), unsafe_allow_html=True)
+    rows = []
+    for _, r in summary.sort_values("Gain", ascending=False).iterrows():
+        p_n = int(r["Paris"])
+        rows.append({
+            ("Moteur" if fr else "Engine"): r["engine"],
+            ("Paris" if fr else "Bets"): p_n,
+            "%": f"{(r['Gagnes'] / max(1, p_n) * 100.0):.0f}%",
+            ("Rend. %" if fr else "ROI %"): f"{(r['Gain'] / max(0.01, r['Mise']) * 100.0):+.1f}%",
+            ("CLV %" if fr else "CLV %"): f"{r['CLV']:+.1f}%" if pd.notna(r["CLV"]) else "—",
+        })
+    html = pd.DataFrame(rows).to_html(index=False, border=0)
+    st.markdown(f'<div class="ss-tbl-wrap">{html}</div>', unsafe_allow_html=True)
