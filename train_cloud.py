@@ -19,19 +19,19 @@ def main():
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
         db["_v4_meta"] = {}
 
-    # Remise à zéro complète depuis la Génération 0 pour le protocole A -> B -> A
-    if not db["_v4_meta"].get("_strict_aba_reset_v1"):
+    # Remise à zéro complète depuis la Génération 0 pour le protocole A -> B -> A harmonisé v2
+    if not db["_v4_meta"].get("_strict_aba_reset_v2"):
         db["_v4_meta"] = {
             "_v9_clean_init_v2": True,
             "_strict_walkforward_init_v1": True,
             "_strict_walkforward_10m_v1": True,
             "_v9_poly_13g_reset_v1": True,
-            "_strict_aba_reset_v1": True,
+            "_strict_aba_reset_v2": True,
             "_v9_migrants": [],
             "_v7_migrants": [],
         }
         push_sb(db["_v4_meta"])
-        print("🔄 Remise à zéro complète effectuée : reprise depuis la Génération 0 (Protocole A -> B -> A).", flush=True)
+        print("🔄 Remise à zéro complète effectuée : reprise depuis la Génération 0 (Protocole A -> B -> A harmonisé v2).", flush=True)
 
     raw_mig = db["_v4_meta"].get("_v9_migrants")
     migrant_pool = [m for m in raw_mig if isinstance(m, (list, tuple)) and len(m) == 13] if isinstance(raw_mig, list) else []
@@ -151,4 +151,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
