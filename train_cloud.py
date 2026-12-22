@@ -4,6 +4,7 @@ from database import load_db
 from cloud_io import LIGUES, fetch_data, push_sb
 from auto_train_league import MIN_NEW_MATCHES, get_unseen_split, process_league
 from auto_train_report import KEYS_10, LABELS_10, build_report_and_logs
+from forward_tracker import settle_forward_ledger
 from genesis_core import _build_eval_dataset
 from sim_utils import reliable_score
 
@@ -41,7 +42,7 @@ def main():
     # 1. Pré-chargement aléatoire de l'Échantillon A (5 ligues étalons disjointes de B)
     all_codes = list(LIGUES.keys())
     sample_a_codes = _pick_sample_a_codes(all_codes, n_sample=5)
-    prefetched = {}
+    prefetched, fetched_dfs = {}, {}
     ref_datasets, ref_dfs = {}, {}
 
     print(f"🎲 Tirage Échantillon A (référence & verdict) : {', '.join(sorted(sample_a_codes))}", flush=True)
@@ -49,6 +50,7 @@ def main():
         df_a, real_a = fetch_data(fd_a, LIGUES[fd_a])
         prefetched[fd_a] = (df_a, real_a)
         if len(df_a) >= 65:
+            fetched_dfs[fd_a] = df_a
             sub_ref = df_a.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(180).reset_index(drop=True)
             ref_datasets[fd_a] = _build_eval_dataset(sub_ref)
             ref_dfs[fd_a] = sub_ref
@@ -74,6 +76,7 @@ def main():
             df, real = fetch_data(fd, LIGUES[fd])
 
         if len(df) >= 65:
+            fetched_dfs[fd] = df
             ligues_ok += 1
             old = db["_v4_meta"].get(fd, {})
             split_idx, n_new, latest_sig = get_unseen_split(df, old)
@@ -144,6 +147,12 @@ def main():
     fm = (load_db() or {}).get("_v4_meta", {})
     if isinstance(fm, dict) and "_last_tournoi" in fm:
         db["_v4_meta"]["_last_tournoi"] = fm["_last_tournoi"]
+    if isinstance(fm, dict) and isinstance(fm.get("_forward_ledger"), list) and not db["_v4_meta"].get("_forward_ledger"):
+        db["_v4_meta"]["_forward_ledger"] = fm["_forward_ledger"]
+
+    n_settled = settle_forward_ledger(db, fetched_dfs)
+    if n_settled > 0:
+        print(f"⏱️ Forward-Test : {n_settled} pronostic(s) pré-match résolu(s) automatiquement.", flush=True)
 
     dur_min, rapport = build_report_and_logs(db, fm, t0, ligues_ok, ligues_skipped, records, total_paris, n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt, v9_blocked=v9_blocked)
     push_sb(db["_v4_meta"])
@@ -151,3 +160,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
