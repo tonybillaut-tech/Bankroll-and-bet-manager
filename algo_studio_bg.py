@@ -1,6 +1,8 @@
 import html
 import json
 import threading
+import time
+import uuid
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit.runtime.scriptrunner import add_script_run_ctx
@@ -14,9 +16,29 @@ from algo_studio_res import apply_genes_to_state
 def _studio_jobs() -> dict:
     return {}
 
+def _get_session_id() -> str:
+    sid = st.session_state.get("_studio_sid")
+    if not sid:
+        sid = uuid.uuid4().hex
+        st.session_state["_studio_sid"] = sid
+    return str(sid)
+
+def _cleanup_stale_jobs(jobs: dict, max_age_sec: float = 1800.0):
+    now = time.time()
+    stale = [
+        k for k, v in list(jobs.items())
+        if isinstance(v, dict) and not v.get("run") and (now - float(v.get("ts", now))) > max_age_sec
+    ]
+    for k in stale:
+        jobs.pop(k, None)
+
+def _get_my_job() -> dict | None:
+    cur = _studio_jobs().get(_get_session_id())
+    return cur if isinstance(cur, dict) else None
+
 def is_studio_job_running() -> bool:
-    cur = _studio_jobs().get("active")
-    return bool(isinstance(cur, dict) and cur.get("run"))
+    cur = _get_my_job()
+    return bool(cur and cur.get("run"))
 
 def _full_rerun():
     try:
@@ -26,13 +48,23 @@ def _full_rerun():
 
 def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo_name: str, genes_cur: dict, fr: bool, use_sample_a: bool = True):
     jobs = _studio_jobs()
+    _cleanup_stale_jobs(jobs)
+    sid = _get_session_id()
     if is_studio_job_running():
         return
 
     has_baseline = bool(st.session_state.get("st_bk_baseline"))
     keys_a = list(st.session_state.get("st_sample_a_keys") or [])
-    job = {"run": True, "pct": 5, "msg": "Préparation des données..." if fr else "Preparing data...", "type": job_type, "res": None, "err": ""}
-    jobs["active"] = job
+    job = {
+        "run": True,
+        "ts": time.time(),
+        "pct": 5,
+        "msg": "Préparation des données..." if fr else "Preparing data...",
+        "type": job_type,
+        "res": None,
+        "err": "",
+    }
+    jobs[sid] = job
     fd_codes = CHAMPIONNATS.get(lig_test)
 
     preloaded_df, bench_dfs, bench_label, dfs_a, lbl_a = None, {}, lig_test, {}, ""
@@ -54,7 +86,7 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
                 raise ValueError("Impossible de charger l'Échantillon B." if fr else "Could not load Sample B.")
             job["msg"] = f"🎲 Échantillon B : {bench_label}" if fr else f"🎲 Sample B: {bench_label}"
     except Exception as e:
-        job["run"], job["err"] = False, str(e)
+        job["run"], job["err"], job["ts"] = False, str(e), time.time()
         return
 
     def _eval_ref(g: dict) -> dict:
@@ -71,7 +103,10 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
             if job_type in ("sa_init", "sa_val", "bk_init", "bk_val"):
                 job["msg"] = f"🧪 Évaluation sur A ({lbl_a})..." if use_sample_a else ("📋 Test Bankroll..." if fr else "📋 Testing Bankroll...")
                 bk_res = _eval_ref(genes_cur)
-                job["res"] = {"bk_res": bk_res if isinstance(bk_res, dict) else {"valid_matches": 0}, "name": algo_name or ("Modèle Perso" if fr else "Custom Model")}
+                job["res"] = {
+                    "bk_res": bk_res if isinstance(bk_res, dict) else {"valid_matches": 0},
+                    "name": algo_name or ("Modèle Perso" if fr else "Custom Model"),
+                }
                 job["pct"] = 100
                 return
 
@@ -101,11 +136,19 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
             except Exception:
                 auto_after = None
 
-            job["res"] = {"best_g": best_g, "oos_r": oos_r, "lig": lig_out, "name": algo_name or ("Modèle Perso" if fr else "Custom Model"), "auto_base": auto_base, "auto_after": auto_after}
+            job["res"] = {
+                "best_g": best_g,
+                "oos_r": oos_r,
+                "lig": lig_out,
+                "name": algo_name or ("Modèle Perso" if fr else "Custom Model"),
+                "auto_base": auto_base,
+                "auto_after": auto_after,
+            }
             job["pct"] = 100
         except Exception as e:
             job["err"] = str(e)
         finally:
+            job["ts"] = time.time()
             job["run"] = False
 
     t = threading.Thread(target=_worker, daemon=True)
@@ -114,13 +157,14 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
 
 def finalize_studio_job_if_done(fr: bool):
     jobs = _studio_jobs()
-    cur = jobs.get("active")
+    sid = _get_session_id()
+    cur = jobs.get(sid)
     if not isinstance(cur, dict) or cur.get("run"):
         return
     if cur.get("err"):
         st.error(f"⚠️ {'Erreur' if fr else 'Error'} : {cur.pop('err')}")
     res = cur.pop("res", None)
-    jobs.pop("active", None)
+    jobs.pop(sid, None)
     if isinstance(res, dict):
         jtype = cur.get("type")
         if jtype in ("opt", "opt_bk", "opt_csv", "opt_bench"):
@@ -141,7 +185,7 @@ def finalize_studio_job_if_done(fr: bool):
 
 @st.fragment(run_every=1.5)
 def _sync_progress_dom(fr: bool):
-    cur = _studio_jobs().get("active")
+    cur = _get_my_job()
     if not isinstance(cur, dict):
         return
     if not cur.get("run"):
@@ -152,7 +196,7 @@ def _sync_progress_dom(fr: bool):
     components.html(f"""<script>try{{const d=window.parent.document,t=d.getElementById("ss-bg-txt"),b=d.getElementById("ss-bg-bar");if(t)t.innerHTML="🔒 <b>{pct}%</b> • "+{safe_msg};if(b)b.style.width="{pct}%";}}catch(e){{}}</script>""", height=0, width=0)
 
 def poll_studio_job(fr: bool):
-    cur = _studio_jobs().get("active")
+    cur = _get_my_job()
     if not isinstance(cur, dict):
         return
     if not cur.get("run"):
@@ -162,3 +206,4 @@ def poll_studio_job(fr: bool):
     safe_msg = html.escape(str(cur.get("msg") or ""))
     st.markdown(f'<div id="ss-bg-box" style="height:54px;box-sizing:border-box;background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:8px 12px;margin-bottom:8px;overflow:hidden;"><div id="ss-bg-txt" style="font-family:sans-serif;font-size:12px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;">🔒 <b>{pct}%</b> • {safe_msg}</div><div style="width:100%;height:6px;background:#1e293b;border-radius:99px;overflow:hidden;"><div id="ss-bg-bar" style="width:{pct}%;height:100%;background:#10b981;transition:width 0.35s ease;"></div></div></div>', unsafe_allow_html=True)
     _sync_progress_dom(fr)
+
