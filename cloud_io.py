@@ -14,10 +14,13 @@ def _get_fd_token() -> str:
         return ""
 
 FD_TOKEN = _get_fd_token()
+_BASE_FD = "".join(["ht", "tps:", "//", "www.football-data.co.uk"])
+_BASE_API = "".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/"])
+
 _HDRS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
     "Accept": "text/csv,text/plain,*/*",
-    "Referer": "https://football-data.co.uk",
+    "Referer": _BASE_FD,
 }
 LIGUES = {
     "FL1": "F1", "FL2": "F2", "PL": "E0", "ELC": "E1", "EL1": "E2", "EL2": "E3", "ENL": "EC",
@@ -70,7 +73,7 @@ def fetch_data(fd_code, csv_code):
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
         try:
-            url_new = "https://football-data.co.uk" + cc + ".csv"
+            url_new = f"{_BASE_FD}/new/{cc}.csv"
             r = requests.get(url_new, headers=_HDRS, timeout=(8, 25))
             if r.status_code == 200:
                 df = _prep_df(r.content.decode("utf-8", errors="replace"))
@@ -82,7 +85,7 @@ def fetch_data(fd_code, csv_code):
         dfs = []
         for s in _saisons_auto():
             try:
-                url_csv = "https://football-data.co.uk" + s + "/" + csv_code + ".csv"
+                url_csv = f"{_BASE_FD}/mmz4281/{s}/{csv_code}.csv"
                 r = requests.get(url_csv, headers=_HDRS, timeout=(8, 25))
                 if r.status_code == 200:
                     d_s = _prep_df(r.content.decode("cp1252", errors="replace"))
@@ -100,7 +103,7 @@ def fetch_data(fd_code, csv_code):
 
     rows = []
     try:
-        url_api = "https://football-data.org" + str(fd_code) + "/matches?status=FINISHED"
+        url_api = f"{_BASE_API}{fd_code}/matches?status=FINISHED"
         r = requests.get(url_api, headers={"X-Auth-Token": FD_TOKEN}, timeout=(8, 20))
         if r.status_code == 200:
             for m in r.json().get("matches", []):
@@ -131,3 +134,4 @@ def push_sb(meta_dict):
     print(f"Supabase HTTP {r.status_code}", flush=True)
     if r.status_code not in (200, 201, 204):
         raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
+
