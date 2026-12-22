@@ -8,6 +8,15 @@ from sim_utils import is_better
 GRILLE_V4 = [(0.2, 0.70), (0.5, 0.50), (0.5, 0.80), (1.0, 0.70), (1.0, 0.90), (2.0, 0.85)]
 MIN_NEW_MATCHES = 4
 
+def _clamp_roi(val: float, lo: float = -100.0, hi: float = 250.0) -> float:
+    try:
+        v = float(val)
+        if v != v:  # NaN
+            return 0.0
+        return round(max(lo, min(hi, v)), 1)
+    except Exception:
+        return 0.0
+
 def match_sig(row) -> str:
     return f"{str(row.get('Date', ''))[:10]}|{str(row.get('HomeTeam', '')).strip()}|{str(row.get('AwayTeam', '')).strip()}"
 
@@ -47,52 +56,68 @@ def eval_static_oos(df, start_idx: int, kind: str) -> tuple[int, float]:
             m = min(cap, ((cap / 20.0) / (cr_s - 1.0)) * (c_th / cr_s))
             paris += 1; mise_tot += m
             cap += m * (cr_s - 1.0) if ftr == side else -m
-    return paris, (round(((cap - 100.0) / max(1.0, mise_tot)) * 100.0, 1) if paris > 0 else 0.0)
+    return paris, (_clamp_roi(((cap - 100.0) / max(1.0, mise_tot)) * 100.0) if paris > 0 else 0.0)
 
 def pick_rec(fd, old, k_rec, k_g, k_r, k_p, new_g, new_r, new_p, rec_inc, deltas, is_list=False, extra_ok=True):
-    if (old.get(k_g) and not is_better(new_r, new_p, old.get(k_r), old.get(k_p), True)) or not extra_ok:
-        fg, fr, fp = old.get(k_g), float(old.get(k_r, new_r)), int(old.get(k_p, new_p))
+    clean_new_r = _clamp_roi(new_r)
+    clean_new_p = max(0, int(new_p))
+    has_old = bool(old.get(k_g))
+
+    if not extra_ok:
+        if has_old:
+            fg = old.get(k_g)
+            fr = _clamp_roi(old.get(k_r, 0.0))
+            fp = max(0, int(old.get(k_p, 0)))
+        else:
+            # Génération 0 : candidat rejeté par A -> mise en veille propre à 0.0% (évite de polluer la moyenne)
+            fg = [round(float(x), 4) for x in new_g] if is_list else (list(new_g) if isinstance(new_g, tuple) else new_g)
+            fr, fp = 0.0, 0
+    elif has_old and not is_better(clean_new_r, clean_new_p, _clamp_roi(old.get(k_r, 0.0)), old.get(k_p), True):
+        fg = old.get(k_g)
+        fr = _clamp_roi(old.get(k_r, clean_new_r))
+        fp = max(0, int(old.get(k_p, clean_new_p)))
     else:
         fg = [round(float(x), 4) for x in new_g] if is_list else (list(new_g) if isinstance(new_g, tuple) else new_g)
-        fr, fp = round(float(new_r), 1), int(new_p)
+        fr, fp = clean_new_r, clean_new_p
         rec_inc[k_rec] = 1
-    if k_r in old and round(fr - float(old[k_r]), 1) != 0:
-        deltas[k_rec] = (round(fr - float(old[k_r]), 1), fd, fp - int(old.get(k_p, fp)))
+
+    if k_r in old and round(fr - _clamp_roi(old[k_r]), 1) != 0:
+        deltas[k_rec] = (round(fr - _clamp_roi(old[k_r]), 1), fd, fp - int(old.get(k_p, fp)))
     return fg, fr, fp
 
 def check_polyvalence(fd, genes, local_roi, ref_datasets: dict) -> tuple[bool, float]:
     others = [ds for k, ds in (ref_datasets or {}).items() if k != fd]
     if not others:
-        return True, local_roi
+        return True, _clamp_roi(local_roi)
     poly_w = float(genes[12]) if len(genes) >= 13 else 0.35
     cross_rois, cross_bets = [], 0
     for f, t, o in others[:5]:
         p_a, r_a = _eval_single_genome(genes, f, t, o)[:2]
         if int(p_a) >= 1:
-            cross_rois.append(float(r_a) * int(p_a))
+            cross_rois.append(_clamp_roi(r_a) * int(p_a))
             cross_bets += int(p_a)
-    if cross_bets < 4:
+    if cross_bets < 3:
         return False, 0.0
     avg_cross = sum(cross_rois) / cross_bets
-    if avg_cross < -5.0:
+    if avg_cross < -6.0:
         return False, round(avg_cross, 1)
-    return ((1.0 - poly_w) * local_roi + poly_w * avg_cross) > 0.0, round(avg_cross, 1)
+    return ((1.0 - poly_w) * _clamp_roi(local_roi) + poly_w * avg_cross) > 0.0, round(avg_cross, 1)
 
 def check_v7_polyvalence(fd, cfg: dict, local_roi: float, ref_dfs: dict) -> tuple[bool, float]:
     others = [df_r for k, df_r in (ref_dfs or {}).items() if k != fd and df_r is not None and len(df_r) >= 65]
     if not others:
-        return True, local_roi
+        return True, _clamp_roi(local_roi)
     weighted_sum, total_bets = 0.0, 0
     for df_r in others[:5]:
         sp_a = max(45, int(len(df_r) * 0.65))
         df_oos_a = df_r.iloc[max(0, sp_a - 40):].reset_index(drop=True)
         r_a, p_a = eval_apex_on_df(cfg, df_oos_a)
         if int(p_a) >= 1:
-            weighted_sum += float(r_a) * int(p_a)
+            weighted_sum += _clamp_roi(r_a) * int(p_a)
             total_bets += int(p_a)
-    if total_bets < 4:
+    if total_bets < 3:
         return False, 0.0
     avg_cross = weighted_sum / total_bets
-    if avg_cross < -5.0:
+    if avg_cross < -6.0:
         return False, round(avg_cross, 1)
-    return (0.60 * local_roi + 0.40 * avg_cross) > 0.0, round(avg_cross, 1)
+    return (0.60 * _clamp_roi(local_roi) + 0.40 * avg_cross) > 0.0, round(avg_cross, 1)
