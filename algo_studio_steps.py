@@ -43,7 +43,7 @@ def render_workflow_steps(is_running: bool, fr: bool) -> dict:
     eval_rnd_lbl = "🎲 Échantillon Aléatoire A (4 ligues)" if fr else "🎲 Random Sample A (4 leagues)"
     eval_bk_lbl = "📋 Ma Bankroll réelle" if fr else "📋 My Real Bankroll"
 
-    opt_bench_label = "🎲 Échantillon Aléatoire B (≠ A, Anti-Overfitting)" if fr else "🎲 Random Sample B (≠ A, Anti-Overfitting)"
+    opt_bench_label = "🎲 Échantillon Aléatoire B (≠ A, Anti-Surapprentissage)" if fr else "🎲 Random Sample B (≠ A, Anti-Overfitting)"
     opt_bk_label = "📋 Ma Bankroll réelle (Multi-ligues)" if fr else "📋 My Real Bankroll (Multi-league)"
     opt_csv_label = "📁 Fichier CSV personnalisé" if fr else "📁 Custom CSV File"
 
