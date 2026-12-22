@@ -11,7 +11,7 @@ permissions:
 jobs:
   train-models:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 180
 
     steps:
       - name: 1. Recuperation du depot SmartStake
@@ -63,3 +63,4 @@ jobs:
             git pull --rebase origin main || true
             git push origin main
           fi
+
