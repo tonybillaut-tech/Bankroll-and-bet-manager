@@ -20,19 +20,21 @@ def main():
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
         db["_v4_meta"] = {}
 
-    # Remise à zéro complète depuis la Génération 0 pour le protocole A -> B -> A harmonisé v2
-    if not db["_v4_meta"].get("_strict_aba_reset_v2"):
+    # Remise à zéro complète depuis la Génération 0 pour le protocole A -> B -> A harmonisé v3 (bornage ROI + veille G0)
+    if not db["_v4_meta"].get("_strict_aba_reset_v3"):
+        prev_ledger = db["_v4_meta"].get("_forward_ledger") if isinstance(db["_v4_meta"].get("_forward_ledger"), list) else []
         db["_v4_meta"] = {
             "_v9_clean_init_v2": True,
             "_strict_walkforward_init_v1": True,
             "_strict_walkforward_10m_v1": True,
             "_v9_poly_13g_reset_v1": True,
-            "_strict_aba_reset_v2": True,
+            "_strict_aba_reset_v3": True,
             "_v9_migrants": [],
             "_v7_migrants": [],
+            "_forward_ledger": prev_ledger,
         }
         push_sb(db["_v4_meta"])
-        print("🔄 Remise à zéro complète effectuée : reprise depuis la Génération 0 (Protocole A -> B -> A harmonisé v2).", flush=True)
+        print("🔄 Remise à zéro complète effectuée : reprise depuis la Génération 0 (Protocole A -> B -> A harmonisé v3).", flush=True)
 
     raw_mig = db["_v4_meta"].get("_v9_migrants")
     migrant_pool = [m for m in raw_mig if isinstance(m, (list, tuple)) and len(m) == 13] if isinstance(raw_mig, list) else []
@@ -147,8 +149,10 @@ def main():
     fm = (load_db() or {}).get("_v4_meta", {})
     if isinstance(fm, dict) and "_last_tournoi" in fm:
         db["_v4_meta"]["_last_tournoi"] = fm["_last_tournoi"]
-    if isinstance(fm, dict) and isinstance(fm.get("_forward_ledger"), list) and not db["_v4_meta"].get("_forward_ledger"):
-        db["_v4_meta"]["_forward_ledger"] = fm["_forward_ledger"]
+    if isinstance(fm, dict) and isinstance(fm.get("_forward_ledger"), list):
+        cur_ids = {x.get("id") for x in (db["_v4_meta"].get("_forward_ledger") or []) if isinstance(x, dict)}
+        extra_picks = [x for x in fm["_forward_ledger"] if isinstance(x, dict) and x.get("id") not in cur_ids]
+        db["_v4_meta"]["_forward_ledger"] = (extra_picks + (db["_v4_meta"].get("_forward_ledger") or []))[:600]
 
     n_settled = settle_forward_ledger(db, fetched_dfs)
     if n_settled > 0:
@@ -160,4 +164,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
