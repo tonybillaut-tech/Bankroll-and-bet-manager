@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+from forward_tracker import render_forward_scoreboard
 from moteur import CHAMPIONNATS
 from stats_charts import is_panier as _is_panier, source_kind as _source_kind, get_clv as _get_clv, render_bankroll_chart, render_duel_10
 
@@ -90,6 +91,11 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
 
 def render_stats_perso(paris: list, cap_dep: float, fr: bool):
     st.markdown(_TABLE_CSS, unsafe_allow_html=True)
+    try:
+        render_forward_scoreboard(fr=fr)
+        st.divider()
+    except Exception:
+        pass
     if not paris:
         st.info("Aucun pari enregistré pour ton compte." if fr else "No bets recorded on your account yet."); return
     actifs = [p for p in paris if isinstance(p, dict) and not _is_panier(p)]
