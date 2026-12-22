@@ -47,7 +47,7 @@ jobs:
                       safe_v = v.replace("\"", "\\\"")
                       f.write(f"{k} = \"{safe_v}\"\n")
           '
-          python auto_train.py
+          python train_cloud.py
           export SELF_HEAL_CSV_PATHS=$(find . -maxdepth 3 -name "*.csv" -type f | paste -sd "," -)
           python ai_self_heal.py
           rm -rf .streamlit/secrets.toml
