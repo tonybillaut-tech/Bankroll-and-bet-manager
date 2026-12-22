@@ -3,6 +3,7 @@ import streamlit as st
 import pandas as pd
 from ana_refine import render_refine, get_refine_factor
 from ana_blocks import _do_add_bet, manual_box, score_exact_box
+from ana_fwd import auto_log_forward
 from panier_clean import now_paris
 from tony_view import render_tony_v1_box
 from sizing import calc_weighted_kelly, check_signal_rules
@@ -59,7 +60,17 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     c3 = [round(float(res["c1"]), 2), round(float(res["cn"]), 2), round(float(res["c2"]), 2)]
     t1, tn, t2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["c1"], res["cn"], res["c2"], res["dnb"]
     l1, l2 = _sync_lambdas(t1, t2, res["l1"], res["l2"])
-    if ko: st.caption(f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** {ko}")
+
+    fwd_ok = False
+    if not cross_league:
+        try:
+            fwd_ok = auto_log_forward(db, code_val, eq1, eq2, ko, res.get("moteur", "IA"), t1, tn, t2, c1_b, cn_b, c2_b, dnb)
+        except Exception:
+            fwd_ok = False
+
+    if ko:
+        fwd_tag = (" • ⏱️ **Forward-Test verrouillé**" if fr else " • ⏱️ **Forward-Test locked**") if fwd_ok else ""
+        st.caption(f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** {ko}{fwd_tag}")
     fresh_txt = _format_data_freshness(df, fr)
     if fresh_txt: st.caption(fresh_txt)
     if res.get("q_info"): st.caption(res["q_info"])
