@@ -1,9 +1,19 @@
 import os, io, requests
 from datetime import datetime, timedelta
 import pandas as pd
+import streamlit as st
 from database import load_db, SUPABASE_URL, _sb_headers
 
-FD_TOKEN = os.environ.get("FD_TOKEN", "").strip()
+def _get_fd_token() -> str:
+    tok = os.environ.get("FD_TOKEN", "").strip()
+    if tok:
+        return tok
+    try:
+        return str(st.secrets.get("FD_TOKEN", "")).strip()
+    except Exception:
+        return ""
+
+FD_TOKEN = _get_fd_token()
 _HDRS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
     "Accept": "text/csv,text/plain,*/*",
@@ -60,7 +70,8 @@ def fetch_data(fd_code, csv_code):
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
         try:
-            r = requests.get(f"https://football-data.co.uk{cc}.csv", headers=_HDRS, timeout=(8, 25))
+            url_new = "https://football-data.co.uk" + cc + ".csv"
+            r = requests.get(url_new, headers=_HDRS, timeout=(8, 25))
             if r.status_code == 200:
                 df = _prep_df(r.content.decode("utf-8", errors="replace"))
                 if len(df) >= 65:
@@ -71,7 +82,8 @@ def fetch_data(fd_code, csv_code):
         dfs = []
         for s in _saisons_auto():
             try:
-                r = requests.get(f"https://football-data.co.uk{s}/{csv_code}.csv", headers=_HDRS, timeout=(8, 25))
+                url_csv = "https://football-data.co.uk" + s + "/" + csv_code + ".csv"
+                r = requests.get(url_csv, headers=_HDRS, timeout=(8, 25))
                 if r.status_code == 200:
                     d_s = _prep_df(r.content.decode("cp1252", errors="replace"))
                     if not d_s.empty:
@@ -88,11 +100,8 @@ def fetch_data(fd_code, csv_code):
 
     rows = []
     try:
-        r = requests.get(
-            f"https://football-data.org{fd_code}/matches?status=FINISHED",
-            headers={"X-Auth-Token": FD_TOKEN},
-            timeout=(8, 20),
-        )
+        url_api = "https://football-data.org" + str(fd_code) + "/matches?status=FINISHED"
+        r = requests.get(url_api, headers={"X-Auth-Token": FD_TOKEN}, timeout=(8, 20))
         if r.status_code == 200:
             for m in r.json().get("matches", []):
                 ft = m.get("score", {}).get("fullTime", {})
@@ -122,4 +131,3 @@ def push_sb(meta_dict):
     print(f"Supabase HTTP {r.status_code}", flush=True)
     if r.status_code not in (200, 201, 204):
         raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
-
