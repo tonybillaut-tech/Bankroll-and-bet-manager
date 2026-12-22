@@ -65,21 +65,34 @@ def check_polyvalence(fd, genes, local_roi, ref_datasets: dict) -> tuple[bool, f
     if not others:
         return True, local_roi
     poly_w = float(genes[12]) if len(genes) >= 13 else 0.35
-    cross_rois = [_eval_single_genome(genes, f, t, o)[1] for f, t, o in others[:4]]
-    avg_cross = sum(cross_rois) / len(cross_rois)
-    if avg_cross < -12.0:
-        return False, avg_cross
+    cross_rois, cross_bets = [], 0
+    for f, t, o in others[:5]:
+        p_a, r_a = _eval_single_genome(genes, f, t, o)[:2]
+        if int(p_a) >= 1:
+            cross_rois.append(float(r_a) * int(p_a))
+            cross_bets += int(p_a)
+    if cross_bets < 4:
+        return False, 0.0
+    avg_cross = sum(cross_rois) / cross_bets
+    if avg_cross < -5.0:
+        return False, round(avg_cross, 1)
     return ((1.0 - poly_w) * local_roi + poly_w * avg_cross) > 0.0, round(avg_cross, 1)
 
 def check_v7_polyvalence(fd, cfg: dict, local_roi: float, ref_dfs: dict) -> tuple[bool, float]:
-    others = [df_r for k, df_r in (ref_dfs or {}).items() if k != fd]
+    others = [df_r for k, df_r in (ref_dfs or {}).items() if k != fd and df_r is not None and len(df_r) >= 65]
     if not others:
         return True, local_roi
-    res = [eval_apex_on_df(cfg, df_r) for df_r in others[:4]]
-    active_rois = [r for r, p in res if p >= 2]
-    if not active_rois:
-        return True, local_roi
-    avg_cross = sum(active_rois) / len(active_rois)
-    if avg_cross < -15.0:
+    weighted_sum, total_bets = 0.0, 0
+    for df_r in others[:5]:
+        sp_a = max(45, int(len(df_r) * 0.65))
+        df_oos_a = df_r.iloc[max(0, sp_a - 40):].reset_index(drop=True)
+        r_a, p_a = eval_apex_on_df(cfg, df_oos_a)
+        if int(p_a) >= 1:
+            weighted_sum += float(r_a) * int(p_a)
+            total_bets += int(p_a)
+    if total_bets < 4:
+        return False, 0.0
+    avg_cross = weighted_sum / total_bets
+    if avg_cross < -5.0:
         return False, round(avg_cross, 1)
-    return (0.70 * local_roi + 0.30 * avg_cross) > 0.0, round(avg_cross, 1)
+    return (0.60 * local_roi + 0.40 * avg_cross) > 0.0, round(avg_cross, 1)
