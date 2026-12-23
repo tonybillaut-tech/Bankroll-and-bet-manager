@@ -11,6 +11,14 @@ from nightly_ab_sampler import (
 )
 
 
+def _push_live_migrant(pool: list, item, max_size: int, validator) -> list:
+    if not validator(item):
+        return pool
+    if item in pool:
+        return [item] + [x for x in pool if x != item]
+    return ([item] + pool)[:max_size]
+
+
 def main():
     t0, db = time.time(), load_db()
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
@@ -108,10 +116,26 @@ def main():
                     rois_all[k].append(rois[k])
                     if k in deltas:
                         deltas_ligues[k].append(deltas[k])
-                if champ is not None:
-                    v9_champs.append(champ)
-                if v7_c is not None:
-                    v7_champs.append(v7_c)
+
+                # Étanchéité A : seuls les champions de B-train alimentent le pool de migrants
+                if not is_sample_a:
+                    if champ is not None:
+                        v9_champs.append(champ)
+                        migrant_pool = _push_live_migrant(
+                            migrant_pool,
+                            champ[1],
+                            max_size=8,
+                            validator=lambda g: isinstance(g, (list, tuple)) and len(g) == 13,
+                        )
+                    if v7_c is not None:
+                        v7_champs.append(v7_c)
+                        v7_migrants = _push_live_migrant(
+                            v7_migrants,
+                            v7_c[1],
+                            max_size=6,
+                            validator=lambda cfg: isinstance(cfg, dict) and cfg.get("mode") == "symbolic_gp_sym",
+                        )
+
                 total_paris += paris
                 ts, tn = max([(rois[k], lbl) for lbl, k in LABELS_10])
                 top_ligues.append((ts, f"{fd} ({tn} {ts:+.1f}%)"))
@@ -158,4 +182,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
