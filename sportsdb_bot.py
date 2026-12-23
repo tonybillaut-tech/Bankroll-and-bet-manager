@@ -4,16 +4,20 @@ import pandas as pd
 import streamlit as st
 from openfootball_bot import fetch_openfootball_df
 
-_SDB_BASE = "".join(["ht", "tps:", "//", "https://thesportsdb.com"])
-_HDRS = {"User-Agent": "SmartStake-CSV-Bot/3.0"}
+_SDB_BASE = "".join(["ht", "tps://", "www", ".", "thesportsdb", ".", "com/api/v1/json/3"])
+_HDRS = {"User-Agent": "SmartStake-CSV-Bot/3.1"}
 
-_LEAGUE_ALIASES = {
-    "eau premier league": "UAE Pro League",
-    "uae premier league": "UAE Pro League",
-    "arabian gulf league": "UAE Pro League",
-    "saudi pro league": "Saudi Professional League",
-    "qatar stars league": "Qatari Stars League",
-    "botola pro": "Moroccan Botola Pro",
+_COUNTRY_ALIASES = {
+    "eau": "United Arab Emirates",
+    "uae": "United Arab Emirates",
+    "emirats": "United Arab Emirates",
+    "saudi": "Saudi Arabia",
+    "arabie": "Saudi Arabia",
+    "qatar": "Qatar",
+    "maroc": "Morocco",
+    "botola": "Morocco",
+    "egypt": "Egypt",
+    "egypte": "Egypt",
 }
 
 def _norm(txt: str) -> str:
@@ -62,32 +66,21 @@ def _clean_team_query(name: str) -> list[str]:
     return out
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def _all_soccer_leagues() -> list[dict]:
+def search_league_by_country(league_hint: str) -> tuple[str, str]:
+    low = str(league_hint or "").lower()
+    country = next((c for k, c in _COUNTRY_ALIASES.items() if k in low), "")
+    if not country:
+        return "", ""
     try:
-        r = requests.get(f"{_SDB_BASE}/all_leagues.php", headers=_HDRS, timeout=12)
+        r = requests.get(f"{_SDB_BASE}/search_all_leagues.php", params={"c": country, "s": "Soccer"}, headers=_HDRS, timeout=12)
         if r.status_code == 200:
-            return [lg for lg in ((r.json() or {}).get("leagues") or []) if str(lg.get("strSport", "")).lower() == "soccer"]
+            lgs = (r.json() or {}).get("countries") or (r.json() or {}).get("countrys") or []
+            if lgs:
+                top = lgs[0]
+                return str(top.get("idLeague") or ""), str(top.get("strLeague") or "")
     except Exception:
         pass
-    return []
-
-def search_league_id(league_hint: str) -> tuple[str, str]:
-    clean_hint = str(league_hint or "").split("•")[0].replace("🌐", "").strip()
-    if not clean_hint:
-        return "", ""
-    low = clean_hint.lower()
-    for k_al, v_al in _LEAGUE_ALIASES.items():
-        if k_al in low:
-            clean_hint = v_al
-            break
-    target = _norm(clean_hint)
-    best_id, best_name, best_sc = "", "", 0.0
-    for lg in _all_soccer_leagues():
-        names = [lg.get("strLeague", ""), lg.get("strLeagueAlternate", "")]
-        sc = max(difflib.SequenceMatcher(None, target, _norm(n)).ratio() for n in names if n)
-        if sc > best_sc:
-            best_sc, best_id, best_name = sc, str(lg.get("idLeague") or ""), str(lg.get("strLeague") or "")
-    return (best_id, best_name) if best_sc >= 0.55 else ("", "")
+    return "", ""
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def search_team_info(team_name: str) -> dict | None:
@@ -135,9 +128,9 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
         return df_of, lg_of
 
     t1, t2 = search_team_info(home_team), search_team_info(away_team)
-    lid_hint, lname_hint = search_league_id(league_hint)
-    league_id = (t1 or {}).get("idLeague") or (t2 or {}).get("idLeague") or lid_hint
-    league_name = (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or lname_hint or "TheSportsDB"
+    lid_c, lname_c = search_league_by_country(league_hint)
+    league_id = (t1 or {}).get("idLeague") or (t2 or {}).get("idLeague") or lid_c
+    league_name = (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or lname_c or "TheSportsDB"
 
     raw_events = _fetch_sdb_events("eventspastleague.php", "id", league_id) if league_id else []
     for tm in (t1, t2):
