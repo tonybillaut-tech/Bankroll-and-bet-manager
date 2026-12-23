@@ -5,8 +5,7 @@ import streamlit as st
 from sportsdb_bot import _fetch_sdb_events, search_team_info, search_league_by_country
 
 _P_HTTPS = "ht" + "tps:" + "//"
-_AF_HOST = "v3" + "." + "football" + "." + "api-sports" + "." + "io"
-_AF_BASE = _P_HTTPS + _AF_HOST
+_AF_BASE = _P_HTTPS + "v3" + "." + "football" + "." + "api-sports" + "." + "io"
 
 def _get_af_key() -> str:
     k = os.environ.get("API_FOOTBALL_KEY", "").strip()
@@ -36,52 +35,65 @@ def _align_names(df: pd.DataFrame, home_user: str, away_user: str):
             df["AwayTeam"] = df["AwayTeam"].replace(best_t, u_name)
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _fetch_apifootball_rows(home_team: str, away_team: str) -> tuple[list[dict], str]:
+def _fetch_apifootball_rows(home_team: str, away_team: str, key_sig: str) -> tuple[list[dict], str]:
     api_key = _get_af_key()
     if not api_key:
         return [], ""
     hdrs = {"x-apisports-key": api_key}
-    league_id, season, league_name = None, None, ""
+    league_id, avail_seasons, league_name = None, [], ""
 
     for q_team in (home_team, away_team):
         clean_q = q_team.replace("Al ", "").replace("Banni", "Bani").strip()
-        if len(clean_q) < 3:
-            continue
-        try:
-            r = requests.get(f"{_AF_BASE}/teams", headers=hdrs, params={"search": clean_q}, timeout=10)
-            if r.status_code != 200:
+        for q_try in (clean_q, clean_q.split()[-1] if clean_q.split() else ""):
+            if len(q_try) < 3:
                 continue
-            resp_t = (r.json() or {}).get("response") or []
-            if not resp_t:
+            try:
+                r = requests.get(f"{_AF_BASE}/teams", headers=hdrs, params={"search": q_try}, timeout=10)
+                if r.status_code != 200:
+                    continue
+                resp_t = (r.json() or {}).get("response") or []
+                if not resp_t:
+                    continue
+                tid = resp_t[0]["team"]["id"]
+                r_lg = requests.get(f"{_AF_BASE}/leagues", headers=hdrs, params={"team": tid}, timeout=10)
+                if r_lg.status_code == 200:
+                    for item in ((r_lg.json() or {}).get("response") or []):
+                        if item.get("league", {}).get("type") == "League":
+                            league_id = item["league"]["id"]
+                            league_name = item["league"]["name"]
+                            avail_seasons = sorted([int(s["year"]) for s in (item.get("seasons") or []) if s.get("year")], reverse=True)
+                            break
+                if league_id:
+                    break
+            except Exception:
                 continue
-            tid = resp_t[0]["team"]["id"]
-            r_lg = requests.get(f"{_AF_BASE}/leagues", headers=hdrs, params={"team": tid, "current": "true"}, timeout=10)
-            if r_lg.status_code == 200:
-                for item in ((r_lg.json() or {}).get("response") or []):
-                    if item.get("league", {}).get("type") == "League":
-                        league_id = item["league"]["id"]
-                        league_name = item["league"]["name"]
-                        seasons = item.get("seasons") or []
-                        season = seasons[-1]["year"] if seasons else 2026
-                        break
-            if league_id:
-                break
-        except Exception:
-            continue
+        if league_id:
+            break
 
     if not league_id:
         return [], ""
 
+    # Essaie la saison la plus récente, puis bascule automatiquement sur 2024/2023 (plan Free API-Football)
+    cand_seasons = []
+    for yr in (avail_seasons[:2] + [2024, 2023]):
+        if yr not in cand_seasons:
+            cand_seasons.append(yr)
+
     rows = []
-    try:
-        r_fx = requests.get(
-            f"{_AF_BASE}/fixtures",
-            headers=hdrs,
-            params={"league": league_id, "season": season, "status": "FT"},
-            timeout=15,
-        )
-        if r_fx.status_code == 200:
-            for fx in ((r_fx.json() or {}).get("response") or []):
+    for yr in cand_seasons:
+        try:
+            r_fx = requests.get(
+                f"{_AF_BASE}/fixtures",
+                headers=hdrs,
+                params={"league": league_id, "season": yr, "status": "FT"},
+                timeout=15,
+            )
+            if r_fx.status_code != 200:
+                continue
+            payload = r_fx.json() or {}
+            if payload.get("errors"):
+                continue
+            for fx in (payload.get("response") or []):
                 goals = fx.get("goals") or {}
                 hg, ag = goals.get("home"), goals.get("away")
                 if hg is None or ag is None:
@@ -95,23 +107,22 @@ def _fetch_apifootball_rows(home_team: str, away_team: str) -> tuple[list[dict],
                     "FTHG": hg_i, "FTAG": ag_i,
                     "FTR": "H" if hg_i > ag_i else ("A" if ag_i > hg_i else "D"),
                 })
-    except Exception:
-        pass
+            if len(rows) >= 20:
+                break
+        except Exception:
+            continue
     return rows, league_name
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
-    """Fusionne API-Football + TheSportsDB pour construire un fichier CSV réel complet."""
+def _build_cached(home_team: str, away_team: str, league_hint: str, key_sig: str) -> tuple[pd.DataFrame, str]:
     all_rows, sources_used, lg_label = [], [], ""
 
-    # 1. API-Football (1 100+ ligues mondiales si API_FOOTBALL_KEY présente)
-    af_rows, af_lg = _fetch_apifootball_rows(home_team, away_team)
+    af_rows, af_lg = _fetch_apifootball_rows(home_team, away_team, key_sig)
     if af_rows:
         all_rows.extend(af_rows)
         sources_used.append("API-Football")
         lg_label = af_lg
 
-    # 2. TheSportsDB (complément gratuit sans clé)
     t1, t2 = search_team_info(home_team), search_team_info(away_team)
     lid_c, lname_c = search_league_by_country(league_hint)
     lid = (t1 or {}).get("idLeague") or (t2 or {}).get("idLeague") or lid_c
@@ -156,3 +167,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
     df.attrs["source"] = f"{src_str} ({lg_label})"
     df.attrs["last_date"] = str(df["Date"].iloc[-1])
     return df, lg_label
+
+def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
+    key_sig = _get_af_key()[:8] or "nokey"
+    return _build_cached(home_team, away_team, league_hint, key_sig)
