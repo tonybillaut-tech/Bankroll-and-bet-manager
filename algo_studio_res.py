@@ -7,6 +7,16 @@ from algo_studio_io import persist_custom_algos, render_json_box
 from algo_studio_evo import archive_version_before_save, render_rollback_box
 from algo_studio_metrics import attach_eval_metrics, compute_model_grade_20, render_before_after_table, render_bk_svg_chart
 
+_BENCH_TBL_CSS = """
+<style>
+.ss-bench-wrap { width: 100%; overflow-x: auto; margin: 8px 0 4px 0; border-radius: 10px; border: 1px solid rgba(148,163,184,0.2); background: rgba(15,23,42,0.55); }
+.ss-bench-wrap table { width: 100%; border-collapse: collapse; font-size: 12px; color: #e2e8f0; }
+.ss-bench-wrap th { background: rgba(30,41,59,0.9); color: #94a3b8; font-weight: 600; text-align: left; padding: 7px 8px; border-bottom: 1px solid rgba(148,163,184,0.2); white-space: nowrap; }
+.ss-bench-wrap td { padding: 7px 8px; border-bottom: 1px solid rgba(148,163,184,0.1); white-space: nowrap; }
+.ss-bench-wrap tr:last-child td { border-bottom: none; }
+</style>
+"""
+
 def clamp_val(val, lo, hi, default):
     try:
         v = float(val)
@@ -30,25 +40,36 @@ def reset_studio_fields(fr: bool):
     apply_genes_to_state(DEFAULT_GENES)
 
 def _render_engine_bench(db: dict, fr: bool):
-    with st.expander("🏟️ Banc d'essai des moteurs IA (V7, V9, V8, V6, V5, V4, Tony v2)" if fr else "🏟️ AI Engines Test Bench (V7..Tv2)", expanded=False):
+    with st.expander("🏟️ Banc d'essai des moteurs IA (V7..Tony v2)" if fr else "🏟️ AI Engines Test Bench (V7..Tv2)", expanded=False):
         st.caption(
             "Soumets les algorithmes calibrés la nuit au même Échantillon A que ton modèle."
             if fr else
             "Benchmark nightly calibrated engines on the exact same Sample A."
         )
         c1, c2 = st.columns(2)
-        run_v7 = c1.button("🧪 Tester V7 Apex sur A" if fr else "🧪 Test V7 Apex on A", key="btn_bench_v7", use_container_width=True)
-        run_all = c2.button("⚔️ Duel 7 Moteurs sur A" if fr else "⚔️ 7-Engine Duel on A", key="btn_bench_all", type="primary", use_container_width=True)
+        run_v7 = c1.button("🧪 Tester V7 Apex" if fr else "🧪 Test V7 Apex", key="btn_bench_v7", use_container_width=True)
+        run_all = c2.button("⚔️ Duel 7 Moteurs" if fr else "⚔️ 7-Engine Duel", key="btn_bench_all", type="primary", use_container_width=True)
 
         if run_v7 or run_all:
-            with st.spinner("Évaluation sur Échantillon A en cours..." if fr else "Benchmarking on Sample A..."):
-                keys_a = list(st.session_state.get("st_sample_a_keys") or [])
-                dfs_a, lbl_a = load_benchmark_leagues(4, fixed_keys=keys_a if keys_a else None)
-                if dfs_a:
-                    st.session_state["st_sample_a_keys"] = list(dfs_a.keys())
-                    targets = ["v7"] if run_v7 else list(ENGINE_CHOICES.keys())
-                    rows = [eval_system_engine_on_dfs(db, k, dfs_a) for k in targets]
-                    st.session_state["_st_engine_bench_res"] = (lbl_a, rows)
+            prog = st.progress(0.05, text="📥 Chargement de l'Échantillon A..." if fr else "📥 Loading Sample A...")
+            keys_a = list(st.session_state.get("st_sample_a_keys") or [])
+            dfs_a, lbl_a = load_benchmark_leagues(4, fixed_keys=keys_a if keys_a else None)
+            if dfs_a:
+                st.session_state["st_sample_a_keys"] = list(dfs_a.keys())
+                targets = ["v7"] if run_v7 else list(ENGINE_CHOICES.keys())
+                n_tot = len(targets)
+                rows = []
+                for idx_e, k in enumerate(targets, 1):
+                    lbl_e = ENGINE_CHOICES[k]
+                    pct = 0.15 + 0.80 * ((idx_e - 1) / max(1, n_tot))
+                    prog.progress(pct, text=f"⚙️ [{idx_e}/{n_tot}] {lbl_e}..." if fr else f"⚙️ [{idx_e}/{n_tot}] {lbl_e}...")
+                    rows.append(eval_system_engine_on_dfs(db, k, dfs_a))
+                prog.progress(1.0, text="✅ Évaluation terminée !" if fr else "✅ Evaluation complete!")
+                st.session_state["_st_engine_bench_res"] = (lbl_a, rows)
+                prog.empty()
+            else:
+                prog.empty()
+                st.warning("Impossible de charger l'Échantillon A." if fr else "Could not load Sample A.")
 
         bench_res = st.session_state.get("_st_engine_bench_res")
         if isinstance(bench_res, tuple) and bench_res[1]:
@@ -57,14 +78,15 @@ def _render_engine_bench(db: dict, fr: bool):
             df_b = pd.DataFrame([
                 {
                     "Moteur" if fr else "Engine": r["label"],
-                    "Note /20": f"{r['note_20']:.1f}",
+                    "/20": f"{r['note_20']:.1f}",
                     "Paris" if fr else "Bets": r["paris"],
-                    "ROI (%)": f"{r['roi']:+.1f}%",
-                    "Gain (€)": f"{r['gain']:+.2f}",
+                    "ROI": f"{r['roi']:+.1f}%",
+                    "Gain": f"{r['gain']:+.2f}€",
                 }
                 for r in sorted(rows, key=lambda x: (x["roi"], x["note_20"]), reverse=True)
             ])
-            st.markdown(df_b.to_html(index=False, border=0), unsafe_allow_html=True)
+            html_tbl = df_b.to_html(index=False, border=0)
+            st.markdown(f"{_BENCH_TBL_CSS}<div class='ss-bench-wrap'>{html_tbl}</div>", unsafe_allow_html=True)
 
 def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, algo_name: str, genes_cur: dict, sub_save: bool, opt_new: str, fr: bool):
     if isinstance(st.session_state.get("st_last_bk"), tuple):
