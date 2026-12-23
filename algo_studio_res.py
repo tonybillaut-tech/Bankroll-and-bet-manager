@@ -1,6 +1,8 @@
 import streamlit as st
 import pandas as pd
 from custom_algo import DEFAULT_GENES, FORMULA_LABELS
+from algo_studio_csv import load_benchmark_leagues
+from algo_studio_engines import ENGINE_CHOICES, eval_system_engine_on_dfs
 from algo_studio_io import persist_custom_algos, render_json_box
 from algo_studio_evo import archive_version_before_save, render_rollback_box
 from algo_studio_metrics import attach_eval_metrics, compute_model_grade_20, render_before_after_table, render_bk_svg_chart
@@ -26,6 +28,43 @@ def reset_studio_fields(fr: bool):
     st.session_state["_st_loaded_name"] = ""
     st.session_state["st_algo_name"] = "Mon Modèle #1" if fr else "My Model #1"
     apply_genes_to_state(DEFAULT_GENES)
+
+def _render_engine_bench(db: dict, fr: bool):
+    with st.expander("🏟️ Banc d'essai des moteurs IA (V7, V9, V8, V6, V5, V4, Tony v2)" if fr else "🏟️ AI Engines Test Bench (V7..Tv2)", expanded=False):
+        st.caption(
+            "Soumets les algorithmes calibrés la nuit au même Échantillon A que ton modèle."
+            if fr else
+            "Benchmark nightly calibrated engines on the exact same Sample A."
+        )
+        c1, c2 = st.columns(2)
+        run_v7 = c1.button("🧪 Tester V7 Apex sur A" if fr else "🧪 Test V7 Apex on A", key="btn_bench_v7", use_container_width=True)
+        run_all = c2.button("⚔️ Duel 7 Moteurs sur A" if fr else "⚔️ 7-Engine Duel on A", key="btn_bench_all", type="primary", use_container_width=True)
+
+        if run_v7 or run_all:
+            with st.spinner("Évaluation sur Échantillon A en cours..." if fr else "Benchmarking on Sample A..."):
+                keys_a = list(st.session_state.get("st_sample_a_keys") or [])
+                dfs_a, lbl_a = load_benchmark_leagues(4, fixed_keys=keys_a if keys_a else None)
+                if dfs_a:
+                    st.session_state["st_sample_a_keys"] = list(dfs_a.keys())
+                    targets = ["v7"] if run_v7 else list(ENGINE_CHOICES.keys())
+                    rows = [eval_system_engine_on_dfs(db, k, dfs_a) for k in targets]
+                    st.session_state["_st_engine_bench_res"] = (lbl_a, rows)
+
+        bench_res = st.session_state.get("_st_engine_bench_res")
+        if isinstance(bench_res, tuple) and bench_res[1]:
+            lbl_a, rows = bench_res
+            st.caption(f"🎯 **Terrain A :** {lbl_a}")
+            df_b = pd.DataFrame([
+                {
+                    "Moteur" if fr else "Engine": r["label"],
+                    "Note /20": f"{r['note_20']:.1f}",
+                    "Paris" if fr else "Bets": r["paris"],
+                    "ROI (%)": f"{r['roi']:+.1f}%",
+                    "Gain (€)": f"{r['gain']:+.2f}",
+                }
+                for r in sorted(rows, key=lambda x: (x["roi"], x["note_20"]), reverse=True)
+            ])
+            st.markdown(df_b.to_html(index=False, border=0), unsafe_allow_html=True)
 
 def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, algo_name: str, genes_cur: dict, sub_save: bool, opt_new: str, fr: bool):
     if isinstance(st.session_state.get("st_last_bk"), tuple):
@@ -57,6 +96,8 @@ def render_studio_results_and_actions(db: dict, ukey: str, saved_algos: dict, al
                 st.dataframe(df_cmp, use_container_width=True, hide_index=True)
                 render_bk_svg_chart(m_nm, bkr)
                 render_before_after_table(st.session_state.get("st_bk_baseline"), bkr, valid_m, g_cu, fr)
+
+    _render_engine_bench(db, fr)
 
     if isinstance(st.session_state.get("st_last_bt"), tuple):
         lg_b, rb = st.session_state["st_last_bt"]
