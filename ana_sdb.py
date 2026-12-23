@@ -2,13 +2,13 @@ import pandas as pd
 import streamlit as st
 from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
 from ana_core import pick_opt
-from sportsdb_bot import auto_fetch_sportsdb_df
+from csv_builder_bot import build_multi_source_csv
 
 def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str, league_hint: str = "") -> bool:
-    df_sdb, lg_sdb = auto_fetch_sportsdb_df(t1_raw, t2_raw, league_hint=league_hint)
-    if isinstance(df_sdb, pd.DataFrame) and len(df_sdb) >= 5:
-        st.session_state["custom_df"] = df_sdb
-        st.session_state["_custom_df_label"] = lg_sdb or "TheSportsDB"
+    df_csv, lg_csv = build_multi_source_csv(t1_raw, t2_raw, league_hint=league_hint)
+    if isinstance(df_csv, pd.DataFrame) and len(df_csv) >= 5:
+        st.session_state["custom_df"] = df_csv
+        st.session_state["_custom_df_label"] = lg_csv or "CSV Multi-Sources"
         st.session_state["a_lig"] = c_lbl
         st.session_state["a_eq1"] = t1_raw
         st.session_state["a_eq2"] = t2_raw
@@ -23,6 +23,14 @@ def load_league_and_bot_ui(db: dict, fr: bool):
         df, v4c, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), "CUSTOM"
         lg_sub = str(st.session_state.get("_custom_df_label") or "CSV")
         st.caption(f"🌐 **{lg_sub}** • **{len(df)} matchs réels** chargés" if fr else f"🌐 **{lg_sub}** • **{len(df)} real matches** loaded")
+        st.download_button(
+            "⬇️ Télécharger ce fichier .csv" if fr else "⬇️ Download this .csv file",
+            data=df.to_csv(index=False).encode("utf-8"),
+            file_name=f"{lg_sub.replace(' ', '_')}.csv",
+            mime="text/csv",
+            key="ana_dl_custom_csv",
+            use_container_width=True,
+        )
     else:
         fd = CHAMPIONNATS.get(ligue)
         code_fd, v4c = next(iter(fd)), get_v4_params(db, fd)
@@ -33,12 +41,12 @@ def load_league_and_bot_ui(db: dict, fr: bool):
             return ligue, pd.DataFrame(), {}, "", c_lbl
         st.caption(f"✅ **{len(df)} matchs** • Calibration IA active" if fr else f"✅ **{len(df)} matches** • AI calibration active")
 
-    with st.expander("🌐 Championnat hors liste ? (Bot auto TheSportsDB)" if fr else "🌐 League not listed? (Auto TheSportsDB Bot)", expanded=False):
+    with st.expander("🌐 Championnat hors liste ? (Générateur CSV Multi-Sources)" if fr else "🌐 League not listed? (Multi-Source CSV Builder)", expanded=False):
         b1, b2 = st.columns(2)
-        e1 = b1.text_input("Équipe 1" if fr else "Team 1", placeholder="Ittihad Kalba", key="ana_sdb_e1")
+        e1 = b1.text_input("Équipe 1" if fr else "Team 1", placeholder="Al Ittihad Kalba", key="ana_sdb_e1")
         e2 = b2.text_input("Équipe 2" if fr else "Team 2", placeholder="Baniyas", key="ana_sdb_e2")
-        if st.button("🔎 Charger l'historique réel" if fr else "🔎 Fetch real match history", key="ana_btn_sdb", disabled=(not e1 or not e2), use_container_width=True):
-            with st.spinner("Recherche sur TheSportsDB..." if fr else "Searching TheSportsDB..."):
+        if st.button("🔎 Construire le CSV réel" if fr else "🔎 Build real CSV", key="ana_btn_sdb", disabled=(not e1 or not e2), use_container_width=True):
+            with st.spinner("Collecte multi-sources en cours..." if fr else "Collecting multi-source data..."):
                 if try_sportsdb_fallback(e1.strip(), e2.strip(), c_lbl):
                     st.rerun()
                 st.warning("⚠️ Fichier CSV introuvable pour ce championnat." if fr else "⚠️ CSV file not found for this league.")
