@@ -53,11 +53,13 @@ def call_gemini_ocr(parts: list) -> dict:
         return {"err": "Ajoute GEMINI_API_KEY dans Streamlit Secrets."}
     ligues_str = ", ".join(CHAMPIONNATS.keys())
     prompt = (
-        f'Pari sportif 1N2. Lis exactement les deux équipes et la compétition sur la capture. '
-        f'Si le match est une coupe nationale ou internationale (Coupe du Roi, Copa del Rey, Coupe de France, FA Cup, DFB-Pokal, Coppa Italia, Champions League, Europa League...), mets "is_cup": true, "ligue": null, et indique le championnat domestique exact de chaque équipe dans "home_ligue" et "away_ligue" parmi : {ligues_str}. '
+        f'Pari sportif 1N2. Lis exactement les deux équipes, le DRAPEAU du pays et la compétition sur la capture. '
+        f'Identifie le pays via le drapeau affiché (ex: drapeau 🇦🇪 -> "Émirats arabes unis", 🇸🇦 -> "Arabie saoudite", 🏴󠁧󠁢󠁥󠁮󠁧󠁿 -> "Angleterre", 🇫🇷 -> "France"). '
+        f'ATTENTION : ne choisis JAMAIS "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League" ou "🇫🇷 Ligue 1" si le drapeau ou le pays n est pas l Angleterre ou la France (ex: EAU Premier League -> "ligue": null). '
+        f'Si le match est une coupe (Coupe du Roi, Coupe de France, FA Cup, Champions League, Europa League...), mets "is_cup": true, "ligue": null, et indique le championnat domestique de chaque équipe dans "home_ligue" et "away_ligue" parmi : {ligues_str}. '
         f'Pour home et away, écris le nom exact des équipes lues sur limage en retirant uniquement les accents et sigles FC/CF/CD/UD/SD/Real/Deportivo. '
         f'Pour kickoff, recopie tel quel ce qui est affiché sans calculer J+1 pour "Cette nuit". '
-        f'JSON strict : {{"ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", "is_cup": false, "home": "équipe domicile lue", "away": "équipe extérieur lue", "home_ligue": "ligue domicile parmi {ligues_str} ou null", "away_ligue": "ligue extérieur parmi {ligues_str} ou null", "kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}}.'
+        f'JSON strict : {{"country": "pays identifié via le drapeau", "ligue_raw": "pays et compétition", "ligue": "nom exact parmi: {ligues_str} ou null", "is_cup": false, "home": "équipe domicile lue", "away": "équipe extérieur lue", "home_ligue": "ligue domicile parmi {ligues_str} ou null", "away_ligue": "ligue extérieur parmi {ligues_str} ou null", "kickoff": "date heure ou null", "c1": 2.10, "cn": 3.30, "c2": 3.40}}.'
     )
     payload = {"contents": [{"role": "user", "parts": [{"text": prompt}] + parts}], "generationConfig": {"temperature": 0.0, "maxOutputTokens": 4096, "responseMimeType": "application/json"}}
     host_gl = "generativelanguage." + "googleapis.com"
@@ -83,4 +85,3 @@ def call_gemini_ocr(parts: list) -> dict:
         return json.loads(m_json.group(0)) if m_json else {"err": f"Réponse vide ({cand.get('finishReason', 'OK')}) : {txt[:80]}"}
     except Exception as e:
         return {"err": f"Erreur lecture Gemini : {e}"}
-                                 
