@@ -2,8 +2,8 @@ import requests
 import pandas as pd
 import streamlit as st
 
-_GH_RAW = "".join(["ht", "tps:", "//", "https://githubusercontent.com"])
-_HDRS = {"User-Agent": "SmartStake-CSV-Bot/3.0"}
+_GH_RAW = "".join(["ht", "tps://", "raw", ".", "githubusercontent", ".", "com/openfootball/football.json/master"])
+_HDRS = {"User-Agent": "SmartStake-CSV-Bot/3.1"}
 
 _OPENFOOTBALL_PATHS = {
     "uae": ["2026-27/ae.1.json", "2025-26/ae.1.json"],
@@ -58,4 +58,3 @@ def fetch_openfootball_df(league_hint: str) -> tuple[pd.DataFrame, str]:
         return pd.DataFrame(), ""
     df = pd.DataFrame(rows).drop_duplicates(subset=["Date", "HomeTeam", "AwayTeam"]).sort_values("Date").reset_index(drop=True)
     return df, lg_title
-
