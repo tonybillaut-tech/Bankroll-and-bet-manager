@@ -1,6 +1,7 @@
 import pandas as pd
 import streamlit as st
 from moteur import CHAMPIONNATS
+from sportsdb_bot import auto_fetch_sportsdb_df
 
 def pick_no_kb(titre: str, opts: list, key: str) -> str:
     if key not in st.session_state or st.session_state[key] not in opts:
@@ -35,6 +36,48 @@ def render_step_header(num: str, title: str, state: str, fr: bool):
         unsafe_allow_html=True,
     )
 
+def _render_csv_and_bot_loader(is_running: bool, fr: bool) -> bool:
+    up_csv = st.file_uploader("Importer un historique de matchs (.csv)" if fr else "Upload match history (.csv)", type=["csv"], key="st_csv_uploader", disabled=is_running)
+    if up_csv is not None:
+        try:
+            df_csv = pd.read_csv(up_csv, sep=None, engine="python")
+            st.session_state["st_custom_csv_df"] = df_csv
+            st.session_state["st_custom_csv_name"] = up_csv.name
+            st.caption(f"✅ **{up_csv.name}** chargé ({len(df_csv)} matchs)" if fr else f"✅ **{up_csv.name}** loaded ({len(df_csv)} matches)")
+            return len(df_csv) > 0
+        except Exception as e:
+            st.error(f"Erreur lecture CSV : {e}" if fr else f"CSV read error: {e}")
+            return False
+
+    with st.expander("🤖 Bot CSV automatique (TheSportsDB — championnats hors liste)" if fr else "🤖 Auto CSV Bot (TheSportsDB — extra leagues)", expanded=True):
+        c1, c2 = st.columns(2)
+        t_home = c1.text_input("Équipe 1" if fr else "Team 1", placeholder="Al Ittihad Kalba", key="st_sdb_t1", disabled=is_running)
+        t_away = c2.text_input("Équipe 2" if fr else "Team 2", placeholder="Bani Yas", key="st_sdb_t2", disabled=is_running)
+        if st.button("🔎 Récupérer le CSV automatiquement" if fr else "🔎 Auto-fetch CSV", key="btn_sdb_fetch", disabled=is_running or (not t_home and not t_away), use_container_width=True):
+            with st.spinner("Recherche sur TheSportsDB..." if fr else "Searching TheSportsDB..."):
+                df_bot, lg_bot = auto_fetch_sportsdb_df(t_home, t_away)
+                if not df_bot.empty:
+                    st.session_state["st_custom_csv_df"] = df_bot
+                    st.session_state["st_custom_csv_name"] = f"TheSportsDB_{lg_bot}.csv"
+                    st.rerun()
+                else:
+                    st.warning("Aucun historique trouvé pour ces équipes." if fr else "No match history found for these teams.")
+
+    cur_df = st.session_state.get("st_custom_csv_df")
+    cur_nm = st.session_state.get("st_custom_csv_name", "")
+    if isinstance(cur_df, pd.DataFrame) and not cur_df.empty:
+        st.caption(f"✅ **{cur_nm}** prêt ({len(cur_df)} matchs)" if fr else f"✅ **{cur_nm}** ready ({len(cur_df)} matches)")
+        st.download_button(
+            "⬇️ Télécharger ce fichier .csv" if fr else "⬇️ Download this .csv file",
+            data=cur_df.to_csv(index=False).encode("utf-8"),
+            file_name=cur_nm or "smartstake_custom.csv",
+            mime="text/csv",
+            key="btn_dl_sdb_csv",
+            use_container_width=True,
+        )
+        return True
+    return False
+
 def render_workflow_steps(is_running: bool, fr: bool) -> dict:
     has_base = bool(st.session_state.get("st_bk_baseline"))
     has_opt = bool(st.session_state.get("st_last_bt"))
@@ -45,7 +88,7 @@ def render_workflow_steps(is_running: bool, fr: bool) -> dict:
 
     opt_bench_label = "🎲 Échantillon Aléatoire B (≠ A, Anti-Surapprentissage)" if fr else "🎲 Random Sample B (≠ A, Anti-Overfitting)"
     opt_bk_label = "📋 Ma Bankroll réelle (Multi-ligues)" if fr else "📋 My Real Bankroll (Multi-league)"
-    opt_csv_label = "📁 Fichier CSV personnalisé" if fr else "📁 Custom CSV File"
+    opt_csv_label = "📁 Fichier CSV / Bot Auto" if fr else "📁 CSV File / Auto Bot"
 
     with st.container(border=True):
         render_step_header("1️⃣", "Évaluer le point de départ (A)" if fr else "Benchmark starting point (A)", "active" if cur_step == 1 else "done", fr)
@@ -79,21 +122,7 @@ def render_workflow_steps(is_running: bool, fr: bool) -> dict:
 
         csv_ready = True
         if lig_test == opt_csv_label:
-            csv_ready = False
-            up_csv = st.file_uploader("Importer un historique de matchs (.csv)" if fr else "Upload match history (.csv)", type=["csv"], key="st_csv_uploader", disabled=is_running)
-            st.caption("ℹ️ Format standard Football-Data (`HomeTeam, AwayTeam, FTHG, FTAG, B365H, B365D, B365A`) ou colonnes FR (`Domicile, Exterieur, ButsDom, ButsExt, Cote1, CoteN, Cote2`). Min. 20 matchs." if fr else "ℹ️ Standard Football-Data format (`HomeTeam, AwayTeam, FTHG, FTAG, B365H, B365D, B365A`). Min. 20 matches.")
-            if up_csv is not None:
-                try:
-                    df_csv = pd.read_csv(up_csv, sep=None, engine="python")
-                    st.session_state["st_custom_csv_df"] = df_csv
-                    st.session_state["st_custom_csv_name"] = up_csv.name
-                    csv_ready = len(df_csv) > 0
-                    st.caption(f"✅ **{up_csv.name}** chargé ({len(df_csv)} matchs)" if fr else f"✅ **{up_csv.name}** loaded ({len(df_csv)} matches)")
-                except Exception as e:
-                    st.error(f"Erreur lecture CSV : {e}" if fr else f"CSV read error: {e}")
-            else:
-                st.session_state.pop("st_custom_csv_df", None)
-                st.session_state.pop("st_custom_csv_name", None)
+            csv_ready = _render_csv_and_bot_loader(is_running, fr)
         else:
             st.session_state.pop("st_custom_csv_df", None)
             st.session_state.pop("st_custom_csv_name", None)
