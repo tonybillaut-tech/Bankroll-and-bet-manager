@@ -9,12 +9,12 @@ from tony_v2 import evolve_tony_v2
 from algo_studio_metrics import compute_model_grade_20
 
 ENGINE_CHOICES = {
-    "v7": "🧪 V7 Symbolic Apex",
+    "v7": "🧪 V7 Apex",
     "v9": "🧬 V9 Genesis",
     "v8": "🌌 V8 Oracle",
     "v6": "⚛️ V6 Quant",
     "v5": "🦖 V5 Darwin",
-    "v4": "🤖 V4 Méta-IA",
+    "v4": "🤖 V4 Méta",
     "tv2": "🎯 Tony v2",
 }
 
@@ -61,7 +61,7 @@ def _resolve_engine_params(db: dict, kind: str):
     return None
 
 def eval_system_engine_on_dfs(db: dict, kind: str, dfs_map: dict) -> dict:
-    """Évalue un moteur système (V4..Tv2) sur les DataFrames de l'Échantillon A."""
+    """Évalue un moteur système (V4..Tv2) sur les 140 derniers matchs de chaque ligue de l'Échantillon A."""
     params = _resolve_engine_params(db, kind)
     meta = (db or {}).get("_v4_meta") or {}
     tot_p, tot_w_roi, tot_matches = 0, 0.0, 0
@@ -70,25 +70,23 @@ def eval_system_engine_on_dfs(db: dict, kind: str, dfs_map: dict) -> dict:
         if not isinstance(df, pd.DataFrame) or len(df) < 65:
             continue
         sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(140).reset_index(drop=True)
-        sp = max(45, int(len(sub) * 0.65))
-        sub_oos = sub.iloc[max(0, sp - 40):].reset_index(drop=True)
-        tot_matches += max(1, len(sub) - sp)
+        tot_matches += max(1, len(sub) - 35)
         try:
             if kind == "v7":
-                r, p = eval_apex_on_df(params, sub_oos)
+                r, p = eval_apex_on_df(params, sub)
             elif kind == "v9":
-                _, r, p = evolve_genesis(sub_oos, seed_genes=params, migrant_pool=[params], n_pop=1, n_gen=1, mode="v9_adaptive")
+                _, r, p = evolve_genesis(sub, seed_genes=params, migrant_pool=[params], n_pop=1, n_gen=1, mode="v9_adaptive")
             elif kind == "v6":
-                _, r, p = evolve_quant(sub_oos, seed_params=params, n_iter=1)
+                _, r, p = evolve_quant(sub, seed_params=params, n_iter=1)
             elif kind == "v5":
-                p, r = eval_darwin(sub, params, 1500.0, start_idx=sp)
+                p, r = eval_darwin(sub, params, 1500.0, start_idx=35)
             elif kind == "v4":
-                p, r = simuler_v4(sub, params[0], params[1], start_idx=sp)
+                p, r = simuler_v4(sub, params[0], params[1], start_idx=35)
             elif kind == "v8":
                 ctx = {"C": 0.5, "alpha": 0.7, "_v7_migrants": meta.get("_v7_migrants") or [], "_v9_migrants": meta.get("_v9_migrants") or []}
-                _, r, p = evolve_oracle(sub_oos, v4c=ctx, seed_oracle=params, n_iter=1)
+                _, r, p = evolve_oracle(sub, v4c=ctx, seed_oracle=params, n_iter=1)
             elif kind == "tv2":
-                _, r, p = evolve_tony_v2(sub_oos, seed_params=params, n_iter=1, n_gen_evo=1, db=db, league_code=code_l)
+                _, r, p = evolve_tony_v2(sub, seed_params=params, n_iter=1, n_gen_evo=1, db=db, league_code=code_l)
             else:
                 continue
             p_i = int(p)
