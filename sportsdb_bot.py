@@ -3,8 +3,19 @@ import requests
 import pandas as pd
 import streamlit as st
 
-_SDB_BASE = "".join(["ht", "tps:", "//", "https://thesportsdb.com"])
-_HDRS = {"User-Agent": "SmartStake-Bot/1.0"}
+_SDB_BASE = "https://thesportsdb.com" + "3"
+_HDRS = {"User-Agent": "SmartStake-Bot/2.0"}
+
+_LEAGUE_ALIASES = {
+    "eau premier league": "UAE Pro League",
+    "uae premier league": "UAE Pro League",
+    "arabian gulf league": "UAE Pro League",
+    "saudi pro league": "Saudi Professional League",
+    "arabie saoudite": "Saudi Professional League",
+    "qatar stars league": "Qatari Stars League",
+    "botola pro": "Moroccan Botola Pro",
+    "maroc": "Moroccan Botola Pro",
+}
 
 def _norm(txt: str) -> str:
     s = "".join(c for c in str(txt or "").lower().strip() if c.isalnum() or c == " ").strip()
@@ -31,6 +42,34 @@ def _clean_team_query(name: str) -> list[str]:
             out.append(v)
     return out
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def _all_soccer_leagues() -> list[dict]:
+    try:
+        r = requests.get(f"{_SDB_BASE}/all_leagues.php", headers=_HDRS, timeout=12)
+        if r.status_code == 200:
+            return [lg for lg in ((r.json() or {}).get("leagues") or []) if str(lg.get("strSport", "")).lower() == "soccer"]
+    except Exception:
+        pass
+    return []
+
+def search_league_id(league_hint: str) -> tuple[str, str]:
+    clean_hint = str(league_hint or "").split("•")[0].replace("🌐", "").strip()
+    if not clean_hint:
+        return "", ""
+    low = clean_hint.lower()
+    for k_al, v_al in _LEAGUE_ALIASES.items():
+        if k_al in low:
+            clean_hint = v_al
+            break
+    target = _norm(clean_hint)
+    best_id, best_name, best_sc = "", "", 0.0
+    for lg in _all_soccer_leagues():
+        names = [lg.get("strLeague", ""), lg.get("strLeagueAlternate", "")]
+        sc = max(difflib.SequenceMatcher(None, target, _norm(n)).ratio() for n in names if n)
+        if sc > best_sc:
+            best_sc, best_id, best_name = sc, str(lg.get("idLeague") or ""), str(lg.get("strLeague") or "")
+    return (best_id, best_name) if best_sc >= 0.58 else ("", "")
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def search_team_info(team_name: str) -> dict | None:
     best_team, best_score = None, 0.0
@@ -42,15 +81,13 @@ def search_team_info(team_name: str) -> dict | None:
             r = requests.get(f"{_SDB_BASE}/searchteams.php", params={"t": q}, headers=_HDRS, timeout=10)
             if r.status_code != 200:
                 continue
-            teams = (r.json() or {}).get("teams") or []
-            for t in teams:
+            for t in ((r.json() or {}).get("teams") or []):
                 if str(t.get("strSport", "")).lower() != "soccer":
                     continue
                 cand_names = [t.get("strTeam", ""), t.get("strAlternate", ""), t.get("strTeamShort", "")]
                 score = max(difflib.SequenceMatcher(None, target, _norm(cn)).ratio() for cn in cand_names if cn)
                 if score > best_score:
-                    best_score = score
-                    best_team = t
+                    best_score, best_team = score, t
             if best_score >= 0.72:
                 break
         except Exception:
@@ -58,17 +95,17 @@ def search_team_info(team_name: str) -> dict | None:
     return best_team if best_score >= 0.42 else None
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def _fetch_events_json(endpoint: str, id_val: str) -> list[dict]:
+def _fetch_events_json(endpoint: str, param_key: str, param_val: str) -> list[dict]:
     try:
-        r = requests.get(f"{_SDB_BASE}/{endpoint}", params={"id": str(id_val)}, headers=_HDRS, timeout=12)
+        r = requests.get(f"{_SDB_BASE}/{endpoint}", params={param_key: str(param_val)}, headers=_HDRS, timeout=12)
         if r.status_code == 200:
             data = r.json() or {}
-            return data.get("events") or data.get("results") or []
+            return data.get("events") or data.get("results") or data.get("event") or []
     except Exception:
         pass
     return []
 
-def _align_team_label(df: pd.DataFrame, user_team: str, official_name: str) -> str:
+def _align_team_label(df: pd.DataFrame, user_team: str, official_name: str = "") -> str:
     if df.empty or not user_team:
         return user_team
     all_teams = sorted(set(df["HomeTeam"].dropna().astype(str)).union(set(df["AwayTeam"].dropna().astype(str))))
@@ -84,38 +121,39 @@ def _align_team_label(df: pd.DataFrame, user_team: str, official_name: str) -> s
         sc = difflib.SequenceMatcher(None, target, _norm(cand)).ratio()
         if sc > best_sc:
             best_sc, best_t = sc, cand
-    if best_t and best_sc >= 0.48:
+    if best_t and best_sc >= 0.45:
         df["HomeTeam"] = df["HomeTeam"].replace(best_t, user_team)
         df["AwayTeam"] = df["AwayTeam"].replace(best_t, user_team)
     return user_team
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def auto_fetch_sportsdb_df(home_team: str, away_team: str) -> tuple[pd.DataFrame, str]:
+def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
     t1 = search_team_info(home_team)
     t2 = search_team_info(away_team)
-    if not t1 and not t2:
-        return pd.DataFrame(), ""
+    lid_hint, lname_hint = search_league_id(league_hint)
 
-    league_id = (t1 or {}).get("idLeague") or (t2 or {}).get("idLeague") or ""
-    league_name = (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or "TheSportsDB"
+    league_id = (t1 or {}).get("idLeague") or (t2 or {}).get("idLeague") or lid_hint
+    league_name = (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or lname_hint or "TheSportsDB"
 
     raw_events = []
     if league_id:
-        raw_events.extend(_fetch_events_json("eventspastleague.php", league_id))
+        raw_events.extend(_fetch_events_json("eventspastleague.php", "id", league_id))
     for tm in (t1, t2):
         if tm and tm.get("idTeam"):
-            raw_events.extend(_fetch_events_json("eventslast.php", tm["idTeam"]))
+            raw_events.extend(_fetch_events_json("eventslast.php", "id", tm["idTeam"]))
+    for q_ev in (home_team, away_team):
+        if q_ev:
+            raw_events.extend(_fetch_events_json("searchevents.php", "e", q_ev))
 
     rows, seen_ids = [], set()
     for ev in raw_events:
-        if not isinstance(ev, dict):
+        if not isinstance(ev, dict) or str(ev.get("strSport", "Soccer")).lower() != "soccer":
             continue
         eid = str(ev.get("idEvent") or "")
         if eid and eid in seen_ids:
             continue
         if eid:
             seen_ids.add(eid)
-
         hg, ag = ev.get("intHomeScore"), ev.get("intAwayScore")
         ht, at = str(ev.get("strHomeTeam") or "").strip(), str(ev.get("strAwayTeam") or "").strip()
         dt_str = str(ev.get("dateEvent") or "")[:10]
@@ -125,18 +163,11 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str) -> tuple[pd.DataFrame
             hg_i, ag_i = int(hg), int(ag)
         except Exception:
             continue
-
-        ftr = "H" if hg_i > ag_i else ("A" if ag_i > hg_i else "D")
         rows.append({
-            "Date": dt_str,
-            "HomeTeam": ht,
-            "AwayTeam": at,
-            "FTHG": hg_i,
-            "FTAG": ag_i,
-            "FTR": ftr,
-            "B365H": 2.40,
-            "B365D": 3.30,
-            "B365A": 2.90,
+            "Date": dt_str, "HomeTeam": ht, "AwayTeam": at,
+            "FTHG": hg_i, "FTAG": ag_i,
+            "FTR": "H" if hg_i > ag_i else ("A" if ag_i > hg_i else "D"),
+            "B365H": 2.40, "B365D": 3.30, "B365A": 2.90,
         })
 
     if not rows:
