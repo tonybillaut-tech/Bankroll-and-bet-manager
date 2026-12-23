@@ -1,5 +1,7 @@
 import pandas as pd
 import streamlit as st
+from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
+from ana_core import pick_opt
 from sportsdb_bot import auto_fetch_sportsdb_df
 
 def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str) -> bool:
@@ -13,7 +15,24 @@ def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str) -> bool:
         return True
     return False
 
-def render_sportsdb_box(c_lbl: str, fr: bool):
+def load_league_and_bot_ui(db: dict, fr: bool):
+    cdf, c_lbl = st.session_state.get("custom_df"), ("📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)")
+    opts = ([c_lbl] if isinstance(cdf, pd.DataFrame) and len(cdf) >= 8 else []) + list(CHAMPIONNATS.keys())
+    ligue = pick_opt("🏟️ Compétition" if fr else "🏟️ Competition", opts, "a_lig")
+    if ligue.startswith("📂"):
+        df, v4c, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), "CUSTOM"
+        lg_sub = str(st.session_state.get("_custom_df_label") or "CSV")
+        st.caption(f"🌐 **{lg_sub}** • **{len(df)} matchs** chargés" if fr else f"🌐 **{lg_sub}** • **{len(df)} matches** loaded")
+    else:
+        fd = CHAMPIONNATS.get(ligue)
+        code_fd, v4c = next(iter(fd)), get_v4_params(db, fd)
+        with st.spinner("Chargement..." if fr else "Loading..."):
+            df, err = fetch_matches(fd)
+        if df.empty:
+            st.error(f"⚠️ Flux indisponible ({err})." if fr else f"⚠️ Feed unavailable ({err}).")
+            return ligue, pd.DataFrame(), {}, "", c_lbl
+        st.caption(f"✅ **{len(df)} matchs** • Calibration IA active" if fr else f"✅ **{len(df)} matches** • AI calibration active")
+
     with st.expander("🌐 Championnat hors liste ? (Bot auto TheSportsDB)" if fr else "🌐 League not listed? (Auto TheSportsDB Bot)", expanded=False):
         b1, b2 = st.columns(2)
         e1 = b1.text_input("Équipe 1" if fr else "Team 1", placeholder="Al Ittihad Kalba", key="ana_sdb_e1")
@@ -22,5 +41,6 @@ def render_sportsdb_box(c_lbl: str, fr: bool):
             with st.spinner("Recherche sur TheSportsDB..." if fr else "Searching TheSportsDB..."):
                 if try_sportsdb_fallback(e1.strip(), e2.strip(), c_lbl):
                     st.rerun()
-                else:
-                    st.warning("Aucun historique suffisant trouvé sur TheSportsDB." if fr else "Not enough match history found on TheSportsDB.")
+                st.warning("Aucun historique suffisant trouvé sur TheSportsDB." if fr else "Not enough match history found on TheSportsDB.")
+    return ligue, df, v4c, code_fd, c_lbl
+
