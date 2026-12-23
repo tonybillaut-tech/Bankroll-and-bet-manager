@@ -1,22 +1,24 @@
 import numpy as np
-from sim_utils import simuler_v4, eval_darwin
-from quant import evolve_quant
 from apex import evolve_apex
-from oracle import evolve_oracle
 from genesis import evolve_genesis
+from oracle import evolve_oracle
+from quant import evolve_quant
+from sim_utils import eval_darwin, simuler_v4
 from tony_v2 import evolve_tony_v2
+
 
 def eval_candidate_on_sample_a(
     kind: str,
     cand,
     ref_dfs: dict,
     meta_ctx: dict | None = None,
-    min_bets_a: int = 4,
+    min_bets_a: int = 12,
+    min_leagues_active: int = 2,
 ) -> tuple[bool, float, int]:
     """
-    Évalue n'importe quel moteur candidat sur l'Échantillon A (ligues disjointes de B).
-    Calcule le ROI moyen pondéré par le volume de paris sur A et exige un minimum de paris.
-    Retourne (valide_sur_A, roi_pondere_A, paris_total_A).
+    Évalue un moteur candidat sur l'Échantillon A (ligues disjointes de B).
+    Exige un volume minimal de paris, une activation sur au moins 2 ligues
+    et un ROI pondéré borné >= -3.0 %.
     """
     if not isinstance(ref_dfs, dict) or not ref_dfs:
         return True, 0.0, 0
@@ -25,8 +27,11 @@ def eval_candidate_on_sample_a(
     for code_a, df_a in ref_dfs.items():
         if df_a is None or len(df_a) < 65:
             continue
+
         sp_a = max(45, int(len(df_a) * 0.65))
-        df_oos_a = df_a.iloc[max(0, sp_a - 40):].reset_index(drop=True)
+        # Fenêtre d'échauffement stricte avant sp_a pour les moteurs itératifs
+        df_oos_a = df_a.iloc[max(0, sp_a - 30) :].reset_index(drop=True)
+
         try:
             if kind == "v4":
                 p, r = simuler_v4(df_a, cand[0], cand[1], start_idx=sp_a)
@@ -43,7 +48,9 @@ def eval_candidate_on_sample_a(
                     n_iter=1,
                 )
             elif kind == "v8":
-                _, r, p = evolve_oracle(df_oos_a, v4c=meta_ctx or {}, seed_oracle=cand, n_iter=1)
+                _, r, p = evolve_oracle(
+                    df_oos_a, v4c=meta_ctx or {}, seed_oracle=cand, n_iter=1
+                )
             elif kind == "v9":
                 _, r, p = evolve_genesis(
                     df_oos_a,
@@ -66,16 +73,19 @@ def eval_candidate_on_sample_a(
 
             p_int = int(p)
             if p_int >= 1:
-                rois_a.append(float(r))
+                # Bornage du ROI par ligue [-50%, +60%] pour neutraliser les outliers
+                r_clamped = float(np.clip(float(r), -50.0, 60.0))
+                rois_a.append(r_clamped)
                 weights_a.append(p_int)
                 paris_a += p_int
         except Exception:
             continue
 
-    if not rois_a or paris_a < min_bets_a:
+    # Vérification volume total + polyvalence multi-ligues sur A
+    active_req = min(min_leagues_active, len(ref_dfs))
+    if len(rois_a) < active_req or paris_a < min_bets_a:
         return False, 0.0, paris_a
 
     avg_a = round(float(np.average(rois_a, weights=weights_a)), 1)
-    # Rejette tout modèle qui s'effondre (< -4.0% de ROI pondéré) sur l'Échantillon A
-    ok_a = (avg_a >= -4.0)
+    ok_a = avg_a >= -3.0
     return ok_a, avg_a, paris_a
