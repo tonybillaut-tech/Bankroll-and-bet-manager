@@ -23,19 +23,20 @@ def ko_to_utc_and_date(ko_str: str) -> tuple[str, str]:
     return "", now_paris().strftime("%Y-%m-%d")
 
 def auto_log_forward(db, code_val: str, eq1: str, eq2: str, ko: str, moteur: str, t1: float, tn: float, t2: float, c1: float, cn: float, c2: float, dnb: bool) -> bool:
-    if dnb or not code_val or not eq1 or not eq2:
+    code_clean = str(code_val or "").strip().upper()
+    if dnb or not code_clean or code_clean in ("CUSTOM", "CUP", "MIX") or not eq1 or not eq2:
         return False
     side, prob_pct, odd_val = max(
         [("H", float(t1), float(c1)), ("D", float(tn), float(cn)), ("A", float(t2), float(c2))],
         key=lambda x: x[1],
     )
     ko_utc, m_date = ko_to_utc_and_date(ko)
-    cache_k = f"_fwd_logged_{code_val}_{m_date}_{eq1}_{eq2}_{moteur}_{side}"
+    cache_k = f"_fwd_logged_{code_clean}_{m_date}_{eq1}_{eq2}_{moteur}_{side}"
     if st.session_state.get(cache_k):
         return True
     ok, _ = log_forward_pick(
         db=db,
-        league_code=code_val,
+        league_code=code_clean,
         match_date=m_date,
         home=eq1,
         away=eq2,
