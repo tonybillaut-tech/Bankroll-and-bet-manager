@@ -4,9 +4,8 @@ from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
 from ana_core import pick_opt
 from sportsdb_bot import auto_fetch_sportsdb_df
 
-def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str) -> bool:
-    """Charge uniquement un vrai historique de matchs réels depuis TheSportsDB (aucune donnée fictive)."""
-    df_sdb, lg_sdb = auto_fetch_sportsdb_df(t1_raw, t2_raw)
+def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str, league_hint: str = "") -> bool:
+    df_sdb, lg_sdb = auto_fetch_sportsdb_df(t1_raw, t2_raw, league_hint=league_hint)
     if isinstance(df_sdb, pd.DataFrame) and len(df_sdb) >= 5:
         st.session_state["custom_df"] = df_sdb
         st.session_state["_custom_df_label"] = lg_sdb or "TheSportsDB"
@@ -42,5 +41,5 @@ def load_league_and_bot_ui(db: dict, fr: bool):
             with st.spinner("Recherche sur TheSportsDB..." if fr else "Searching TheSportsDB..."):
                 if try_sportsdb_fallback(e1.strip(), e2.strip(), c_lbl):
                     st.rerun()
-                st.warning("Aucun historique de matchs réels disponible pour ce championnat (ni Football-Data, ni TheSportsDB)." if fr else "No real match history available for this league.")
+                st.warning("⚠️ Fichier CSV introuvable pour ce championnat." if fr else "⚠️ CSV file not found for this league.")
     return ligue, df, v4c, code_fd, c_lbl
