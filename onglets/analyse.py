@@ -72,12 +72,14 @@ def render_analyse(*args):
 
     if isinstance((ocr_t := st.session_state.pop("_ocr_teams", None)), tuple) and len(ocr_t) >= 2:
         ko_ocr = str(ocr_t[2] if len(ocr_t) >= 3 else st.session_state.get("_keep_kickoff", "") or "").strip()
+        is_ext_sdb = bool(ocr_t[3]) if len(ocr_t) >= 4 else False
         if ko_ocr: st.session_state["_keep_kickoff"] = st.session_state["ana_ko_in"] = ko_ocr
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
-        if not m1 or not m2:
-            if try_sportsdb_fallback(ocr_t[0], ocr_t[1], c_lbl):
-                st.session_state["flash_msg"] = f"🌐 Championnat récupéré via TheSportsDB : {ocr_t[0]} vs {ocr_t[1]}"; st.rerun()
-            st.error(f"⚠️ **Équipe introuvable dans {ligue}.**" if fr else f"⚠️ **Team not found in {ligue}.**")
+        if is_ext_sdb or not m1 or not m2:
+            ocr_hint = str((st.session_state.get("_ocr_msg") or ("", ""))[1]).split(":")[0]
+            if try_sportsdb_fallback(ocr_t[0], ocr_t[1], c_lbl, league_hint=ocr_hint):
+                st.session_state["flash_msg"] = f"🌐 Historique récupéré via TheSportsDB : {ocr_t[0]} vs {ocr_t[1]}"; st.rerun()
+            st.error("⚠️ **Fichier CSV introuvable** pour ce championnat (ni Football-Data, ni TheSportsDB)." if fr else "⚠️ **CSV file not found** for this league.")
         else:
             st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
             st.success(f"📸 **Capture reconnue :** {m1} vs {m2}")
@@ -85,7 +87,7 @@ def render_analyse(*args):
     algo = select_analysis_algo(ligue, v4c, custom_algos, is_pro, fr)
     st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, algo
     c_eq1, c_eq2 = st.columns(2)
-    eq1 = c_eq1.selectbox("🏠 Dom." if fr else "🏠 Home", eqs, index=min(st.session_state.get("a_eq1_idx", 0), max(0, len(eqs)-1)), key="a_eq1_sb") if False else pick_opt("🏠 Dom." if fr else "🏠 Home", eqs, "a_eq1", 0)
+    eq1 = pick_opt("🏠 Dom." if fr else "🏠 Home", eqs, "a_eq1", 0)
     eq2 = pick_opt("✈️ Ext." if fr else "✈️ Away", eqs, "a_eq2", 1)
     if eq1 == eq2: st.warning("Choisis deux équipes différentes." if fr else "Please pick two different teams."); return
 
