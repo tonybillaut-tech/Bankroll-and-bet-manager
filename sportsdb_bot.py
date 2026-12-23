@@ -3,20 +3,23 @@ import requests
 import pandas as pd
 import streamlit as st
 
-_SDB_BASE = "https://thesportsdb.com"
+_SDB_BASE = "".join(["ht", "tps:", "//", "https://thesportsdb.com"])
 _HDRS = {"User-Agent": "SmartStake-Bot/1.0"}
 
 def _norm(txt: str) -> str:
-    return "".join(c for c in str(txt or "").lower().strip() if c.isalnum() or c == " ").strip()
+    s = "".join(c for c in str(txt or "").lower().strip() if c.isalnum() or c == " ").strip()
+    return s.replace("nn", "n").replace("tt", "t").replace("ll", "l")
 
 def _clean_team_query(name: str) -> list[str]:
     raw = str(name or "").strip()
     if not raw:
         return []
-    variants = [raw]
-    for prefix in ("al ", "fc ", "sc ", "as ", "ac ", "club ", "sporting "):
+    compact = raw.replace(" ", "")
+    variants = [raw, compact]
+    for prefix in ("al ", "al-", "fc ", "sc ", "as ", "ac ", "club ", "sporting ", "athletic ", "real "):
         if raw.lower().startswith(prefix):
-            variants.append(raw[len(prefix):].strip())
+            sub = raw[len(prefix):].strip()
+            variants.extend([sub, sub.replace(" ", "")])
     parts = [p for p in raw.split() if len(p) >= 4]
     if parts:
         variants.append(parts[-1])
@@ -32,6 +35,8 @@ def _clean_team_query(name: str) -> list[str]:
 def search_team_info(team_name: str) -> dict | None:
     best_team, best_score = None, 0.0
     target = _norm(team_name)
+    if not target:
+        return None
     for q in _clean_team_query(team_name):
         try:
             r = requests.get(f"{_SDB_BASE}/searchteams.php", params={"t": q}, headers=_HDRS, timeout=10)
@@ -46,11 +51,11 @@ def search_team_info(team_name: str) -> dict | None:
                 if score > best_score:
                     best_score = score
                     best_team = t
-            if best_score >= 0.78:
+            if best_score >= 0.72:
                 break
         except Exception:
             continue
-    return best_team if best_score >= 0.45 else None
+    return best_team if best_score >= 0.42 else None
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def _fetch_events_json(endpoint: str, id_val: str) -> list[dict]:
@@ -63,12 +68,29 @@ def _fetch_events_json(endpoint: str, id_val: str) -> list[dict]:
         pass
     return []
 
+def _align_team_label(df: pd.DataFrame, user_team: str, official_name: str) -> str:
+    if df.empty or not user_team:
+        return user_team
+    all_teams = sorted(set(df["HomeTeam"].dropna().astype(str)).union(set(df["AwayTeam"].dropna().astype(str))))
+    if user_team in all_teams:
+        return user_team
+    if official_name and official_name in all_teams:
+        df["HomeTeam"] = df["HomeTeam"].replace(official_name, user_team)
+        df["AwayTeam"] = df["AwayTeam"].replace(official_name, user_team)
+        return user_team
+    target = _norm(user_team)
+    best_t, best_sc = "", 0.0
+    for cand in all_teams:
+        sc = difflib.SequenceMatcher(None, target, _norm(cand)).ratio()
+        if sc > best_sc:
+            best_sc, best_t = sc, cand
+    if best_t and best_sc >= 0.48:
+        df["HomeTeam"] = df["HomeTeam"].replace(best_t, user_team)
+        df["AwayTeam"] = df["AwayTeam"].replace(best_t, user_team)
+    return user_team
+
 @st.cache_data(ttl=1800, show_spinner=False)
 def auto_fetch_sportsdb_df(home_team: str, away_team: str) -> tuple[pd.DataFrame, str]:
-    """
-    Recherche automatiquement les 2 équipes sur TheSportsDB, identifie la ligue
-    et reconstruit un DataFrame compatible Football-Data (Date, HomeTeam, AwayTeam, FTHG, FTAG, FTR).
-    """
     t1 = search_team_info(home_team)
     t2 = search_team_info(away_team)
     if not t1 and not t2:
@@ -121,6 +143,8 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str) -> tuple[pd.DataFrame
         return pd.DataFrame(), league_name
 
     df = pd.DataFrame(rows).drop_duplicates(subset=["Date", "HomeTeam", "AwayTeam"]).sort_values("Date").reset_index(drop=True)
+    _align_team_label(df, home_team, (t1 or {}).get("strTeam", ""))
+    _align_team_label(df, away_team, (t2 or {}).get("strTeam", ""))
     df.attrs["source"] = f"TheSportsDB ({league_name})"
     df.attrs["last_date"] = str(df["Date"].iloc[-1])
     return df, league_name
