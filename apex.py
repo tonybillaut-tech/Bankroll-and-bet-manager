@@ -96,14 +96,19 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
 
     cache = _build_gp_cache(df)
     rng = np.random.default_rng()
-    pop = [dict(DEFAULT_GP_CFG)]
-    if isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp_sym":
-        pop.append(dict(seed_apex))
-    for m in (migrant_pool or [])[:4]:
-        if isinstance(m, dict) and m.get("mode") == "symbolic_gp_sym":
-            pop.append(dict(m))
+    is_eval_only = int(n_iter) <= 2
 
-    pop_sz = max(16, min(32, int(n_iter)))
+    if is_eval_only and isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp_sym":
+        pop = [dict(seed_apex)]
+    else:
+        pop = [dict(DEFAULT_GP_CFG)]
+        if isinstance(seed_apex, dict) and seed_apex.get("mode") == "symbolic_gp_sym":
+            pop.append(dict(seed_apex))
+        for m in (migrant_pool or [])[:4]:
+            if isinstance(m, dict) and m.get("mode") == "symbolic_gp_sym":
+                pop.append(dict(m))
+
+    pop_sz = 1 if is_eval_only else max(16, min(32, int(n_iter)))
     while len(pop) < pop_sz:
         pop.append({
             "mode": "symbolic_gp_sym",
@@ -113,7 +118,7 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
         })
 
     best_ind, best_sc, best_roi, best_p = dict(DEFAULT_GP_CFG), -999.0, 0.0, 0
-    n_gens = 1 if n_iter <= 2 else 8
+    n_gens = 1 if is_eval_only else 8
     for _ in range(n_gens):
         scored = []
         for ind in pop:
@@ -121,7 +126,7 @@ def evolve_apex(df, darwin_genes=None, quant_params=None, seed_apex=None, n_iter
             scored.append((sc, r_i, p_i, ind))
             if sc > best_sc:
                 best_sc, best_roi, best_p, best_ind = sc, r_i, p_i, ind
-        if n_gens == 1:
+        if is_eval_only:
             break
         scored.sort(key=lambda x: x[0], reverse=True)
         elites = [x[3] for x in scored[:4]]
