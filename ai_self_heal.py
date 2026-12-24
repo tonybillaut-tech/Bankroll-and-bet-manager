@@ -1,14 +1,17 @@
 from datetime import datetime, timezone
 import json
 import os
+import re
 from typing import Any
 from ai_diag_csv import DEFAULT_GENES, diagnose_csv_errors, propose_candidate_genes
 from algo_studio_csv import eval_sample_a, load_benchmark_leagues
 from algo_studio_metrics import compute_model_grade_20
 import requests
 
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
 
 def _sb_workspace_endpoint() -> tuple[str | None, dict[str, str]]:
     url = str(os.environ.get("SUPABASE_URL", "")).strip().rstrip("/")
@@ -30,6 +33,7 @@ def _sb_workspace_endpoint() -> tuple[str | None, dict[str, str]]:
     }
     return f"{url}/rest/v1/user_workspace", headers
 
+
 def _fetch_workspaces() -> tuple[list[dict[str, Any]], str]:
     endpoint, headers = _sb_workspace_endpoint()
     if not endpoint:
@@ -50,6 +54,7 @@ def _fetch_workspaces() -> tuple[list[dict[str, Any]], str]:
     except Exception as exc:
         return [], f"EXC: {exc}"
 
+
 def _upsert_workspace_draft(workspace_id: str, draft_state: dict[str, Any]) -> bool:
     endpoint, headers = _sb_workspace_endpoint()
     if not endpoint:
@@ -69,6 +74,7 @@ def _upsert_workspace_draft(workspace_id: str, draft_state: dict[str, Any]) -> b
     except Exception:
         return False
 
+
 def run_self_heal(
     csv_paths: list[str],
     target_algo_name: str = "Amy",
@@ -80,11 +86,12 @@ def run_self_heal(
 
     # Étanchéité A/B : exclut des CSV de diagnostic toute ligue présente dans l'Échantillon A
     a_codes = {str(k).upper() for k in (dfs_a or {}).keys()}
-    clean_csv_paths = [
-        p
-        for p in csv_paths
-        if not any(code in os.path.basename(p).upper() for code in a_codes)
-    ]
+    clean_csv_paths = []
+    for p in csv_paths:
+        stem = os.path.splitext(os.path.basename(p))[0].upper()
+        tokens = set(re.split(r"[^A-Z0-9]+", stem))
+        if not (tokens & a_codes):
+            clean_csv_paths.append(p)
     diag = diagnose_csv_errors(clean_csv_paths or csv_paths)
 
     workspaces, sb_status = _fetch_workspaces()
@@ -190,6 +197,7 @@ def run_self_heal(
         "rejected_by_sample_a": rejected_aba,
     }
 
+
 if __name__ == "__main__":
     raw_paths = os.environ.get("SELF_HEAL_CSV_PATHS", "")
     paths = [p.strip() for p in raw_paths.split(",") if p.strip()]
@@ -201,3 +209,4 @@ if __name__ == "__main__":
     )
     summary = run_self_heal(paths, target_algo_name=algo, dry_run=dry)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+
