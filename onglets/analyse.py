@@ -76,9 +76,18 @@ def render_analyse(*args):
         if ko_ocr: st.session_state["_keep_kickoff"] = st.session_state["ana_ko_in"] = ko_ocr
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
         if is_ext_sdb or not m1 or not m2:
-            ocr_hint = str((st.session_state.get("_ocr_msg") or ("", ""))[1]).split(":")[0]
-            if try_sportsdb_fallback(ocr_t[0], ocr_t[1], c_lbl, league_hint=ocr_hint):
-                st.session_state["flash_msg"] = f"🌐 Historique récupéré via TheSportsDB : {ocr_t[0]} vs {ocr_t[1]}"; st.rerun()
+            ocr_hint = str((st.session_state.get("_ocr_msg") or ("", ""))[1]).split(":")[0].replace("🌐", "").strip()
+            ok_fb = try_sportsdb_fallback(ocr_t[0], ocr_t[1], c_lbl, league_hint=ocr_hint)
+            if not ok_fb:
+                try:
+                    import csv_builder_bot
+                    csv_builder_bot._build_cached.clear()
+                    csv_builder_bot._fetch_apifootball_rows.clear()
+                    ok_fb = try_sportsdb_fallback(ocr_t[0], ocr_t[1], c_lbl, league_hint=ocr_hint)
+                except Exception:
+                    pass
+            if ok_fb:
+                st.session_state["flash_msg"] = f"🌐 Historique récupéré ({ocr_hint}) : {ocr_t[0]} vs {ocr_t[1]}"; st.rerun()
             st.error("⚠️ **Fichier CSV introuvable** pour ce championnat (ni Football-Data, ni TheSportsDB)." if fr else "⚠️ **CSV file not found** for this league.")
         else:
             st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
