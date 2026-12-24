@@ -18,7 +18,7 @@ def run_v9_genesis_step(
     ref_dfs=None,
 ):
     # Amorçage multi-ligues à froid : si le pool de migrants est insuffisant (< 2),
-    # on entraîne sur df_train + 2 ligues témoins (via ref_dfs), tout en gardant les autres vierges pour A.
+    # on ajoute 1 ligue témoin (via ref_dfs) à df_train, tout en gardant les 3 autres vierges pour A.
     df_evo = df_train
     eval_ref_datasets = ref_datasets
     if (
@@ -29,14 +29,15 @@ def run_v9_genesis_step(
     ):
         common_keys = sorted(set(ref_dfs.keys()) & set(ref_datasets.keys()))
         if len(common_keys) >= 3:
-            boot_keys = common_keys[:2]
+            boot_keys = common_keys[:1]
             eval_ref_datasets = {
                 k: v for k, v in ref_datasets.items() if k not in boot_keys
             }
             boot_frames = [df_train] + [
                 ref_dfs[k]
                 for k in boot_keys
-                if isinstance(ref_dfs.get(k), pd.DataFrame) and len(ref_dfs[k]) > 0
+                if isinstance(ref_dfs.get(k), pd.DataFrame)
+                and len(ref_dfs[k]) > 0
             ]
             if len(boot_frames) > 1:
                 df_evo = pd.concat(boot_frames, ignore_index=True)
@@ -58,9 +59,13 @@ def run_v9_genesis_step(
         mode="v9_adaptive",
     )
 
-    has_enough_v9 = int(pgn) >= 2
+    # Sur une fenêtre OOS locale courte (25 matchs), 1 pari suffit ;
+    # le filtre multi-ligues strict (>= 2 ligues distinctes) est garanti par check_polyvalence.
+    has_enough_v9 = int(pgn) >= 1
     if has_enough_v9:
-        poly_ok, avg_cross = check_polyvalence(fd, bgn, rgn_loc, eval_ref_datasets)
+        poly_ok, avg_cross = check_polyvalence(
+            fd, bgn, rgn_loc, eval_ref_datasets
+        )
     else:
         poly_ok, avg_cross = False, 0.0
 
@@ -104,19 +109,18 @@ def run_v9_genesis_step(
         )
         fb_ok, fb_cross = (
             check_polyvalence(fd, fb_g, rgn_fb, eval_ref_datasets)
-            if int(pgn_fb) >= 2
+            if int(pgn_fb) >= 1
             else (False, 0.0)
         )
         fgn = [round(float(x), 4) for x in fb_g]
         fgnr = (
             blend_fn(rgn_fb, fb_ok, fb_cross, int(pgn_fb))
-            if (int(pgn_fb) >= 2 and fb_ok)
+            if (int(pgn_fb) >= 1 and fb_ok)
             else 0.0
         )
         fgnp = int(pgn_fb) if fb_ok else 0
 
     v9_champ = (
-        (reliable_score(fgnr, fgnp), fgn) if (fgnp >= 2 and poly_ok) else None
+        (reliable_score(fgnr, fgnp), fgn) if (fgnp >= 1 and poly_ok) else None
     )
     return fgn, fgnr, fgnp, poly_blocked, v9_champ
-
