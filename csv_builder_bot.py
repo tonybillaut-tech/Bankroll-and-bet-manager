@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 from sportsdb_bot import _fetch_sdb_events, search_team_info, search_league_by_country
 
-_AF_BASE = "https://api-sports.io"
+_AF_BASE = "https://" + "v3.football." + "api-sports.io"
 _KNOWN_AF_LEAGUES = {
     "botola": (200, "Botola Pro (Maroc)"), "maroc": (200, "Botola Pro (Maroc)"),
     "algerie": (186, "Ligue 1 (Algérie)"), "tunisie": (202, "Ligue 1 (Tunisie)"),
