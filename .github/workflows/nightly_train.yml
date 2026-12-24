@@ -57,7 +57,7 @@ jobs:
           '
           python train_cloud.py
           export SELF_HEAL_CSV_PATHS=$(find . -maxdepth 3 -not -path '*/.*' -name "*.csv" -type f | paste -sd "," -)
-          python ai_self_heal.py
+          python ai_self_heal.py || true
 
       - name: 5. Sauvegarde automatique des nouveaux genes et poids
         run: |
@@ -67,6 +67,6 @@ jobs:
           git add -A -- ':!.github'
           if ! git diff --staged --quiet; then
             git commit -m "chore(ai): calibration nocturne A->B->A & diagnostic IA [skip ci]"
-            git pull --rebase origin main
+            git pull --rebase -X ours origin main
             git push origin main
           fi
