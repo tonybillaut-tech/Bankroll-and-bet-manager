@@ -1,24 +1,21 @@
 import math
 import numpy as np
 
-_DEF_GENES_13 = (
-    1.35, 0.35, 1.35, 0.35, 1.25, 0.25, 0.25, 1.00, 0.45, 0.45, 0.04, 0.15, 0.35
+_DEF_GENES_12 = (
+    1.35, 0.35, 1.35, 0.35, 1.25, 0.25, 0.25, 1.00, 0.45, 0.45, 0.04, 0.15
 )
-_GENE_SCALES_13 = np.array(
-    [0.12, 0.06, 0.12, 0.06, 0.12, 0.06, 0.06, 0.12, 0.08, 0.08, 0.02, 0.08, 0.12]
+_DEF_GENES_13 = _DEF_GENES_12  # Alias de compatibilité ascendante
+_GENE_SCALES_12 = np.array(
+    [0.12, 0.06, 0.12, 0.06, 0.12, 0.06, 0.06, 0.12, 0.08, 0.08, 0.02, 0.08]
 )
 
-
-def _normalize_genes(genes, target_len=13):
+def _normalize_genes(genes, target_len=12):
     if genes is None:
-        return _DEF_GENES_13
+        return _DEF_GENES_12[:target_len]
     g = tuple(float(x) for x in genes)
     if len(g) == 11:
-        g = g + (0.15, 0.35)
-    elif len(g) == 12:
-        g = g + (0.35,)
-    return g[:13] if len(g) >= 13 else _DEF_GENES_13
-
+        g = g + (0.15,)
+    return g[:target_len] if len(g) >= target_len else _DEF_GENES_12[:target_len]
 
 def _extract_v9_features(df_hist, eq1, eq2, elo_dict, c1=2.25, cn=3.30, c2=3.10):
     eh, ea = elo_dict.get(eq1, 1500.0), elo_dict.get(eq2, 1500.0)
@@ -66,7 +63,6 @@ def _extract_v9_features(df_hist, eq1, eq2, elo_dict, c1=2.25, cn=3.30, c2=3.10)
         mkt_gap,
     )
 
-
 def _predict_v9_raw(genes, feat):
     g = genes
     elo_d, f_d, att_h, def_h, att_a, def_a, mkt = feat
@@ -108,7 +104,6 @@ def _predict_v9_raw(genes, feat):
         lam_a,
     )
 
-
 def _build_eval_dataset(df_sub):
     feats, targets, odds, elo_run = [], [], [], {}
     start = max(15, len(df_sub) - 165)
@@ -140,27 +135,25 @@ def _build_eval_dataset(df_sub):
         elo_run[a] = ea + 24.0 * ((1.0 - res_h) - (1.0 - exp_h))
     return feats, targets, odds
 
-
 def _build_initial_pop_and_dataset(
-    df_sub, seed_genes, migrant_pool, n_pop, rng, n_genes=13
+    df_sub, seed_genes, migrant_pool, n_pop, rng, n_genes=12
 ):
     pop = rng.normal(
-        loc=list(_DEF_GENES_13), scale=_GENE_SCALES_13, size=(n_pop, 13)
+        loc=list(_DEF_GENES_12), scale=_GENE_SCALES_12, size=(n_pop, 12)
     )
     seeded = 0
-    if seed_genes is not None and len(seed_genes) in (11, 12, 13):
-        pop[0] = np.array(_normalize_genes(seed_genes, 13), dtype=float)
+    if seed_genes is not None and len(seed_genes) >= 11:
+        pop[0] = np.array(_normalize_genes(seed_genes, 12), dtype=float)
         seeded += 1
-    for mg in (migrant_pool or []):
-        if len(mg) in (11, 12, 13) and seeded < n_pop - 5:
-            pop[seeded] = np.array(_normalize_genes(mg, 13), dtype=float)
+    for mg in migrant_pool or []:
+        if len(mg) >= 11 and seeded < n_pop - 5:
+            pop[seeded] = np.array(_normalize_genes(mg, 12), dtype=float)
             seeded += 1
     for idx in range(seeded, n_pop):
         if idx % 3 == 0:
-            pop[idx] = np.array(_DEF_GENES_13) + rng.normal(0, 0.05, size=13)
+            pop[idx] = np.array(_DEF_GENES_12) + rng.normal(0, 0.05, size=12)
     feats, targets, odds = _build_eval_dataset(df_sub)
     return pop, feats, targets, odds
-
 
 def _eval_single_genome(ind, feats, targets, odds):
     if not feats:
@@ -175,12 +168,7 @@ def _eval_single_genome(ind, feats, targets, odds):
         log_loss += math.log(max(0.05, p_map[t]))
         ct_h, ct_a = 100.0 / max(1.0, pv), 100.0 / max(1.0, pd_p)
 
-        if (
-            pv > 32.0
-            and ch > ct_h * e_gate
-            and 1.75 <= ch <= 3.80
-            and cap > 1.0
-        ):
+        if pv > 32.0 and ch > ct_h * e_gate and 1.75 <= ch <= 3.80 and cap > 1.0:
             ch_safe = max(1.01, ch)
             m = min(
                 cap,
@@ -189,12 +177,7 @@ def _eval_single_genome(ind, feats, targets, odds):
             bets += 1
             mise_tot += m
             cap += m * (ch - 1.0) if t == "H" else -m
-        elif (
-            pd_p > 32.0
-            and ca > ct_a * e_gate
-            and 1.75 <= ca <= 3.80
-            and cap > 1.0
-        ):
+        elif pd_p > 32.0 and ca > ct_a * e_gate and 1.75 <= ca <= 3.80 and cap > 1.0:
             ca_safe = max(1.01, ca)
             m = min(
                 cap,
@@ -209,7 +192,6 @@ def _eval_single_genome(ind, feats, targets, odds):
     fit = (log_loss / len(feats)) + (fit_roi / 100.0) * 1.4
     return fit, true_roi, bets
 
-
 def _evaluate_population(pop, feats, targets, odds):
     fitness, stats_gen = [], []
     for ind in pop:
@@ -218,10 +200,10 @@ def _evaluate_population(pop, feats, targets, odds):
         stats_gen.append((roi, bets))
     return np.array(fitness), stats_gen
 
-
 def _notify_progress(progress_cb, step, total):
     if progress_cb is not None:
         try:
             progress_cb(step, total)
         except TypeError:
             progress_cb(step / max(1, total))
+
