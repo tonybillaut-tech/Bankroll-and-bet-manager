@@ -1,3 +1,4 @@
+import pandas as pd
 from auto_train_helpers import check_polyvalence, pick_rec
 from genesis import evolve_genesis
 from genesis_core import _DEF_GENES_13
@@ -15,8 +16,22 @@ def run_v9_genesis_step(
     deltas,
     blend_fn,
 ):
+    # Amorçage multi-ligues à froid : si le pool de migrants est insuffisant (< 2),
+    # on entraîne sur df_train + 2 ligues témoins, tout en gardant les autres vierges pour A.
+    df_evo = df_train
+    eval_ref_datasets = ref_datasets
+    if len(migrant_pool or []) < 2 and isinstance(ref_datasets, dict) and len(ref_datasets) >= 3:
+        ref_keys = sorted(ref_datasets.keys())
+        boot_keys = ref_keys[:2]
+        eval_ref_datasets = {k: v for k, v in ref_datasets.items() if k not in boot_keys}
+        boot_frames = [df_train] + [
+            ref_datasets[k] for k in boot_keys if isinstance(ref_datasets.get(k), pd.DataFrame) and len(ref_datasets[k]) > 0
+        ]
+        if len(boot_frames) > 1:
+            df_evo = pd.concat(boot_frames, ignore_index=True)
+
     bgn, _, _ = evolve_genesis(
-        df_train,
+        df_evo,
         seed_genes=old.get("genesis_genes"),
         migrant_pool=migrant_pool,
         n_pop=45,
@@ -34,7 +49,7 @@ def run_v9_genesis_step(
 
     has_enough_v9 = int(pgn) >= 2
     if has_enough_v9:
-        poly_ok, avg_cross = check_polyvalence(fd, bgn, rgn_loc, ref_datasets)
+        poly_ok, avg_cross = check_polyvalence(fd, bgn, rgn_loc, eval_ref_datasets)
     else:
         poly_ok, avg_cross = False, 0.0
 
@@ -77,7 +92,7 @@ def run_v9_genesis_step(
             mode="v9_adaptive",
         )
         fb_ok, fb_cross = (
-            check_polyvalence(fd, fb_g, rgn_fb, ref_datasets)
+            check_polyvalence(fd, fb_g, rgn_fb, eval_ref_datasets)
             if int(pgn_fb) >= 2
             else (False, 0.0)
         )
