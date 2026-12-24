@@ -118,7 +118,6 @@ def pick_rec(
             fr = _clamp_roi(old.get(k_r, 0.0))
             fp = max(0, int(old.get(k_p, 0)))
         else:
-            # Génération 0 : candidat rejeté par A -> mise en veille propre à 0.0%
             fg = (
                 [round(float(x), 4) for x in new_g]
                 if is_list
@@ -150,7 +149,7 @@ def pick_rec(
 
 
 def check_polyvalence(
-    fd, genes, local_roi, ref_datasets: dict, min_bets_a: int = 10
+    fd, genes, local_roi, ref_datasets: dict, min_bets_a: int = 5
 ) -> tuple[bool, float]:
     others = [ds for k, ds in (ref_datasets or {}).items() if k != fd]
     if not others:
@@ -162,7 +161,6 @@ def check_polyvalence(
     for f, t, o in others[:5]:
         p_a, r_a = _eval_single_genome(genes, f, t, o)[:2]
         if int(p_a) >= 1:
-            # Bornage par ligue [-50%, +60%] aligné sur auto_train_aba.py
             r_bounded = _clamp_roi(r_a, lo=-50.0, hi=60.0)
             cross_rois.append(r_bounded * int(p_a))
             cross_bets += int(p_a)
@@ -172,7 +170,7 @@ def check_polyvalence(
         return False, 0.0
 
     avg_cross = sum(cross_rois) / cross_bets
-    if avg_cross < -3.0:
+    if avg_cross < -5.0:
         return False, round(avg_cross, 1)
 
     blended_ok = ((1.0 - poly_w) * _clamp_roi(local_roi) + poly_w * avg_cross) > 0.0
@@ -211,4 +209,3 @@ def check_v7_polyvalence(
 
     blended_ok = (0.55 * _clamp_roi(local_roi) + 0.45 * avg_cross) > 0.0
     return blended_ok, round(avg_cross, 1)
-
