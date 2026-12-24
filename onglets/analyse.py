@@ -80,9 +80,8 @@ def render_analyse(*args):
             ok_fb = try_sportsdb_fallback(ocr_t[0], ocr_t[1], c_lbl, league_hint=ocr_hint)
             if not ok_fb:
                 try:
-                    import csv_builder_bot
-                    csv_builder_bot._build_cached.clear()
-                    csv_builder_bot._fetch_apifootball_rows.clear()
+                    import sportsdb_bot
+                    sportsdb_bot.auto_fetch_sportsdb_df.clear()
                     ok_fb = try_sportsdb_fallback(ocr_t[0], ocr_t[1], c_lbl, league_hint=ocr_hint)
                 except Exception:
                     pass
@@ -123,3 +122,4 @@ def render_analyse(*args):
         ana_view.render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
+
