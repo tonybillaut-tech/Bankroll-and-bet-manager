@@ -10,14 +10,12 @@ from nightly_ab_sampler import (
     prefetch_sample_a,
 )
 
-
 def _push_live_migrant(pool: list, item, max_size: int, validator) -> list:
     if not validator(item):
         return pool
     if item in pool:
         return [item] + [x for x in pool if x != item]
     return ([item] + pool)[:max_size]
-
 
 def main():
     t0, db = time.time(), load_db()
@@ -45,7 +43,7 @@ def main():
 
     raw_mig = db["_v4_meta"].get("_v9_migrants")
     migrant_pool = (
-        [m for m in raw_mig if isinstance(m, (list, tuple)) and len(m) == 13]
+        [m for m in raw_mig if isinstance(m, (list, tuple)) and len(m) in (12, 13)]
         if isinstance(raw_mig, list)
         else []
     )
@@ -125,7 +123,7 @@ def main():
                             migrant_pool,
                             champ[1],
                             max_size=8,
-                            validator=lambda g: isinstance(g, (list, tuple)) and len(g) == 13,
+                            validator=lambda g: isinstance(g, (list, tuple)) and len(g) in (12, 13),
                         )
                     if v7_c is not None:
                         v7_champs.append(v7_c)
@@ -151,7 +149,7 @@ def main():
 
     v9_champs.sort(key=lambda x: x[0], reverse=True)
     if v9_champs:
-        new_mig = [g for _, g in v9_champs[:6] if len(g) == 13]
+        new_mig = [g for _, g in v9_champs[:6] if len(g) in (12, 13)]
         db["_v4_meta"]["_v9_migrants"] = (new_mig + [m for m in migrant_pool if m not in new_mig])[:8]
 
     v7_champs.sort(key=lambda x: x[0], reverse=True)
@@ -178,7 +176,6 @@ def main():
     )
     push_sb(db["_v4_meta"])
     print(f"🏁 Terminé en {dur_min} min | {records} records | 🛡️ {v9_blocked} V9 bloqués\n{rapport}", flush=True)
-
 
 if __name__ == "__main__":
     main()
