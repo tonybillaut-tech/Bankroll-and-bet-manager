@@ -3,7 +3,9 @@ import streamlit as st
 import pandas as pd
 from moteur import CHAMPIONNATS, get_v4_params
 
-_FLAGS = {next(iter(v)): next(iter(k.split())) for k, v in CHAMPIONNATS.items()}
+_EXCLUDED_CUPS = {"CL", "WC"}
+_LEAGUES_ONLY = {k: v for k, v in CHAMPIONNATS.items() if v not in _EXCLUDED_CUPS}
+_FLAGS = {next(iter(v)): next(iter(k.split())) for k, v in _LEAGUES_ONLY.items()}
 
 def _fmt_flag(s):
     txt = str(s or "—")
@@ -43,30 +45,33 @@ def render_top10(db: dict, fr: bool):
     leader_counts = {lbl: 0 for lbl, _ in key_map}
     valid_leagues_count = 0
 
-    for n, c in CHAMPIONNATS.items():
+    for n, c in _LEAGUES_ONLY.items():
         p = get_v4_params(db, c)
         vals_row = {lbl: p.get(k) for lbl, k in key_map}
         is_tr = bool(p.get("trained"))
         v4_f = round(float(vals_row["🤖 V4"]), 1) if (is_tr and vals_row["🤖 V4"] is not None) else None
         vals_row["🤖 V4"] = v4_f
         valid_pairs = [(float(v), lb) for lb, v in vals_row.items() if v is not None]
-        if valid_pairs:
-            top_val, lead = max(valid_pairs)
-            max_disp = round(top_val, 1)
-            leader_counts[lead] = leader_counts.get(lead, 0) + 1
-            valid_leagues_count += 1
-            wr_lig = p.get("win_rate") or p.get("wr")
-            bets_lig = p.get("paris") or p.get("bets")
-            matches_lig = p.get("total_matches") or p.get("matches") or 100
-            sel_lig = (float(bets_lig) / float(matches_lig)) if (bets_lig and matches_lig) else 0.45
-            note_lig = f"{_grade_20_from_metrics(max_disp, wr_lig, sel_lig):.1f}"
-        else:
-            lead, max_disp, note_lig = "—", None, "—"
+        if not valid_pairs:
+            continue
+
+        top_val, lead = max(valid_pairs)
+        max_disp = round(top_val, 1)
+        leader_counts[lead] = leader_counts.get(lead, 0) + 1
+        valid_leagues_count += 1
+        wr_lig = p.get("win_rate") or p.get("wr")
+        bets_lig = p.get("paris") or p.get("bets")
+        matches_lig = p.get("total_matches") or p.get("matches") or 100
+        sel_lig = (float(bets_lig) / float(matches_lig)) if (bets_lig and matches_lig) else 0.45
+        note_lig = f"{_grade_20_from_metrics(max_disp, wr_lig, sel_lig):.1f}"
         rows.append({col_lig: n, "Leader": lead, "Max": max_disp, col_note: note_lig, **vals_row})
 
     df_top = pd.DataFrame(rows).sort_values("Max", ascending=False, na_position="last")
     meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
-    trained_items = [v for k, v in meta.items() if not str(k).startswith("_") and isinstance(v, dict) and v.get("trained")]
+    trained_items = [
+        v for k, v in meta.items()
+        if not str(k).startswith("_") and str(k) not in _EXCLUDED_CUPS and isinstance(v, dict) and v.get("trained")
+    ]
 
     model_summary_rows = []
     tot_lg = max(1, valid_leagues_count)
@@ -75,10 +80,9 @@ def render_top10(db: dict, fr: bool):
             vals = [float(it[k_meta]) for it in trained_items if it.get(k_meta) is not None]
             avg_roi = round(sum(vals) / len(vals), 1) if vals else 0.0
         else:
-            avg_roi = round(float(df_top[lbl].dropna().mean()), 1) if df_top[lbl].notna().any() else 0.0
+            avg_roi = round(float(df_top[lbl].dropna().mean()), 1) if (not df_top.empty and df_top[lbl].notna().any()) else 0.0
 
         lead_share = leader_counts.get(lbl, 0) / tot_lg
-        # Combinaison de la sélectivité moyenne et de la régularité sur les championnats
         eff_sel = min(1.0, 0.35 + 0.50 * lead_share)
         grade_m = _grade_20_from_metrics(avg_roi, selectivity=eff_sel)
         model_summary_rows.append({
@@ -179,4 +183,3 @@ def render_top10(db: dict, fr: bool):
                     st.markdown(f"- {lbl_m} : `{v_old:+.1f}%` → **`{v_now:+.1f}%`** (`{diff:+.1f} pt` · {why}{lig_tag})")
     elif isinstance(meta.get("_last_report"), str) and meta.get("_last_report"):
         st.info(meta["_last_report"])
-
