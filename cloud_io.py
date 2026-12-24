@@ -29,7 +29,6 @@ LIGUES = {
     "ASL": "NEW:ARG", "ABL": "NEW:AUT", "BSA": "NEW:BRA", "CSL": "NEW:CHN", "DSU": "NEW:DNK",
     "VEI": "NEW:FIN", "IRP": "NEW:IRL", "JJL": "NEW:JPN", "LMX": "NEW:MEX", "TIP": "NEW:NOR",
     "PEK": "NEW:POL", "RL1": "NEW:ROU", "ALL": "NEW:SWE", "SSL": "NEW:SWZ", "MLS": "NEW:USA",
-    "CL": "CL", "WC": "WC"
 }
 
 def _saisons_auto():
@@ -81,7 +80,7 @@ def fetch_data(fd_code, csv_code):
                     return df, True
         except Exception as e:
             print(f"  err NEW {cc}: {e}", flush=True)
-    elif csv_code not in ("CL", "WC"):
+    else:
         dfs = []
         for s in _saisons_auto():
             try:
@@ -134,4 +133,3 @@ def push_sb(meta_dict):
     print(f"Supabase HTTP {r.status_code}", flush=True)
     if r.status_code not in (200, 201, 204):
         raise RuntimeError(f"SB {r.status_code}: {r.text[:150]}")
-
