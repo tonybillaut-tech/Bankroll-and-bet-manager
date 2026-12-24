@@ -162,7 +162,7 @@ def process_league(
         extra_ok=v7_ok,
     )
 
-    # 5. V9 Genesis (Évolution B -> Verdict A recalibré)
+    # 5. V9 Genesis (Évolution B -> Verdict A recalibré avec amorçage multi-ligues)
     fgn, fgnr, fgnp, poly_blocked, v9_champ = run_v9_genesis_step(
         fd,
         df_train,
@@ -173,6 +173,7 @@ def process_league(
         rec_inc,
         deltas,
         _blend_local_and_a,
+        ref_dfs=ref_dfs,
     )
 
     # 6. V8 Oracle (Évolution B -> Verdict A)
@@ -320,4 +321,3 @@ def process_league(
         poly_blocked,
         v7_champ,
     )
-
