@@ -5,25 +5,7 @@ import streamlit as st
 from openfootball_bot import fetch_openfootball_df
 
 _SDB_BASE = "https://thesportsdb.com" + "/api/v1/json/3"
-_HDRS = {"User-Agent": "SmartStake-CSV-Bot/3.2"}
-
-_KNOWN_SDB_LEAGUES = {
-    "botola": ("4520", "Moroccan Botola Pro"),
-    "maroc": ("4520", "Moroccan Botola Pro"),
-    "algerie": ("4518", "Algerian Ligue 1"),
-    "tunisie": ("4521", "Tunisian Ligue 1"),
-    "egypte": ("4519", "Egyptian Premier League"),
-    "saudi": ("4668", "Saudi Pro League"),
-    "arabie": ("4668", "Saudi Pro League"),
-    "qatar": ("4669", "Qatar Stars League"),
-    "emirats": ("4670", "UAE Pro League"),
-    "eau": ("4670", "UAE Pro League"),
-    "coree": ("4689", "South Korean K League 1"),
-    "colombie": ("4671", "Colombian Primera A"),
-    "chili": ("4672", "Chilean Primera División"),
-    "perou": ("4673", "Peruvian Primera División"),
-    "uruguay": ("4674", "Uruguayan Primera División"),
-}
+_HDRS = {"User-Agent": "SmartStake-CSV-Bot/3.3"}
 
 _COUNTRY_ALIASES = {
     "eau": "United Arab Emirates",
@@ -34,8 +16,15 @@ _COUNTRY_ALIASES = {
     "qatar": "Qatar",
     "maroc": "Morocco",
     "botola": "Morocco",
+    "algerie": "Algeria",
+    "tunisie": "Tunisia",
     "egypt": "Egypt",
     "egypte": "Egypt",
+    "coree": "South Korea",
+    "colombie": "Colombia",
+    "chili": "Chile",
+    "perou": "Peru",
+    "uruguay": "Uruguay",
 }
 
 def _norm(txt: str) -> str:
@@ -85,9 +74,6 @@ def _clean_team_query(name: str) -> list[str]:
 @st.cache_data(ttl=86400, show_spinner=False)
 def search_league_by_country(league_hint: str) -> tuple[str, str]:
     low = _norm(league_hint)
-    for k, (lid, lname) in _KNOWN_SDB_LEAGUES.items():
-        if k in low:
-            return lid, lname
     country = next((c for k, c in _COUNTRY_ALIASES.items() if k in low), "")
     if not country:
         return "", ""
@@ -96,6 +82,10 @@ def search_league_by_country(league_hint: str) -> tuple[str, str]:
         if r.status_code == 200:
             lgs = (r.json() or {}).get("countries") or (r.json() or {}).get("countrys") or []
             if lgs:
+                for lg in lgs:
+                    lname = str(lg.get("strLeague") or "")
+                    if any(w in _norm(lname) for w in low.split() if len(w) >= 4):
+                        return str(lg.get("idLeague") or ""), lname
                 return str(lgs[0].get("idLeague") or ""), str(lgs[0].get("strLeague") or "")
     except Exception:
         pass
@@ -148,16 +138,19 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
 
     lid_c, lname_c = search_league_by_country(league_hint)
     t1, t2 = search_team_info(home_team), search_team_info(away_team)
-    league_id = lid_c or (t1 or {}).get("idLeague") or (t2 or {}).get("idLeague")
-    league_name = lname_c or (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or "TheSportsDB"
+    cand_lids = []
+    for lid_try in ((t1 or {}).get("idLeague"), (t2 or {}).get("idLeague"), lid_c):
+        if lid_try and str(lid_try) not in cand_lids:
+            cand_lids.append(str(lid_try))
+    league_name = (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or lname_c or "TheSportsDB"
 
     raw_events = []
-    if league_id:
+    for lid in cand_lids:
+        raw_events.extend(_fetch_sdb_events("eventspastleague.php", id=lid))
         for sz in ("2026-2027", "2025-2026", "2024-2025", "2026", "2025", "2024"):
-            raw_events.extend(_fetch_sdb_events("eventsseason.php", id=league_id, s=sz))
-            if len(raw_events) >= 40:
+            raw_events.extend(_fetch_sdb_events("eventsseason.php", id=lid, s=sz))
+            if len(raw_events) >= 30:
                 break
-        raw_events.extend(_fetch_sdb_events("eventspastleague.php", id=league_id))
 
     for tm in (t1, t2):
         if tm and tm.get("idTeam"):
@@ -202,3 +195,4 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
     df.attrs["source"] = f"TheSportsDB ({league_name})"
     df.attrs["last_date"] = str(df["Date"].iloc[-1])
     return df, league_name
+
