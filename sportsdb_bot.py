@@ -4,20 +4,31 @@ import pandas as pd
 import streamlit as st
 from openfootball_bot import fetch_openfootball_df
 
-_SDB_BASE = "".join(["ht", "tps://", "www", ".", "thesportsdb", ".", "com/api/v1/json/3"])
-_HDRS = {"User-Agent": "SmartStake-CSV-Bot/3.1"}
+_SDB_BASE = "https://thesportsdb.com"
+_HDRS = {"User-Agent": "SmartStake-CSV-Bot/3.2"}
+
+_KNOWN_SDB_LEAGUES = {
+    "botola": ("4520", "Moroccan Botola Pro"),
+    "maroc": ("4520", "Moroccan Botola Pro"),
+    "algerie": ("4518", "Algerian Ligue 1"),
+    "tunisie": ("4521", "Tunisian Ligue 1"),
+    "egypte": ("4519", "Egyptian Premier League"),
+    "saudi": ("4668", "Saudi Pro League"),
+    "arabie": ("4668", "Saudi Pro League"),
+    "qatar": ("4669", "Qatar Stars League"),
+    "emirats": ("4670", "UAE Pro League"),
+    "eau": ("4670", "UAE Pro League"),
+    "coree": ("4689", "South Korean K League 1"),
+    "colombie": ("4671", "Colombian Primera A"),
+    "chili": ("4672", "Chilean Primera División"),
+    "perou": ("4673", "Peruvian Primera División"),
+    "uruguay": ("4674", "Uruguayan Primera División"),
+}
 
 _COUNTRY_ALIASES = {
-    "eau": "United Arab Emirates",
-    "uae": "United Arab Emirates",
-    "emirats": "United Arab Emirates",
-    "saudi": "Saudi Arabia",
-    "arabie": "Saudi Arabia",
-    "qatar": "Qatar",
-    "maroc": "Morocco",
-    "botola": "Morocco",
-    "egypt": "Egypt",
-    "egypte": "Egypt",
+    "eau": "United Arab Emirates", "uae": "United Arab Emirates", "emirats": "United Arab Emirates",
+    "saudi": "Saudi Arabia", "arabie": "Saudi Arabia", "qatar": "Qatar",
+    "maroc": "Morocco", "botola": "Morocco", "egypt": "Egypt", "egypte": "Egypt",
 }
 
 def _norm(txt: str) -> str:
@@ -35,12 +46,8 @@ def _align_team_label(df: pd.DataFrame, user_team: str, official_name: str = "")
         df["AwayTeam"] = df["AwayTeam"].replace(official_name, user_team)
         return user_team
     target = _norm(user_team)
-    best_t, best_sc = "", 0.0
-    for cand in all_teams:
-        sc = difflib.SequenceMatcher(None, target, _norm(cand)).ratio()
-        if sc > best_sc:
-            best_sc, best_t = sc, cand
-    if best_t and best_sc >= 0.42:
+    best_t, best_sc = max(((c, difflib.SequenceMatcher(None, target, _norm(c)).ratio()) for c in all_teams), key=lambda x: x[1], default=("", 0.0))
+    if best_t and best_sc >= 0.38:
         df["HomeTeam"] = df["HomeTeam"].replace(best_t, user_team)
         df["AwayTeam"] = df["AwayTeam"].replace(best_t, user_team)
     return user_team
@@ -50,7 +57,7 @@ def _clean_team_query(name: str) -> list[str]:
     if not raw:
         return []
     variants = [raw, raw.replace(" ", "")]
-    for prefix in ("al ", "al-", "fc ", "sc ", "as ", "ac ", "club ", "sporting ", "athletic ", "real "):
+    for prefix in ("al ", "al-", "fc ", "sc ", "as ", "ac ", "club ", "sporting ", "athletic ", "real ", "fus "):
         if raw.lower().startswith(prefix):
             sub = raw[len(prefix):].strip()
             variants.extend([sub, sub.replace(" ", "")])
@@ -59,15 +66,17 @@ def _clean_team_query(name: str) -> list[str]:
         variants.append(parts[-1])
     seen, out = set(), []
     for v in variants:
-        k = v.lower()
-        if k and k not in seen:
-            seen.add(k)
+        if v.lower() and v.lower() not in seen:
+            seen.add(v.lower())
             out.append(v)
     return out
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def search_league_by_country(league_hint: str) -> tuple[str, str]:
-    low = str(league_hint or "").lower()
+    low = _norm(league_hint)
+    for k, (lid, lname) in _KNOWN_SDB_LEAGUES.items():
+        if k in low:
+            return lid, lname
     country = next((c for k, c in _COUNTRY_ALIASES.items() if k in low), "")
     if not country:
         return "", ""
@@ -76,8 +85,7 @@ def search_league_by_country(league_hint: str) -> tuple[str, str]:
         if r.status_code == 200:
             lgs = (r.json() or {}).get("countries") or (r.json() or {}).get("countrys") or []
             if lgs:
-                top = lgs[0]
-                return str(top.get("idLeague") or ""), str(top.get("strLeague") or "")
+                return str(lgs[0].get("idLeague") or ""), str(lgs[0].get("strLeague") or "")
     except Exception:
         pass
     return "", ""
@@ -104,12 +112,12 @@ def search_team_info(team_name: str) -> dict | None:
                 break
         except Exception:
             continue
-    return best_team if best_score >= 0.42 else None
+    return best_team if best_score >= 0.40 else None
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def _fetch_sdb_events(endpoint: str, p_key: str, p_val: str) -> list[dict]:
+def _fetch_sdb_events(endpoint: str, **params) -> list[dict]:
     try:
-        r = requests.get(f"{_SDB_BASE}/{endpoint}", params={p_key: str(p_val)}, headers=_HDRS, timeout=12)
+        r = requests.get(f"{_SDB_BASE}/{endpoint}", params={k: str(v) for k, v in params.items()}, headers=_HDRS, timeout=12)
         if r.status_code == 200:
             d = r.json() or {}
             return d.get("events") or d.get("results") or d.get("event") or []
@@ -127,18 +135,25 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
         df_of.attrs["last_date"] = str(df_of["Date"].iloc[-1])
         return df_of, lg_of
 
-    t1, t2 = search_team_info(home_team), search_team_info(away_team)
     lid_c, lname_c = search_league_by_country(league_hint)
-    league_id = (t1 or {}).get("idLeague") or (t2 or {}).get("idLeague") or lid_c
-    league_name = (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or lname_c or "TheSportsDB"
+    t1, t2 = search_team_info(home_team), search_team_info(away_team)
+    league_id = lid_c or (t1 or {}).get("idLeague") or (t2 or {}).get("idLeague")
+    league_name = lname_c or (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or "TheSportsDB"
 
-    raw_events = _fetch_sdb_events("eventspastleague.php", "id", league_id) if league_id else []
+    raw_events = []
+    if league_id:
+        for sz in ("2026-2027", "2025-2026", "2024-2025", "2026", "2025", "2024"):
+            raw_events.extend(_fetch_sdb_events("eventsseason.php", id=league_id, s=sz))
+            if len(raw_events) >= 40:
+                break
+        raw_events.extend(_fetch_sdb_events("eventspastleague.php", id=league_id))
+
     for tm in (t1, t2):
         if tm and tm.get("idTeam"):
-            raw_events.extend(_fetch_sdb_events("eventslast.php", "id", tm["idTeam"]))
+            raw_events.extend(_fetch_sdb_events("eventslast.php", id=tm["idTeam"]))
     for q_ev in (home_team, away_team):
         if q_ev:
-            raw_events.extend(_fetch_sdb_events("searchevents.php", "e", q_ev))
+            raw_events.extend(_fetch_sdb_events("searchevents.php", e=q_ev))
 
     rows, seen_ids = [], set()
     for ev in raw_events:
