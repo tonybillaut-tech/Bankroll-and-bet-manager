@@ -88,7 +88,8 @@ def render_analyse(*args):
                     pass
             if ok_fb:
                 st.session_state["flash_msg"] = f"🌐 Historique récupéré ({ocr_hint}) : {ocr_t[0]} vs {ocr_t[1]}"; st.rerun()
-            st.error("⚠️ **Fichier CSV introuvable** pour ce championnat (ni Football-Data, ni TheSportsDB)." if fr else "⚠️ **CSV file not found** for this league.")
+            diag = st.session_state.get("_sdb_last_diag", "")
+            st.error(f"⚠️ **Fichier CSV introuvable** ({diag})." if fr else f"⚠️ **CSV file not found** ({diag}).")
         else:
             st.session_state["a_eq1"], st.session_state["a_eq2"] = m1, m2
             st.success(f"📸 **Capture reconnue :** {m1} vs {m2}")
