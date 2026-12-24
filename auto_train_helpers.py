@@ -15,7 +15,6 @@ GRILLE_V4 = [
 ]
 MIN_NEW_MATCHES = 4
 
-
 def _clamp_roi(val: float, lo: float = -100.0, hi: float = 250.0) -> float:
     try:
         v = float(val)
@@ -25,10 +24,8 @@ def _clamp_roi(val: float, lo: float = -100.0, hi: float = 250.0) -> float:
     except Exception:
         return 0.0
 
-
 def match_sig(row) -> str:
     return f"{str(row.get('Date', ''))[:10]}|{str(row.get('HomeTeam', '')).strip()}|{str(row.get('AwayTeam', '')).strip()}"
-
 
 def get_unseen_split(df, old: dict) -> tuple[int, int, str]:
     latest_sig = match_sig(df.iloc[-1])
@@ -44,7 +41,6 @@ def get_unseen_split(df, old: dict) -> tuple[int, int, str]:
         split_idx = max(65, int(len(df) * 0.70))
         return split_idx, len(df) - split_idx, latest_sig
     return max(65, found_idx + 1), (len(df) - 1) - found_idx, latest_sig
-
 
 def eval_static_oos(df, start_idx: int, kind: str) -> tuple[int, float]:
     has_odds = {"B365H", "B365D", "B365A"}.issubset(df.columns)
@@ -91,7 +87,6 @@ def eval_static_oos(df, start_idx: int, kind: str) -> tuple[int, float]:
         if paris > 0
         else 0.0
     )
-
 
 def pick_rec(
     fd,
@@ -147,7 +142,6 @@ def pick_rec(
         )
     return fg, fr, fp
 
-
 def check_polyvalence(
     fd, genes, local_roi, ref_datasets: dict, min_bets_a: int = 5
 ) -> tuple[bool, float]:
@@ -155,9 +149,7 @@ def check_polyvalence(
     if not others:
         return True, _clamp_roi(local_roi)
 
-    poly_w = float(genes[12]) if len(genes) >= 13 else 0.35
     cross_rois, cross_bets, active_leagues = [], 0, 0
-
     for f, t, o in others[:5]:
         p_a, r_a = _eval_single_genome(genes, f, t, o)[:2]
         if int(p_a) >= 1:
@@ -173,9 +165,8 @@ def check_polyvalence(
     if avg_cross < -5.0:
         return False, round(avg_cross, 1)
 
-    blended_ok = ((1.0 - poly_w) * _clamp_roi(local_roi) + poly_w * avg_cross) > 0.0
+    blended_ok = (0.55 * _clamp_roi(local_roi) + 0.45 * avg_cross) > 0.0
     return blended_ok, round(avg_cross, 1)
-
 
 def check_v7_polyvalence(
     fd, cfg: dict, local_roi: float, ref_dfs: dict, min_bets_a: int = 10
@@ -189,7 +180,6 @@ def check_v7_polyvalence(
         return True, _clamp_roi(local_roi)
 
     weighted_sum, total_bets, active_leagues = 0.0, 0, 0
-
     for df_r in others[:5]:
         sp_a = max(45, int(len(df_r) * 0.65))
         df_oos_a = df_r.iloc[max(0, sp_a - 30) :].reset_index(drop=True)
