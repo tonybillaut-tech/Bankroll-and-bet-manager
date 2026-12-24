@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 from openfootball_bot import fetch_openfootball_df
 
-_SDB_BASE = "https://thesportsdb.com"
+_SDB_BASE = "https://" + "https://thesportsdb.com" + "/api/v1/json/3"
 _HDRS = {"User-Agent": "SmartStake-CSV-Bot/3.2"}
 
 _KNOWN_SDB_LEAGUES = {
@@ -26,9 +26,16 @@ _KNOWN_SDB_LEAGUES = {
 }
 
 _COUNTRY_ALIASES = {
-    "eau": "United Arab Emirates", "uae": "United Arab Emirates", "emirats": "United Arab Emirates",
-    "saudi": "Saudi Arabia", "arabie": "Saudi Arabia", "qatar": "Qatar",
-    "maroc": "Morocco", "botola": "Morocco", "egypt": "Egypt", "egypte": "Egypt",
+    "eau": "United Arab Emirates",
+    "uae": "United Arab Emirates",
+    "emirats": "United Arab Emirates",
+    "saudi": "Saudi Arabia",
+    "arabie": "Saudi Arabia",
+    "qatar": "Qatar",
+    "maroc": "Morocco",
+    "botola": "Morocco",
+    "egypt": "Egypt",
+    "egypte": "Egypt",
 }
 
 def _norm(txt: str) -> str:
@@ -46,7 +53,11 @@ def _align_team_label(df: pd.DataFrame, user_team: str, official_name: str = "")
         df["AwayTeam"] = df["AwayTeam"].replace(official_name, user_team)
         return user_team
     target = _norm(user_team)
-    best_t, best_sc = max(((c, difflib.SequenceMatcher(None, target, _norm(c)).ratio()) for c in all_teams), key=lambda x: x[1], default=("", 0.0))
+    best_t, best_sc = max(
+        ((c, difflib.SequenceMatcher(None, target, _norm(c)).ratio()) for c in all_teams),
+        key=lambda x: x[1],
+        default=("", 0.0),
+    )
     if best_t and best_sc >= 0.38:
         df["HomeTeam"] = df["HomeTeam"].replace(best_t, user_team)
         df["AwayTeam"] = df["AwayTeam"].replace(best_t, user_team)
@@ -174,8 +185,11 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
         except Exception:
             continue
         rows.append({
-            "Date": dt_str, "HomeTeam": ht, "AwayTeam": at,
-            "FTHG": hg_i, "FTAG": ag_i,
+            "Date": dt_str,
+            "HomeTeam": ht,
+            "AwayTeam": at,
+            "FTHG": hg_i,
+            "FTAG": ag_i,
             "FTR": "H" if hg_i > ag_i else ("A" if ag_i > hg_i else "D"),
         })
 
