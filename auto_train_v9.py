@@ -15,20 +15,31 @@ def run_v9_genesis_step(
     rec_inc,
     deltas,
     blend_fn,
+    ref_dfs=None,
 ):
     # Amorçage multi-ligues à froid : si le pool de migrants est insuffisant (< 2),
-    # on entraîne sur df_train + 2 ligues témoins, tout en gardant les autres vierges pour A.
+    # on entraîne sur df_train + 2 ligues témoins (via ref_dfs), tout en gardant les autres vierges pour A.
     df_evo = df_train
     eval_ref_datasets = ref_datasets
-    if len(migrant_pool or []) < 2 and isinstance(ref_datasets, dict) and len(ref_datasets) >= 3:
-        ref_keys = sorted(ref_datasets.keys())
-        boot_keys = ref_keys[:2]
-        eval_ref_datasets = {k: v for k, v in ref_datasets.items() if k not in boot_keys}
-        boot_frames = [df_train] + [
-            ref_datasets[k] for k in boot_keys if isinstance(ref_datasets.get(k), pd.DataFrame) and len(ref_datasets[k]) > 0
-        ]
-        if len(boot_frames) > 1:
-            df_evo = pd.concat(boot_frames, ignore_index=True)
+    if (
+        len(migrant_pool or []) < 2
+        and isinstance(ref_dfs, dict)
+        and isinstance(ref_datasets, dict)
+        and len(ref_dfs) >= 3
+    ):
+        common_keys = sorted(set(ref_dfs.keys()) & set(ref_datasets.keys()))
+        if len(common_keys) >= 3:
+            boot_keys = common_keys[:2]
+            eval_ref_datasets = {
+                k: v for k, v in ref_datasets.items() if k not in boot_keys
+            }
+            boot_frames = [df_train] + [
+                ref_dfs[k]
+                for k in boot_keys
+                if isinstance(ref_dfs.get(k), pd.DataFrame) and len(ref_dfs[k]) > 0
+            ]
+            if len(boot_frames) > 1:
+                df_evo = pd.concat(boot_frames, ignore_index=True)
 
     bgn, _, _ = evolve_genesis(
         df_evo,
@@ -108,3 +119,4 @@ def run_v9_genesis_step(
         (reliable_score(fgnr, fgnp), fgn) if (fgnp >= 2 and poly_ok) else None
     )
     return fgn, fgnr, fgnp, poly_blocked, v9_champ
+
