@@ -7,6 +7,29 @@ from sportsdb_bot import _fetch_sdb_events, search_team_info, search_league_by_c
 _P_HTTPS = "ht" + "tps:" + "//"
 _AF_BASE = _P_HTTPS + "v3" + "." + "football" + "." + "api-sports" + "." + "io"
 
+# Correspondances directes API-Football pour les championnats hors Football-Data
+_KNOWN_AF_LEAGUES = {
+    "botola": (200, "Botola Pro (Maroc)"),
+    "maroc": (200, "Botola Pro (Maroc)"),
+    "algerie": (186, "Ligue 1 (Algérie)"),
+    "tunisie": (202, "Ligue 1 (Tunisie)"),
+    "egypte": (233, "Premier League (Égypte)"),
+    "saudi": (307, "Pro League (Arabie Saoudite)"),
+    "arabie": (307, "Pro League (Arabie Saoudite)"),
+    "qatar": (305, "Stars League (Qatar)"),
+    "emirats": (301, "Pro League (Émirats)"),
+    "coree": (292, "K League 1 (Corée du Sud)"),
+    "colombie": (239, "Primera A (Colombie)"),
+    "chili": (265, "Primera División (Chili)"),
+    "perou": (281, "Primera División (Pérou)"),
+    "uruguay": (268, "Primera División (Uruguay)"),
+    "croatie": (210, "HNL (Croatie)"),
+    "serbie": (286, "Super Liga (Serbie)"),
+    "republique tcheque": (345, "First League (Rép. Tchèque)"),
+    "ukraine": (333, "Premier League (Ukraine)"),
+    "hongrie": (271, "NB I (Hongrie)"),
+}
+
 def _get_af_key() -> str:
     k = os.environ.get("API_FOOTBALL_KEY", "").strip()
     if k:
@@ -30,52 +53,86 @@ def _align_names(df: pd.DataFrame, home_user: str, away_user: str):
             sc = difflib.SequenceMatcher(None, _norm(u_name), _norm(cand)).ratio()
             if sc > best_sc:
                 best_sc, best_t = sc, cand
-        if best_t and best_sc >= 0.42:
+        if best_t and best_sc >= 0.38:
             df["HomeTeam"] = df["HomeTeam"].replace(best_t, u_name)
             df["AwayTeam"] = df["AwayTeam"].replace(best_t, u_name)
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _fetch_apifootball_rows(home_team: str, away_team: str, key_sig: str) -> tuple[list[dict], str]:
+def _fetch_apifootball_rows(
+    home_team: str, away_team: str, league_hint: str, key_sig: str
+) -> tuple[list[dict], str]:
     api_key = _get_af_key()
     if not api_key:
         return [], ""
     hdrs = {"x-apisports-key": api_key}
     league_id, avail_seasons, league_name = None, [], ""
 
-    for q_team in (home_team, away_team):
-        clean_q = q_team.replace("Al ", "").replace("Banni", "Bani").strip()
-        for q_try in (clean_q, clean_q.split()[-1] if clean_q.split() else ""):
-            if len(q_try) < 3:
-                continue
+    # 1. Résolution directe via league_hint (ex: "Maroc Botola Pro")
+    hint_norm = _norm(league_hint)
+    for kw, (lid_known, lname_known) in _KNOWN_AF_LEAGUES.items():
+        if kw in hint_norm:
+            league_id, league_name = lid_known, lname_known
+            break
+
+    # 2. Sinon recherche par mot-clé de ligue sur /leagues
+    if not league_id and hint_norm:
+        for w in [w for w in hint_norm.split() if len(w) >= 4]:
             try:
-                r = requests.get(f"{_AF_BASE}/teams", headers=hdrs, params={"search": q_try}, timeout=10)
-                if r.status_code != 200:
-                    continue
-                resp_t = (r.json() or {}).get("response") or []
-                if not resp_t:
-                    continue
-                tid = resp_t[0]["team"]["id"]
-                r_lg = requests.get(f"{_AF_BASE}/leagues", headers=hdrs, params={"team": tid}, timeout=10)
-                if r_lg.status_code == 200:
-                    for item in ((r_lg.json() or {}).get("response") or []):
+                r_l = requests.get(f"{_AF_BASE}/leagues", headers=hdrs, params={"search": w}, timeout=10)
+                if r_l.status_code == 200:
+                    for item in ((r_l.json() or {}).get("response") or []):
                         if item.get("league", {}).get("type") == "League":
                             league_id = item["league"]["id"]
                             league_name = item["league"]["name"]
-                            avail_seasons = sorted([int(s["year"]) for s in (item.get("seasons") or []) if s.get("year")], reverse=True)
+                            avail_seasons = sorted(
+                                [int(s["year"]) for s in (item.get("seasons") or []) if s.get("year")],
+                                reverse=True,
+                            )
                             break
                 if league_id:
                     break
             except Exception:
                 continue
-        if league_id:
-            break
+
+    # 3. Sinon repli par recherche d'équipe
+    if not league_id:
+        for q_team in (home_team, away_team):
+            clean_q = q_team.replace("Al ", "").replace("FUS ", "").replace("Banni", "Bani").strip()
+            for q_try in (clean_q, clean_q.split()[-1] if clean_q.split() else ""):
+                if len(q_try) < 3:
+                    continue
+                try:
+                    r = requests.get(f"{_AF_BASE}/teams", headers=hdrs, params={"search": q_try}, timeout=10)
+                    if r.status_code != 200:
+                        continue
+                    resp_t = (r.json() or {}).get("response") or []
+                    if not resp_t:
+                        continue
+                    tid = resp_t[0]["team"]["id"]
+                    r_lg = requests.get(f"{_AF_BASE}/leagues", headers=hdrs, params={"team": tid}, timeout=10)
+                    if r_lg.status_code == 200:
+                        for item in ((r_lg.json() or {}).get("response") or []):
+                            if item.get("league", {}).get("type") == "League":
+                                league_id = item["league"]["id"]
+                                league_name = item["league"]["name"]
+                                avail_seasons = sorted(
+                                    [int(s["year"]) for s in (item.get("seasons") or []) if s.get("year")],
+                                    reverse=True,
+                                )
+                                break
+                    if league_id:
+                        break
+                except Exception:
+                    continue
+            if league_id:
+                break
 
     if not league_id:
         return [], ""
 
-    # Essaie la saison la plus récente, puis bascule automatiquement sur 2024/2023 (plan Free API-Football)
+    # Essaie les saisons disponibles puis 2024, 2023, 2022 (plan Free API-Football)
     cand_seasons = []
-    for yr in (avail_seasons[:2] + [2024, 2023]):
+    for yr in (avail_seasons[:2] + [2024, 2023, 2022]):
         if yr not in cand_seasons:
             cand_seasons.append(yr)
 
@@ -107,7 +164,7 @@ def _fetch_apifootball_rows(home_team: str, away_team: str, key_sig: str) -> tup
                     "FTHG": hg_i, "FTAG": ag_i,
                     "FTR": "H" if hg_i > ag_i else ("A" if ag_i > hg_i else "D"),
                 })
-            if len(rows) >= 20:
+            if len(rows) >= 65:
                 break
         except Exception:
             continue
@@ -117,7 +174,7 @@ def _fetch_apifootball_rows(home_team: str, away_team: str, key_sig: str) -> tup
 def _build_cached(home_team: str, away_team: str, league_hint: str, key_sig: str) -> tuple[pd.DataFrame, str]:
     all_rows, sources_used, lg_label = [], [], ""
 
-    af_rows, af_lg = _fetch_apifootball_rows(home_team, away_team, key_sig)
+    af_rows, af_lg = _fetch_apifootball_rows(home_team, away_team, league_hint, key_sig)
     if af_rows:
         all_rows.extend(af_rows)
         sources_used.append("API-Football")
@@ -171,3 +228,4 @@ def _build_cached(home_team: str, away_team: str, league_hint: str, key_sig: str
 def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
     key_sig = _get_af_key()[:8] or "nokey"
     return _build_cached(home_team, away_team, league_hint, key_sig)
+
