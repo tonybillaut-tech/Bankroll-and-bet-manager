@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 from openfootball_bot import fetch_openfootball_df
 
-_SDB_BASE = "https://" + "https://thesportsdb.com" + "/api/v1/json/3"
+_SDB_BASE = "https://thesportsdb.com"
 _HDRS = {"User-Agent": "SmartStake-CSV-Bot/3.2"}
 
 _KNOWN_SDB_LEAGUES = {
