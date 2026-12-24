@@ -7,12 +7,11 @@ from csv_builder_bot import build_multi_source_csv
 def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str, league_hint: str = "") -> bool:
     df_csv, lg_csv = build_multi_source_csv(t1_raw, t2_raw, league_hint=league_hint)
     if isinstance(df_csv, pd.DataFrame) and len(df_csv) >= 5:
-        st.session_state["custom_df"] = df_csv
-        st.session_state["_custom_df_label"] = lg_csv or "CSV Multi-Sources"
-        st.session_state["a_lig"] = c_lbl
-        st.session_state["a_eq1"] = t1_raw
-        st.session_state["a_eq2"] = t2_raw
+        st.session_state["custom_df"], st.session_state["_custom_df_label"] = df_csv, (lg_csv or "CSV Multi-Sources")
+        st.session_state["a_lig"], st.session_state["a_eq1"], st.session_state["a_eq2"] = c_lbl, t1_raw, t2_raw
+        st.session_state.pop("_sdb_last_diag", None)
         return True
+    st.session_state["_sdb_last_diag"] = f"{lg_csv} ({len(df_csv) if isinstance(df_csv, pd.DataFrame) else 0} match)"
     return False
 
 def load_league_and_bot_ui(db: dict, fr: bool):
@@ -23,14 +22,7 @@ def load_league_and_bot_ui(db: dict, fr: bool):
         df, v4c, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), "CUSTOM"
         lg_sub = str(st.session_state.get("_custom_df_label") or "CSV")
         st.caption(f"🌐 **{lg_sub}** • **{len(df)} matchs réels** chargés" if fr else f"🌐 **{lg_sub}** • **{len(df)} real matches** loaded")
-        st.download_button(
-            "⬇️ Télécharger ce fichier .csv" if fr else "⬇️ Download this .csv file",
-            data=df.to_csv(index=False).encode("utf-8"),
-            file_name=f"{lg_sub.replace(' ', '_')}.csv",
-            mime="text/csv",
-            key="ana_dl_custom_csv",
-            use_container_width=True,
-        )
+        st.download_button("⬇️ Télécharger ce fichier .csv" if fr else "⬇️ Download this .csv file", data=df.to_csv(index=False).encode("utf-8"), file_name=f"{lg_sub.replace(' ', '_')}.csv", mime="text/csv", key="ana_dl_custom_csv", use_container_width=True)
     else:
         fd = CHAMPIONNATS.get(ligue)
         code_fd, v4c = next(iter(fd)), get_v4_params(db, fd)
@@ -49,5 +41,5 @@ def load_league_and_bot_ui(db: dict, fr: bool):
             with st.spinner("Collecte multi-sources en cours..." if fr else "Collecting multi-source data..."):
                 if try_sportsdb_fallback(e1.strip(), e2.strip(), c_lbl):
                     st.rerun()
-                st.warning("⚠️ Fichier CSV introuvable pour ce championnat." if fr else "⚠️ CSV file not found for this league.")
+                st.warning(f"⚠️ Fichier CSV introuvable ({st.session_state.get('_sdb_last_diag', '')}).")
     return ligue, df, v4c, code_fd, c_lbl
