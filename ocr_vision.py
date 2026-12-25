@@ -54,8 +54,8 @@ def call_gemini_ocr(parts: list) -> dict:
     ligues_str = ", ".join(CHAMPIONNATS.keys())
     prompt = (
         f'Pari sportif 1N2. Lis exactement les deux équipes, le DRAPEAU du pays et la compétition sur la capture. '
-        f'Identifie le pays via le drapeau affiché (ex: drapeau 🇦🇪 -> "Émirats arabes unis", 🇸🇦 -> "Arabie saoudite", 🏴󠁧󠁢󠁥󠁮󠁧󠁿 -> "Angleterre", 🇫🇷 -> "France"). '
-        f'ATTENTION : ne choisis JAMAIS "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League" ou "🇫🇷 Ligue 1" si le drapeau ou le pays n est pas l Angleterre ou la France (ex: EAU Premier League -> "ligue": null). '
+        f'Identifie le pays via le drapeau affiché (ex: drapeau 🇦🇪 -> "Émirats arabes unis", 🇸🇦 -> "Arabie saoudite", 🇦🇺 -> "Australie", 🏴󠁧󠁢󠁥󠁮󠁧󠁿 -> "Angleterre", 🇫🇷 -> "France"). '
+        f'ATTENTION : ne choisis JAMAIS "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League", "🏴󠁧󠁢󠁥󠁮󠁧󠁿 National League" ou "🇫🇷 Ligue 1" si le drapeau comporte l Union Jack avec des étoiles (🇦🇺 Australie, 🇳🇿 Nouvelle-Zélande) ou si le texte mentionne A-League ou un autre pays (ex: Australie A-League, EAU Premier League -> "ligue": null). '
         f'Si le match est une coupe (Coupe du Roi, Coupe de France, FA Cup, Champions League, Europa League...), mets "is_cup": true, "ligue": null, et indique le championnat domestique de chaque équipe dans "home_ligue" et "away_ligue" parmi : {ligues_str}. '
         f'Pour home et away, écris le nom exact des équipes lues sur limage en retirant uniquement les accents et sigles FC/CF/CD/UD/SD/Real/Deportivo. '
         f'Pour kickoff, recopie tel quel ce qui est affiché sans calculer J+1 pour "Cette nuit". '
