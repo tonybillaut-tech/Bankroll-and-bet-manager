@@ -14,9 +14,9 @@ from algo_studio_steps import pick_no_kb, render_workflow_steps
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Laboratoire IA & Optimisation" if fr else "### 🧬 AI Lab & Auto-Optimization")
     st.caption(
-        "Protocole double-aveugle : évalue sur A, optimise sur B, puis valide le gain réel sur A."
+        "Protocole double-aveugle : valide ton modèle, évalue sur A, optimise sur B, puis valide le gain réel sur A."
         if fr else
-        "Double-blind protocol: benchmark on A, optimize on B, then validate real gain on A."
+        "Double-blind protocol: confirm your model, benchmark on A, optimize on B, then validate real gain on A."
     )
 
     restore_studio_draft_if_needed(u_data, apply_genes_to_state)
@@ -40,13 +40,17 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     with c_sel:
         sel_edit = pick_no_kb(f"📂 {'Mes modèles' if fr else 'My models'} ({len(saved_algos)})", [opt_new] + list(saved_algos.keys()), "st_edit_sel")
 
-    def _on_new_click():
-        reset_studio_fields(fr)
-        st.session_state["st_edit_sel"] = opt_new
+    def _reset_workflow():
+        st.session_state["st_model_confirmed"] = False
         st.session_state.pop("st_sample_a_keys", None)
         st.session_state.pop("st_bk_baseline", None)
         st.session_state.pop("st_last_bk", None)
         st.session_state.pop("st_last_bt", None)
+
+    def _on_new_click():
+        reset_studio_fields(fr)
+        st.session_state["st_edit_sel"] = opt_new
+        _reset_workflow()
         clear_studio_draft(db, ukey)
 
     c_new.button("➕ Nouveau" if fr else "➕ New", use_container_width=True, key="st_btn_new", on_click=_on_new_click)
@@ -54,10 +58,11 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     if sel_edit in saved_algos and st.session_state.get("_st_loaded_name") != sel_edit:
         st.session_state["_st_loaded_name"] = sel_edit
         st.session_state["st_algo_name"] = sel_edit
-        st.session_state.pop("st_bk_baseline", None)
-        st.session_state.pop("st_last_bk", None)
-        st.session_state.pop("st_last_bt", None)
+        _reset_workflow()
         apply_genes_to_state({**DEFAULT_GENES, **saved_algos[sel_edit]})
+    elif sel_edit == opt_new and st.session_state.get("_st_loaded_name"):
+        reset_studio_fields(fr)
+        _reset_workflow()
 
     f_cur = st.session_state.get("st_formula", "hybrid")
     if f_cur not in FORMULA_LABELS:
@@ -77,21 +82,57 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     if st.session_state.pop("_st_need_draft_save", False):
         save_studio_draft(db, ukey, genes_cur)
 
+    is_confirmed = bool(st.session_state.get("st_model_confirmed"))
+    confirmed_name = str(st.session_state.get("_st_confirmed_name") or "")
+
     with st.container(border=True):
-        algo_name_in = st.text_input("🏷️ Nom de ton modèle" if fr else "🏷️ Model name", value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"), disabled=is_running)
+        algo_name_in = st.text_input(
+            "🏷️ Nom du modèle à optimiser" if fr else "🏷️ Model name to optimize",
+            value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"),
+            disabled=is_running,
+        )
         algo_name = str(algo_name_in or "").strip()
         st.session_state["st_algo_name"] = algo_name
-        f_lbl = FORMULA_LABELS.get(f_cur, "⚖️ Hybride Linéaire")
-        st.caption(f"🧬 **ADN actif :** {f_lbl} • Fenêtre **{genes_cur['window']}m** • Seuil **{genes_cur['min_prob']:.0f}%**" if fr else f"🧬 **Active DNA:** {f_lbl} • Window **{genes_cur['window']}m** • Threshold **{genes_cur['min_prob']:.0f}%**")
 
-    act = render_workflow_steps(is_running, fr)
+        # Si l'utilisateur modifie le nom après validation, on redemande confirmation
+        if is_confirmed and algo_name != confirmed_name:
+            is_confirmed = False
+            st.session_state["st_model_confirmed"] = False
+
+        f_lbl = FORMULA_LABELS.get(f_cur, "⚖️ Hybride Linéaire")
+        st.caption(
+            f"🧬 **ADN actif :** {f_lbl} • Fenêtre **{genes_cur['window']}m** • Seuil **{genes_cur['min_prob']:.0f}%**"
+            if fr else
+            f"🧬 **Active DNA:** {f_lbl} • Window **{genes_cur['window']}m** • Threshold **{genes_cur['min_prob']:.0f}%**"
+        )
+
+        if is_confirmed:
+            c_ok, c_chg = st.columns([3, 1], vertical_alignment="center")
+            c_ok.success(f"✅ Modèle **{algo_name}** validé pour le protocole." if fr else f"✅ Model **{algo_name}** confirmed for protocol.")
+            if c_chg.button("✏️ Modifier" if fr else "✏️ Change", key="btn_unconfirm_model", disabled=is_running, use_container_width=True):
+                _reset_workflow()
+                st.rerun()
+        else:
+            if st.button(
+                "✅ Valider ce modèle avant l'Étape 1" if fr else "✅ Confirm this model before Step 1",
+                key="btn_confirm_model",
+                type="primary",
+                disabled=is_running or not algo_name,
+                use_container_width=True,
+            ):
+                st.session_state["st_model_confirmed"] = True
+                st.session_state["_st_confirmed_name"] = algo_name
+                save_studio_draft(db, ukey, genes_cur)
+                st.rerun()
+
+    act = render_workflow_steps(is_running, fr, model_confirmed=is_confirmed)
     lig_test = act["lig_test"]
     is_sa = act["is_sample_a"]
 
-    if act["sub_bk_init"] and not is_running:
+    if act["sub_bk_init"] and not is_running and is_confirmed:
         launch_studio_job("sa_init" if is_sa else "bk_init", db, u_data, lig_test, algo_name, genes_cur, fr)
         st.rerun()
-    elif act["sub_opt"] and not is_running:
+    elif act["sub_opt"] and not is_running and is_confirmed:
         if lig_test == act["opt_bench_label"]:
             mode_opt, target_lig = "opt_bench", lig_test
         elif lig_test == act["opt_csv_label"]:
@@ -102,7 +143,7 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             mode_opt, target_lig = "opt", lig_test
         launch_studio_job(mode_opt, db, u_data, target_lig, algo_name, genes_cur, fr, use_sample_a=is_sa)
         st.rerun()
-    elif act["sub_bk_val"] and not is_running:
+    elif act["sub_bk_val"] and not is_running and is_confirmed:
         launch_studio_job("sa_val" if is_sa else "bk_val", db, u_data, lig_test, algo_name, genes_cur, fr)
         st.rerun()
 
