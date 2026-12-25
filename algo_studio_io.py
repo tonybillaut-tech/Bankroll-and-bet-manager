@@ -29,6 +29,8 @@ def save_studio_draft(db: dict, ukey: str, genes_cur: dict):
         "algo_name": st.session_state.get("st_algo_name", ""),
         "loaded_name": st.session_state.get("_st_loaded_name", ""),
         "edit_sel": st.session_state.get("st_edit_sel", ""),
+        "model_confirmed": bool(st.session_state.get("st_model_confirmed")),
+        "confirmed_name": st.session_state.get("_st_confirmed_name", ""),
         "eval_mode": st.session_state.get("st_eval_mode", ""),
         "test_lig": st.session_state.get("st_test_lig", ""),
         "sample_a_keys": st.session_state.get("st_sample_a_keys") or [],
@@ -47,7 +49,7 @@ def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn):
     if st.session_state.get("_st_draft_restored"):
         return
     st.session_state["_st_draft_restored"] = True
-    has_active = any(st.session_state.get(k) for k in ("st_bk_baseline", "st_last_bt", "st_last_bk"))
+    has_active = any(st.session_state.get(k) for k in ("st_bk_baseline", "st_last_bt", "st_last_bk", "st_model_confirmed"))
     if has_active or not isinstance(u_data, dict):
         return
     draft = u_data.get("_studio_draft")
@@ -59,6 +61,9 @@ def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn):
         st.session_state["_st_loaded_name"] = draft["loaded_name"]
     if draft.get("edit_sel"):
         st.session_state["st_edit_sel"] = draft["edit_sel"]
+    if draft.get("model_confirmed"):
+        st.session_state["st_model_confirmed"] = True
+        st.session_state["_st_confirmed_name"] = draft.get("confirmed_name") or draft.get("algo_name", "")
     if draft.get("eval_mode"):
         st.session_state["st_eval_mode"] = draft["eval_mode"]
     if draft.get("test_lig"):
