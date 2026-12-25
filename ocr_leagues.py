@@ -25,9 +25,11 @@ _EXTERNAL_COUNTRY_TOKENS = (
     "saudi", "arabie", "roshn", "qatar", "stars league",
     "maroc", "morocco", "botola", "tunisie", "tunisia", "algerie", "algérie", "algeria",
     "egypte", "égypte", "egypt", "coree", "corée", "korea", "k league",
+    "australie", "australia", "a league", "a-league", "nouvelle zelande", "new zealand",
+    "afrique du sud", "south africa", "psl",
     "inde", "india", "isl", "thailand", "vietnam", "malaysia", "indonesia",
     "colombia", "chile", "peru", "uruguay", "paraguay", "ecuador",
-    "🇦🇪", "🇸🇦", "🇶🇦", "🇲🇦", "🇹🇳", "🇩🇿", "🇪🇬", "🇰🇷", "🇮🇳", "🇨🇴", "🇨🇱", "🇺🇾",
+    "🇦🇪", "🇸🇦", "🇶🇦", "🇲🇦", "🇹🇳", "🇩🇿", "🇪🇬", "🇰🇷", "🇦🇺", "🇳🇿", "🇿🇦", "🇮🇳", "🇨🇴", "🇨🇱", "🇺🇾",
 )
 
 _COUNTRY_KEYWORDS = {
