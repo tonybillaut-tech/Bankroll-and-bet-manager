@@ -20,6 +20,68 @@ def persist_custom_algos(db: dict, ukey: str, saved_algos: dict):
         db[ukey]["custom_algos"] = saved_algos
         save_db({ukey: db[ukey]})
 
+def save_studio_draft(db: dict, ukey: str, genes_cur: dict):
+    if not ukey or not isinstance(db.get(ukey), dict):
+        return
+    last_bt = st.session_state.get("st_last_bt")
+    last_bk = st.session_state.get("st_last_bk")
+    draft = {
+        "algo_name": st.session_state.get("st_algo_name", ""),
+        "loaded_name": st.session_state.get("_st_loaded_name", ""),
+        "edit_sel": st.session_state.get("st_edit_sel", ""),
+        "eval_mode": st.session_state.get("st_eval_mode", ""),
+        "test_lig": st.session_state.get("st_test_lig", ""),
+        "sample_a_keys": st.session_state.get("st_sample_a_keys") or [],
+        "bk_baseline": st.session_state.get("st_bk_baseline"),
+        "last_bt": list(last_bt) if isinstance(last_bt, tuple) else None,
+        "last_bk": list(last_bk) if isinstance(last_bk, tuple) else None,
+        "genes": genes_cur,
+    }
+    db[ukey]["_studio_draft"] = draft
+    try:
+        save_db({ukey: db[ukey]})
+    except Exception:
+        pass
+
+def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn):
+    if st.session_state.get("_st_draft_restored"):
+        return
+    st.session_state["_st_draft_restored"] = True
+    has_active = any(st.session_state.get(k) for k in ("st_bk_baseline", "st_last_bt", "st_last_bk"))
+    if has_active or not isinstance(u_data, dict):
+        return
+    draft = u_data.get("_studio_draft")
+    if not isinstance(draft, dict):
+        return
+    if draft.get("algo_name"):
+        st.session_state["st_algo_name"] = draft["algo_name"]
+    if draft.get("loaded_name"):
+        st.session_state["_st_loaded_name"] = draft["loaded_name"]
+    if draft.get("edit_sel"):
+        st.session_state["st_edit_sel"] = draft["edit_sel"]
+    if draft.get("eval_mode"):
+        st.session_state["st_eval_mode"] = draft["eval_mode"]
+    if draft.get("test_lig"):
+        st.session_state["st_test_lig"] = draft["test_lig"]
+    if isinstance(draft.get("sample_a_keys"), list) and draft["sample_a_keys"]:
+        st.session_state["st_sample_a_keys"] = draft["sample_a_keys"]
+    if isinstance(draft.get("bk_baseline"), dict):
+        st.session_state["st_bk_baseline"] = draft["bk_baseline"]
+    if isinstance(draft.get("last_bt"), (list, tuple)) and len(draft["last_bt"]) == 2:
+        st.session_state["st_last_bt"] = tuple(draft["last_bt"])
+    if isinstance(draft.get("last_bk"), (list, tuple)) and len(draft["last_bk"]) == 2:
+        st.session_state["st_last_bk"] = tuple(draft["last_bk"])
+    if isinstance(draft.get("genes"), dict):
+        apply_genes_fn(draft["genes"])
+
+def clear_studio_draft(db: dict, ukey: str):
+    if ukey and isinstance(db.get(ukey), dict) and "_studio_draft" in db[ukey]:
+        db[ukey].pop("_studio_draft", None)
+        try:
+            save_db({ukey: db[ukey]})
+        except Exception:
+            pass
+
 def render_json_box(db: dict, ukey: str, saved_algos: dict, algo_name: str, genes_cur: dict, fr: bool):
     with st.expander("📤 Exporter ou Importer un algorithme (.json)" if fr else "📤 Export or Import an algorithm (.json)"):
         export_payload = json.dumps({"name": algo_name or "Custom_IA", "genes": genes_cur}, indent=2, ensure_ascii=False)
@@ -41,4 +103,3 @@ def render_json_box(db: dict, ukey: str, saved_algos: dict, algo_name: str, gene
                 st.success(f"✅ Modèle **{j_name}** importé et sauvegardé !" if fr else f"✅ Model **{j_name}** imported and saved!")
             except Exception as e:
                 st.error(f"Erreur JSON : {e}")
-              
