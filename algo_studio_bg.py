@@ -128,21 +128,12 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
                 best_g, oos_r = optimize_on_bankroll(u_data, genes_cur, on_progress=_on_prog)
                 lig_out = lig_test
 
-            job["pct"] = 97
-            job["msg"] = "⚖️ Validation Après sur A..." if fr else "⚖️ Validating After on A..."
-            auto_after = None
-            try:
-                auto_after = _eval_ref(best_g)
-            except Exception:
-                auto_after = None
-
             job["res"] = {
                 "best_g": best_g,
                 "oos_r": oos_r,
                 "lig": lig_out,
                 "name": algo_name or ("Modèle Perso" if fr else "Custom Model"),
                 "auto_base": auto_base,
-                "auto_after": auto_after,
             }
             job["pct"] = 100
         except Exception as e:
@@ -170,17 +161,20 @@ def finalize_studio_job_if_done(fr: bool):
         if jtype in ("opt", "opt_bk", "opt_csv", "opt_bench"):
             if isinstance(res.get("auto_base"), dict) and res["auto_base"].get("valid_matches", 0) > 0:
                 st.session_state["st_bk_baseline"] = res["auto_base"]
-            if isinstance(res.get("auto_after"), dict) and res["auto_after"].get("valid_matches", 0) > 0:
-                st.session_state["st_last_bk"] = (res["name"], res["auto_after"])
+            st.session_state.pop("st_last_bk", None)
             st.session_state["st_algo_name"] = res["name"]
             apply_genes_to_state(res["best_g"])
             st.session_state["st_last_bt"] = (res["lig"], res["oos_r"])
-            st.session_state["_st_flash"] = "✨ Optimisation sur B terminée ! Voici le comparatif Avant / Après sur A." if fr else "✨ Optimization on B complete! See Before / After comparison on A below."
+            st.session_state["_st_need_draft_save"] = True
+            st.session_state["_st_flash"] = "✨ Optimisation sur B terminée ! Lance l'Étape 3 pour vérifier le gain sur A." if fr else "✨ Optimization on B complete! Run Step 3 to verify gain on A."
         elif jtype in ("bk_init", "sa_init"):
             st.session_state["st_bk_baseline"] = res["bk_res"]
-            st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
+            st.session_state.pop("st_last_bk", None)
+            st.session_state.pop("st_last_bt", None)
+            st.session_state["_st_need_draft_save"] = True
         elif jtype in ("bk_val", "sa_val"):
             st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
+            st.session_state["_st_need_draft_save"] = True
         _full_rerun()
 
 @st.fragment(run_every=1.5)
