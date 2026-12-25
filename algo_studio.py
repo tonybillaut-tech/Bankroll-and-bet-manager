@@ -7,6 +7,7 @@ from algo_studio_bg import (
     poll_studio_job,
 )
 from algo_studio_evo import render_candidate_banner
+from algo_studio_io import clear_studio_draft, restore_studio_draft_if_needed, save_studio_draft
 from algo_studio_res import clamp_val, apply_genes_to_state, reset_studio_fields, render_studio_results_and_actions
 from algo_studio_steps import pick_no_kb, render_workflow_steps
 
@@ -17,6 +18,8 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         if fr else
         "Double-blind protocol: benchmark on A, optimize on B, then validate real gain on A."
     )
+
+    restore_studio_draft_if_needed(u_data, apply_genes_to_state)
 
     saved_algos = dict(u_data.get("custom_algos") or {})
     if isinstance(st.session_state.get("_local_custom_algos"), dict):
@@ -44,6 +47,7 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.session_state.pop("st_bk_baseline", None)
         st.session_state.pop("st_last_bk", None)
         st.session_state.pop("st_last_bt", None)
+        clear_studio_draft(db, ukey)
 
     c_new.button("➕ Nouveau" if fr else "➕ New", use_container_width=True, key="st_btn_new", on_click=_on_new_click)
 
@@ -51,6 +55,7 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.session_state["_st_loaded_name"] = sel_edit
         st.session_state["st_algo_name"] = sel_edit
         st.session_state.pop("st_bk_baseline", None)
+        st.session_state.pop("st_last_bk", None)
         st.session_state.pop("st_last_bt", None)
         apply_genes_to_state({**DEFAULT_GENES, **saved_algos[sel_edit]})
 
@@ -68,6 +73,9 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         "decay": round(clamp_val(st.session_state.get("st_dec"), 0.85, 1.00, 0.94), 2),
         "min_prob": round(clamp_val(st.session_state.get("st_minp"), 45.0, 65.0, 50.0), 1),
     }
+
+    if st.session_state.pop("_st_need_draft_save", False):
+        save_studio_draft(db, ukey, genes_cur)
 
     with st.container(border=True):
         algo_name_in = st.text_input("🏷️ Nom de ton modèle" if fr else "🏷️ Model name", value=st.session_state.get("st_algo_name", "Mon Modèle #1" if fr else "My Model #1"), disabled=is_running)
