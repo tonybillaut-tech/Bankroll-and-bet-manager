@@ -5,9 +5,12 @@ import requests
 import pandas as pd
 import streamlit as st
 
-_HDRS = {"User-Agent": "SmartStake-WikiBot/2.0 (https://smartstake.app)"}
+_HDRS = {"User-Agent": "SmartStake-WikiBot/2.1 (https://smartstake.app)"}
 
 _WIKI_QUERIES = {
+    "australie": [("en", "A-League Men"), ("fr", "Championnat d'Australie de football")],
+    "australia": [("en", "A-League Men"), ("fr", "Championnat d'Australie de football")],
+    "a league": [("en", "A-League Men"), ("fr", "Championnat d'Australie de football")],
     "botola": [("fr", "Championnat du Maroc de football"), ("en", "Botola Pro")],
     "maroc": [("fr", "Championnat du Maroc de football"), ("en", "Botola Pro")],
     "algerie": [("fr", "Championnat d'Algérie de football"), ("en", "Algerian Ligue Professionnelle 1")],
@@ -83,13 +86,12 @@ def _extract_matches_pure_python(html_str: str, season_year: int) -> list[dict]:
         if len(grid) < 8:
             continue
 
-        # Extraction sur grille croisée Domicile x Extérieur
         n_rows = len(grid)
         temp_rows = []
         for r_idx in range(1, n_rows):
             row_cells = grid[r_idx]
             h_team = row_cells[0]
-            if not h_team or len(h_team) < 2 or h_team.lower().startswith("domicile"):
+            if not h_team or len(h_team) < 2 or h_team.lower().startswith(("domicile", "home")):
                 continue
             for c_idx in range(1, min(len(row_cells), len(grid[0]))):
                 if r_idx == c_idx:
@@ -115,19 +117,20 @@ def _extract_matches_pure_python(html_str: str, season_year: int) -> list[dict]:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_wiki_league_df(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
-    low = _norm(f"{league_hint} {home_team} {away_team}")
+    clean_hint = re.sub(r"[^\w\s-]", " ", str(league_hint or "")).strip()
+    low = _norm(f"{clean_hint} {home_team} {away_team}")
     queries = []
     for kw, q_list in _WIKI_QUERIES.items():
         if kw in low:
             queries.extend(q_list)
-    if not queries and league_hint:
-        queries.append(("fr", league_hint.strip()))
-        queries.append(("en", league_hint.strip()))
+    if not queries and clean_hint:
+        queries.append(("fr", clean_hint))
+        queries.append(("en", clean_hint))
     if not queries:
         return pd.DataFrame(), "aucune requête"
 
     all_rows, last_tried = [], ""
-    for sz_lbl, yr in (("2026-2027", 2026), ("2025-2026", 2026), ("2024-2025", 2025), ("2026", 2026), ("2025", 2025)):
+    for sz_lbl, yr in (("2026-2027", 2026), ("2026–27", 2026), ("2025-2026", 2026), ("2025–26", 2026), ("2024-2025", 2025), ("2024–25", 2025)):
         for lang, bq in queries:
             titles = _search_wiki_titles(f"{bq} {sz_lbl}", lang=lang)
             for t in titles[:2]:
@@ -162,3 +165,4 @@ def fetch_wiki_league_df(home_team: str, away_team: str, league_hint: str = "") 
     df.attrs["source"] = f"Wikipedia ({last_tried})"
     df.attrs["last_date"] = str(df["Date"].iloc[-1])
     return df, last_tried
+
