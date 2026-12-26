@@ -34,7 +34,8 @@ def check_files_and_modules(fr: bool) -> list:
         ("onglets/infos.py", ("show_fr", "show_en", "render_guide")),
         ("bk_view.py", ("en_cours", "_apply_bet_action")),
         ("hof_view.py", ("def render_hall_of_fame", "qualifying")),
-        ("stats_perso.py", ("def render_stats_perso", "_render_block")),
+        ("stats_perso.py", ("def render_stats_perso", "_render_block", "render_contrarian_section(")),
+        ("stats_contrarian.py", ("def is_contrarian", "def render_contrarian_section")),
         ("panier_clean.py", ("def render_panier_best", "def kickoff_sort_key", "st.dataframe")),
         ("tony_v2.py", ("def evolve_tony_v2", "def calc_tony_v2")),
     ]
@@ -50,7 +51,7 @@ def check_files_and_modules(fr: bool) -> list:
         except Exception as e: broken.append(f"{mn}: {e}")
 
     core_mods = (
-        "hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "ana_wizard",
+        "hof_view", "stats_perso", "stats_contrarian", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "ana_wizard",
         "bt_tournoi", "bt_tournoi_wizard", "moteur_fetch", "bk_view", "tony_v2", "genesis_core",
         "symbolic_gp", "ocr_mobile_pad", "ui_sound", "oracle", "i18n",
     )
