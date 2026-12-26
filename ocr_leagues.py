@@ -21,6 +21,8 @@ _UNSUPPORTED_DIV_HINTS = (
 )
 
 _EXTERNAL_COUNTRY_TOKENS = (
+    "galles", "wales", "welsh", "cymru", "🏴󠁧󠁢󠁷󠁬󠁳󠁿",
+    "irlande du nord", "northern ireland", "nifl",
     "eau", "uae", "emirats", "émirats", "emirates", "arabian gulf", "adnoc",
     "saudi", "arabie", "roshn", "qatar", "stars league",
     "maroc", "morocco", "botola", "tunisie", "tunisia", "algerie", "algérie", "algeria",
