@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 from algo_studio_csv import load_benchmark_leagues
 from algo_studio_engines import ENGINE_CHOICES, eval_system_engine_on_dfs
+from algo_studio_metrics import compute_model_grade_20
 from algo_studio_steps import pick_no_kb
 
 _BENCH_TBL_CSS = """
@@ -14,19 +15,41 @@ _BENCH_TBL_CSS = """
 </style>
 """
 
-def render_engine_bench(db: dict, fr: bool):
-    with st.expander("🏟️ Banc d'essai des moteurs IA" if fr else "🏟️ AI Engines Test Bench", expanded=False):
+def _my_lab_row(fr: bool) -> dict | None:
+    last_bk = st.session_state.get("st_last_bk")
+    if not isinstance(last_bk, tuple) or len(last_bk) != 2 or not isinstance(last_bk[1], dict):
+        return None
+    m_name, bkr = last_bk
+    valid_m = int(bkr.get("valid_matches", 0) or 0)
+    cu = bkr.get("custom")
+    if valid_m <= 0 or not isinstance(cu, dict):
+        return None
+    note = compute_model_grade_20(cu, valid_m)
+    lbl_prefix = "🧬 " if not str(m_name).startswith("🧬") else ""
+    return {
+        "kind": "__my_lab__",
+        "label": f"{lbl_prefix}{m_name}",
+        "note_20": float(note),
+        "paris": int(cu.get("paris", 0)),
+        "wr": float(cu.get("wr", 0.0)),
+        "roi": float(cu.get("roi", 0.0)),
+        "gain": float(cu.get("gain", 0.0)),
+    }
+
+def render_engine_bench(db: dict, fr: bool, expanded: bool = False):
+    title = "⚔️ Comparer avec les moteurs de l'app (sur A)" if fr else "⚔️ Compare with App Engines (on A)"
+    with st.expander(title, expanded=expanded):
         st.caption(
-            "Choisis un algorithme calibré la nuit pour le tester sur le même Échantillon A."
+            "Confronte ton modèle du laboratoire à n'importe quelle IA de l'application sur le **même Échantillon A**."
             if fr else
-            "Pick a nightly calibrated engine to benchmark on the exact same Sample A."
+            "Benchmark your lab model against any app AI engine on the **exact same Sample A**."
         )
         lbl_to_key = {v: k for k, v in ENGINE_CHOICES.items()}
-        sel_lbl = pick_no_kb("🤖 Moteur à tester" if fr else "🤖 Engine to test", list(lbl_to_key.keys()), "st_bench_engine_sel")
+        sel_lbl = pick_no_kb("🤖 Moteur à comparer" if fr else "🤖 Engine to compare", list(lbl_to_key.keys()), "st_bench_engine_sel")
         sel_key = lbl_to_key[sel_lbl]
 
         c_run, c_clr = st.columns([3, 1])
-        run_one = c_run.button(f"🧪 Tester {sel_lbl} sur A" if fr else f"🧪 Test {sel_lbl} on A", key="btn_bench_single", type="primary", use_container_width=True)
+        run_one = c_run.button(f"⚔️ Comparer {sel_lbl}" if fr else f"⚔️ Compare {sel_lbl}", key="btn_bench_single", type="primary", use_container_width=True)
         clr_res = c_clr.button("🧹 Vider" if fr else "🧹 Clear", key="btn_bench_clear", use_container_width=True)
 
         if clr_res:
@@ -55,18 +78,21 @@ def render_engine_bench(db: dict, fr: bool):
                 st.warning("Impossible de charger l'Échantillon A." if fr else "Could not load Sample A.")
 
         bench_res = st.session_state.get("_st_engine_bench_res")
+        my_row = _my_lab_row(fr)
         if isinstance(bench_res, tuple) and bench_res[1]:
             lbl_a, rows = bench_res
+            all_rows = ([my_row] if my_row else []) + [r for r in rows if r.get("kind") != "__my_lab__"]
             st.caption(f"🎯 **Terrain A :** {lbl_a}")
             df_b = pd.DataFrame([
                 {
                     "Moteur" if fr else "Engine": r["label"],
                     "/20": f"{r['note_20']:.1f}",
                     "Paris" if fr else "Bets": r["paris"],
+                    "%": f"{r.get('wr', 0.0):.0f}%",
                     "ROI": f"{r['roi']:+.1f}%",
                     "Gain": f"{r['gain']:+.2f}€",
                 }
-                for r in sorted(rows, key=lambda x: (x["roi"], x["note_20"]), reverse=True)
+                for r in sorted(all_rows, key=lambda x: (x["roi"], x["note_20"]), reverse=True)
             ])
             html_tbl = df_b.to_html(index=False, border=0)
             st.markdown(f"{_BENCH_TBL_CSS}<div class='ss-bench-wrap'>{html_tbl}</div>", unsafe_allow_html=True)
