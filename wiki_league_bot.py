@@ -5,9 +5,12 @@ import requests
 import pandas as pd
 import streamlit as st
 
-_HDRS = {"User-Agent": "SmartStake-WikiBot/2.1 (https://smartstake.app)"}
+_HDRS = {"User-Agent": "SmartStake-WikiBot/2.2 (https://smartstake.app)"}
 
 _WIKI_QUERIES = {
+    "galles": [("en", "Cymru Premier"), ("fr", "Championnat du pays de Galles de football")],
+    "wales": [("en", "Cymru Premier"), ("fr", "Championnat du pays de Galles de football")],
+    "cymru": [("en", "Cymru Premier"), ("fr", "Championnat du pays de Galles de football")],
     "australie": [("en", "A-League Men"), ("fr", "Championnat d'Australie de football")],
     "australia": [("en", "A-League Men"), ("fr", "Championnat d'Australie de football")],
     "a league": [("en", "A-League Men"), ("fr", "Championnat d'Australie de football")],
@@ -165,4 +168,3 @@ def fetch_wiki_league_df(home_team: str, away_team: str, league_hint: str = "") 
     df.attrs["source"] = f"Wikipedia ({last_tried})"
     df.attrs["last_date"] = str(df["Date"].iloc[-1])
     return df, last_tried
-
