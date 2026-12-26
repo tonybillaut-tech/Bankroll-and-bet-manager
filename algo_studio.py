@@ -9,7 +9,7 @@ from algo_studio_steps import render_active_step_box
 
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Laboratoire IA" if fr else "### 🧬 AI Lab")
-    restore_studio_draft_if_needed(u_data, apply_genes_to_state)
+    restore_studio_draft_if_needed(u_data, apply_genes_to_state, ukey=ukey)
 
     saved_algos = dict(u_data.get("custom_algos") or {})
     if isinstance(st.session_state.get("_local_custom_algos"), dict):
@@ -43,6 +43,7 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         algo_name, genes_cur, is_confirmed, opt_new = render_model_selector_and_confirm(db, ukey, saved_algos, is_running, fr)
         if is_confirmed:
             st.session_state["st_wizard_step"] = 1
+            save_studio_draft(db, ukey, genes_cur)
             st.rerun()
         render_step_summary_and_save(0, db, ukey, saved_algos, algo_name, genes_cur, False, opt_new, fr)
         return
