@@ -1,16 +1,16 @@
-from database import save_db
+import time
 from algo_studio_csv import eval_sample_a
+from algo_studio_io import _ws_sync
 from algo_studio_lab import optimize_custom_algo, optimize_on_benchmark_leagues
 from algo_studio_bk import optimize_on_bankroll, replay_custom_on_bankroll
 
 def persist_worker_draft(db: dict, ukey: str, updates: dict):
-    if not ukey or not isinstance(db, dict) or not isinstance(db.get(ukey), dict):
+    if not ukey:
         return
     try:
-        draft = dict(db[ukey].get("_studio_draft") or {})
-        draft.update(updates)
-        db[ukey]["_studio_draft"] = draft
-        save_db({ukey: db[ukey]})
+        cur_draft = _ws_sync(ukey) or {}
+        cur_draft.update(updates)
+        _ws_sync(ukey, cur_draft)
     except Exception:
         pass
 
@@ -35,9 +35,9 @@ def run_studio_worker(job: dict, ctx: dict):
             clean_bk = bk_res if isinstance(bk_res, dict) else {"valid_matches": 0}
             job["res"] = {"bk_res": clean_bk, "name": m_name}
             if jtype in ("bk_init", "sa_init"):
-                persist_worker_draft(db, ukey, {"sample_a_keys": ctx["keys_a"], "bk_baseline": clean_bk, "last_bt": None, "last_bk": None, "wizard_step": 1})
+                persist_worker_draft(db, ukey, {"sample_a_keys": ctx["keys_a"], "bk_baseline": clean_bk, "last_bt": None, "last_bk": None, "wizard_step": 1, "model_confirmed": True, "confirmed_name": m_name})
             else:
-                persist_worker_draft(db, ukey, {"last_bk": [m_name, clean_bk], "wizard_step": 3})
+                persist_worker_draft(db, ukey, {"last_bk": [m_name, clean_bk], "wizard_step": 3, "model_confirmed": True, "confirmed_name": m_name})
             job["pct"] = 100
             return
 
@@ -61,7 +61,7 @@ def run_studio_worker(job: dict, ctx: dict):
             lig_out = lig_test
 
         job["res"] = {"best_g": best_g, "oos_r": oos_r, "lig": lig_out, "name": m_name, "auto_base": auto_base}
-        draft_upd = {"algo_name": m_name, "genes": best_g, "last_bt": [lig_out, oos_r], "last_bk": None, "wizard_step": 2}
+        draft_upd = {"algo_name": m_name, "loaded_name": m_name, "edit_sel": m_name, "model_confirmed": True, "confirmed_name": m_name, "genes": best_g, "last_bt": [lig_out, oos_r], "last_bk": None, "wizard_step": 2}
         if isinstance(auto_base, dict) and auto_base.get("valid_matches", 0) > 0:
             draft_upd["bk_baseline"] = auto_base
         persist_worker_draft(db, ukey, draft_upd)
@@ -69,6 +69,6 @@ def run_studio_worker(job: dict, ctx: dict):
     except Exception as e:
         job["err"] = str(e)
     finally:
-        import time
         job["ts"] = time.time()
         job["run"] = False
+
