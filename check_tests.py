@@ -26,6 +26,7 @@ def check_files_and_modules(fr: bool) -> list:
         ("club_site_bot.py", ("def fetch_clubs_official_df", "def _find_club_website")),
         ("federation_bot.py", ("def fetch_federation_official_df", "def _discover_official_domain")),
         ("federation_parse.py", ("def parse_ics_matches", "def parse_dated_html_matches")),
+        ("sportsdb_lookup.py", ("def search_league_by_country", "def search_team_info", "def align_team_label")),
         ("data_quality_guard.py", ("def audit_match_df",)),
         ("csv_builder_bot.py", ("def build_multi_source_csv", "audit_match_df(")),
         ("ocr_cotes.py", ("def scan_bookmaker_image", "def render_ocr_box")),
@@ -60,7 +61,8 @@ def check_files_and_modules(fr: bool) -> list:
         "hof_view", "stats_perso", "stats_contrarian", "stats_tables", "panier_clean",
         "ana_blocks", "ana_view", "ana_refine", "ana_wizard",
         "bt_tournoi", "bt_tournoi_wizard", "moteur_fetch",
-        "club_site_bot", "federation_bot", "federation_parse", "data_quality_guard", "csv_builder_bot",
+        "club_site_bot", "federation_bot", "federation_parse", "sportsdb_lookup",
+        "data_quality_guard", "csv_builder_bot",
         "bk_view", "tony_v2", "genesis_core", "symbolic_gp",
         "ocr_mobile_pad", "ui_sound", "oracle", "i18n",
     )
