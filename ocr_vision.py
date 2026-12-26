@@ -9,10 +9,10 @@ requests.packages.urllib3.util.connection.allowed_gai_family = lambda: socket.AF
 
 def shrink_image(img_bytes: bytes):
     im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-    if max(im.size) > 960:
-        im.thumbnail((960, 960), Image.Resampling.LANCZOS)
+    if max(im.size) > 720:
+        im.thumbnail((720, 720), Image.Resampling.LANCZOS)
     buf = io.BytesIO()
-    im.save(buf, format="JPEG", quality=75, optimize=True)
+    im.save(buf, format="JPEG", quality=68, optimize=True)
     return buf.getvalue(), "image/jpeg"
 
 def _roll_past_kickoff(dt: datetime, now_p: datetime, marge_minutes: int = 15) -> datetime:
@@ -77,18 +77,29 @@ def call_gemini_ocr(parts: list) -> dict:
     )
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}] + parts}],
-        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 4096, "responseMimeType": "application/json"},
+        "generationConfig": {
+            "temperature": 0.0,
+            "maxOutputTokens": 1024,
+            "responseMimeType": "application/json",
+            "thinkingConfig": {"thinkingBudget": 0},
+        },
     }
     host_gl = "generativelanguage." + "googleapis.com"
     ep = f"https://{host_gl}/v1beta/models"
     first_err, r = "", None
-    for mod in ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash"]:
+    for mod in ["gemini-3.5-flash-lite", "gemini-3-flash", "gemini-3.5-flash"]:
         try:
-            resp = requests.post(f"{ep}/{mod}:generateContent?key={api_key}", headers={"Content-Type": "application/json"}, json=payload, timeout=25)
+            resp = requests.post(f"{ep}/{mod}:generateContent?key={api_key}", headers={"Content-Type": "application/json"}, json=payload, timeout=(8, 28))
             if resp.status_code == 200:
                 r = resp
                 break
             err_msg = resp.json().get("error", {}).get("message", "")[:110] if resp.text else ""
+            if "thinking" in err_msg.lower():
+                payload["generationConfig"].pop("thinkingConfig", None)
+                resp = requests.post(f"{ep}/{mod}:generateContent?key={api_key}", headers={"Content-Type": "application/json"}, json=payload, timeout=(8, 28))
+                if resp.status_code == 200:
+                    r = resp
+                    break
             first_err = first_err or f"{mod} ({resp.status_code} {err_msg})".strip()
         except Exception as e:
             first_err = first_err or (f"{mod} (délai dépassé)" if "timed out" in str(e).lower() else str(e))
