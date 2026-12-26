@@ -8,8 +8,8 @@ def _nk(name: str) -> str:
 
 def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", source_name: str = "") -> dict:
     """Évalue la fiabilité statistique et chronologique d'un DataFrame de matchs (score 0..100)."""
-    if not isinstance(df, pd.DataFrame) or len(df) < 12:
-        return {"valid": False, "score": 0, "reasons": ["volume insuffisant (< 12 matchs)"]}
+    if not isinstance(df, pd.DataFrame) or len(df) < 8:
+        return {"valid": False, "score": 0, "reasons": ["volume insuffisant (< 8 matchs)"]}
 
     req = {"HomeTeam", "AwayTeam", "FTHG", "FTAG"}
     if not req.issubset(df.columns):
@@ -21,15 +21,15 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
     sub["FTHG"] = pd.to_numeric(sub["FTHG"], errors="coerce")
     sub["FTAG"] = pd.to_numeric(sub["FTAG"], errors="coerce")
     sub = sub.dropna(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).reset_index(drop=True)
-    if len(sub) < 12:
-        return {"valid": False, "score": 0, "reasons": ["lignes valides < 12"]}
+    if len(sub) < 8:
+        return {"valid": False, "score": 0, "reasons": ["lignes valides < 8"]}
 
     # 1. Matchs miroirs (équipe contre elle-même)
     kh_s = sub["HomeTeam"].map(_nk)
     ka_s = sub["AwayTeam"].map(_nk)
     self_matches = int((kh_s == ka_s).sum())
     if self_matches > 0:
-        score -= 45
+        score -= 50
         reasons.append(f"{self_matches} match(s) miroir(s) détecté(s)")
 
     # 2. Réalisme des buts
@@ -39,31 +39,31 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
         score -= 35
         reasons.append(f"moyenne de buts aberrante ({avg_g:.2f}/match)")
     if int((tot_goals > 15).sum()) > 0:
-        score -= 30
+        score -= 35
         reasons.append("score aberrant (> 15 buts)")
 
-    # 3. Cohérence chronologique & fraîcheur
+    # 3. Cohérence chronologique réelle & fraîcheur (tolérance zéro sur dates synthétiques)
     if "Date" in sub.columns:
         dts = pd.to_datetime(sub["Date"], dayfirst=True, errors="coerce").dropna()
-        if len(dts) >= max(8, int(len(sub) * 0.7)):
+        if len(dts) >= max(6, int(len(sub) * 0.8)):
             span_days = int((dts.max() - dts.min()).days)
             uniq_days = int(dts.dt.date.nunique())
-            if len(sub) >= 25 and (span_days < 28 or uniq_days < 4):
-                score -= 40
-                reasons.append(f"dates suspectes ({len(sub)} matchs sur {span_days}j / {uniq_days} dates)")
+            if len(sub) >= 15 and (span_days < 30 or uniq_days < 4):
+                score -= 50
+                reasons.append(f"dates synthétiques ({len(sub)} matchs sur {span_days}j)")
             now_dt = datetime.now()
             if dts.max() > (now_dt + timedelta(days=2)):
-                score -= 35
+                score -= 40
                 reasons.append("matchs futurs inclus")
             age_days = int((now_dt - dts.max()).days)
             if age_days > 150:
-                score -= 30
+                score -= 35
                 reasons.append(f"données périmées ({age_days}j)")
         else:
-            score -= 25
+            score -= 50
             reasons.append("dates absentes ou illisibles")
     else:
-        score -= 25
+        score -= 50
         reasons.append("colonne Date absente")
 
     # 4. Équilibre domicile / extérieur par club
@@ -82,8 +82,8 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
         all_t = pd.concat([kh_s, ka_s])
         n_h = int(all_t.apply(lambda t: bool(kh_t) and (kh_t in t or t in kh_t)).sum())
         n_a = int(all_t.apply(lambda t: bool(ka_t) and (ka_t in t or t in ka_t)).sum())
-        if n_h < 3 or n_a < 3:
-            score -= 35
+        if n_h < 2 or n_a < 2:
+            score -= 40
             reasons.append(f"historique insuffisant ({home_team}:{n_h}, {away_team}:{n_a})")
 
     final_score = max(0, min(100, score))
