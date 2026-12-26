@@ -64,12 +64,11 @@ def optimize_custom_algo(df: pd.DataFrame, base_genes: dict, n_iter: int = 36, o
     if df is None or len(df) < 65:
         return dict(base_genes), {"paris": 0, "wr": 0.0, "roi": 0.0, "gain": 0.0}
 
-    sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(180).reset_index(drop=True)
-    sp_tr = max(40, int(len(sub) * 0.60))
-    sp_val = max(sp_tr + 12, int(len(sub) * 0.80))
+    sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(200).reset_index(drop=True)
+    sp_tr = max(45, int(len(sub) * 0.65))
     df_tr = sub.iloc[:sp_tr].reset_index(drop=True)
-    df_val = sub.iloc[sp_tr:sp_val].reset_index(drop=True)
-    df_oos = sub.iloc[sp_val:].reset_index(drop=True)
+    df_val = sub.iloc[max(0, sp_tr - 45):int(len(sub) * 0.85)].reset_index(drop=True)
+    df_oos = sub.iloc[max(0, int(len(sub) * 0.85) - 45):].reset_index(drop=True)
 
     rng = np.random.default_rng()
     cur = {**DEFAULT_GENES, **(base_genes or {})}
@@ -93,13 +92,13 @@ def optimize_custom_algo(df: pd.DataFrame, base_genes: dict, n_iter: int = 36, o
     scored.sort(key=lambda x: x[0], reverse=True)
 
     best_g = dict(cur)
-    best_val_sc = _compromise_score(backtest_custom_algo(df_val, cur), min_bets=2)
+    best_val_sc = _compromise_score(backtest_custom_algo(df_val, cur), min_bets=3)
 
     for idx_v, (_, c) in enumerate(scored[:8]):
         if on_progress:
             on_progress(min(0.99, (len(candidates) + len(refined) + idx_v + 1) / tot_steps), f"Validation OOS ({idx_v + 1}/8)")
         r_val = backtest_custom_algo(df_val, c)
-        sc_v = _compromise_score(r_val, min_bets=2)
+        sc_v = _compromise_score(r_val, min_bets=3)
         if sc_v > best_val_sc:
             best_val_sc, best_g = sc_v, c
 
@@ -111,14 +110,14 @@ def optimize_on_benchmark_leagues(dfs_map: dict, base_genes: dict, n_iter: int =
     splits = []
     for lig_name, df in (dfs_map or {}).items():
         if isinstance(df, pd.DataFrame) and len(df) >= 65:
-            sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(160).reset_index(drop=True)
-            sp_tr = max(40, int(len(sub) * 0.60))
-            sp_val = max(sp_tr + 12, int(len(sub) * 0.80))
+            sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(200).reset_index(drop=True)
+            sp_tr = max(45, int(len(sub) * 0.65))
+            sp_val = max(sp_tr + 15, int(len(sub) * 0.85))
             splits.append((
                 lig_name,
                 sub.iloc[:sp_tr].reset_index(drop=True),
-                sub.iloc[sp_tr:sp_val].reset_index(drop=True),
-                sub.iloc[sp_val:].reset_index(drop=True),
+                sub.iloc[max(0, sp_tr - 45):sp_val].reset_index(drop=True),
+                sub.iloc[max(0, sp_val - 45):].reset_index(drop=True),
             ))
 
     if not splits:
@@ -127,7 +126,7 @@ def optimize_on_benchmark_leagues(dfs_map: dict, base_genes: dict, n_iter: int =
     def _eval_multi(genes: dict, split_idx: int = 1) -> tuple[float, dict]:
         sc_list = []
         tot_p, tot_g, tot_m, tot_gain = 0, 0, 0.0, 0.0
-        min_b = 4 if split_idx == 1 else 2
+        min_b = 4 if split_idx == 1 else 3
         for sp_tuple in splits:
             r = backtest_custom_algo(sp_tuple[split_idx], genes)
             sc_list.append(_compromise_score(r, min_bets=min_b))
