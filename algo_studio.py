@@ -1,9 +1,10 @@
 import streamlit as st
+from custom_algo import FORMULA_LABELS
 from algo_studio_bg import finalize_studio_job_if_done, is_studio_job_running, launch_studio_job, poll_studio_job
 from algo_studio_evo import render_candidate_banner
 from algo_studio_io import restore_studio_draft_if_needed, save_studio_draft
 from algo_studio_model_box import render_model_selector_and_confirm
-from algo_studio_res import apply_genes_to_state, render_step_summary_and_save
+from algo_studio_res import apply_genes_to_state, clamp_val, render_step_summary_and_save
 from algo_studio_steps import render_active_step_box
 
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
@@ -17,17 +18,16 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     if st.session_state.get("_st_flash"):
         st.success(st.session_state.pop("_st_flash"))
 
-    finalize_studio_job_if_done(fr)
-    is_running = is_studio_job_running()
+    finalize_studio_job_if_done(fr, ukey=ukey)
+    is_running = is_studio_job_running(ukey=ukey)
     if is_running:
-        poll_studio_job(fr)
+        poll_studio_job(fr, ukey=ukey)
 
     step = int(st.session_state.get("st_wizard_step", 0))
     if step > 0 and not st.session_state.get("st_model_confirmed"):
         step = 0
         st.session_state["st_wizard_step"] = 0
 
-    # Barre de navigation compacte (1 seule vue active)
     if step > 0:
         c_back, c_prog = st.columns([1, 3], vertical_alignment="center")
         if c_back.button("← Retour" if fr else "← Back", key="btn_wiz_back", disabled=is_running, use_container_width=True):
@@ -37,7 +37,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
 
     opt_new = "✨ Nouveau modèle vierge" if fr else "✨ New blank model"
     algo_name = str(st.session_state.get("st_algo_name") or "").strip()
-    genes_cur = {}
 
     if step == 0:
         render_candidate_banner(db, ukey, saved_algos, apply_genes_to_state, fr)
@@ -48,9 +47,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         render_step_summary_and_save(0, db, ukey, saved_algos, algo_name, genes_cur, False, opt_new, fr)
         return
 
-    # Reconstruction des gènes courants pour les étapes 1, 2, 3
-    from custom_algo import FORMULA_LABELS
-    from algo_studio_res import clamp_val
     f_cur = st.session_state.get("st_formula", "hybrid")
     genes_cur = {
         "formula": f_cur if f_cur in FORMULA_LABELS else "hybrid",
@@ -68,16 +64,15 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     lig_test, is_sa = act["lig_test"], act["is_sample_a"]
 
     if act["sub_bk_init"] and not is_running:
-        launch_studio_job("sa_init" if is_sa else "bk_init", db, u_data, lig_test, algo_name, genes_cur, fr)
+        launch_studio_job("sa_init" if is_sa else "bk_init", db, u_data, lig_test, algo_name, genes_cur, fr, ukey=ukey)
         st.rerun()
     elif act["sub_opt"] and not is_running:
         mode_opt = "opt_bench" if lig_test == act["opt_bench_label"] else ("opt_csv" if lig_test == act["opt_csv_label"] else ("opt_bk" if lig_test == act["opt_bk_label"] else "opt"))
         target_lig = st.session_state.get("st_custom_csv_name", "CSV") if mode_opt == "opt_csv" else lig_test
-        launch_studio_job(mode_opt, db, u_data, target_lig, algo_name, genes_cur, fr, use_sample_a=is_sa)
+        launch_studio_job(mode_opt, db, u_data, target_lig, algo_name, genes_cur, fr, use_sample_a=is_sa, ukey=ukey)
         st.rerun()
     elif act["sub_bk_val"] and not is_running:
-        launch_studio_job("sa_val" if is_sa else "bk_val", db, u_data, lig_test, algo_name, genes_cur, fr)
+        launch_studio_job("sa_val" if is_sa else "bk_val", db, u_data, lig_test, algo_name, genes_cur, fr, ukey=ukey)
         st.rerun()
 
     render_step_summary_and_save(step, db, ukey, saved_algos, algo_name, genes_cur, act["sub_save"], opt_new, fr)
-
