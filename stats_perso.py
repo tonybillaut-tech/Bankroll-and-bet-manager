@@ -3,6 +3,7 @@ import pandas as pd
 from forward_tracker import render_forward_scoreboard
 from moteur import CHAMPIONNATS
 from stats_charts import is_panier as _is_panier, source_kind as _source_kind, get_clv as _get_clv, render_bankroll_chart, render_duel_10
+from stats_contrarian import is_contrarian, render_contrarian_section
 
 _CODE_TO_LIGUE = {str(next(iter(v))): str(k) for k, v in CHAMPIONNATS.items() if v}
 
@@ -112,9 +113,10 @@ def render_stats_perso(paris: list, cap_dep: float, fr: bool):
     st.divider()
 
     sec_ia = f"🤖 IA ({len(paris_ia)})"
+    sec_co = f"⚡ Contrarian ({sum(1 for p in paris_ia if is_contrarian(p))})"
     sec_hu = f"👤 Humain ({len(paris_hu)})" if fr else f"👤 Manual ({len(paris_hu)})"
-    sec_fwd = "🔬 Forward-Test"
-    sec_opts = [sec_ia, sec_hu]
+    sec_fwd = "🔬 Forward"
+    sec_opts = [sec_ia, sec_co, sec_hu]
     if paris_mix:
         sec_mix = f"🎫 Mix ({len(paris_mix)})"
         sec_opts.append(sec_mix)
@@ -126,6 +128,8 @@ def render_stats_perso(paris: list, cap_dep: float, fr: bool):
 
     if chosen == sec_ia:
         _render_block("🤖 Performance des Algorithmes IA" if fr else "🤖 AI Algorithms Performance", paris_ia, cap_dep, show_motors=True, fr=fr, key_prefix="ia")
+    elif chosen == sec_co:
+        render_contrarian_section(paris_ia, cap_dep, _render_block, fr)
     elif chosen == sec_hu:
         _render_block("👤 Performance des Paris Humains" if fr else "👤 Manual Bets Performance", paris_hu, cap_dep, show_motors=False, fr=fr, key_prefix="hu")
     elif sec_mix and chosen == sec_mix:
