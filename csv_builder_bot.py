@@ -1,5 +1,6 @@
 import unicodedata
 import pandas as pd
+from data_quality_guard import audit_match_df
 from federation_bot import fetch_federation_official_df
 from sportsdb_bot import auto_fetch_sportsdb_df
 from wiki_league_bot import fetch_wiki_league_df
@@ -41,61 +42,41 @@ def _clean_match_df(df: pd.DataFrame) -> pd.DataFrame:
         out = out.sort_values("Date")
     return out.reset_index(drop=True)
 
-def _has_both_teams(df: pd.DataFrame, home_team: str, away_team: str, min_games: int = 2) -> bool:
-    if df.empty:
-        return False
-    kh, ka = _norm_key(home_team), _norm_key(away_team)
-    all_teams = pd.concat([df["HomeTeam"], df["AwayTeam"]]).map(_norm_key)
-    cnt_h = int(all_teams.apply(lambda t: bool(kh) and (kh in t or t in kh)).sum())
-    cnt_a = int(all_teams.apply(lambda t: bool(ka) and (ka in t or t in ka)).sum())
-    return cnt_h >= min_games and cnt_a >= min_games
-
 def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
-    # 1. Priorité absolue : Calendriers officiels des fédérations / ligues (dates et scores réels)
-    df_fed, lg_fed = pd.DataFrame(), ""
-    try:
-        raw_fed, lg_fed = fetch_federation_official_df(home_team, away_team, league_hint=league_hint)
-        df_fed = _clean_match_df(raw_fed)
-    except Exception as e:
-        lg_fed = f"err Fed ({e})"
+    candidates = []
+    diags = []
 
-    if len(df_fed) >= 8 and _has_both_teams(df_fed, home_team, away_team):
-        df_fed.attrs["source"] = f"Fédération ({lg_fed})"
-        df_fed.attrs["last_date"] = str(df_fed["Date"].iloc[-1]) if "Date" in df_fed.columns else ""
-        return df_fed, lg_fed
+    sources = [
+        ("Fédération", fetch_federation_official_df),
+        ("OpenFootball/SDB", auto_fetch_sportsdb_df),
+        ("Wikipédia", fetch_wiki_league_df),
+    ]
 
-    # 2. OpenFootball & TheSportsDB (flux datés réels)
-    df_sdb, lg_sdb = pd.DataFrame(), ""
-    try:
-        raw_sdb, lg_sdb = auto_fetch_sportsdb_df(home_team, away_team, league_hint=league_hint)
-        df_sdb = _clean_match_df(raw_sdb)
-    except Exception as e:
-        lg_sdb = f"err SDB ({e})"
+    for src_tag, fetcher in sources:
+        try:
+            raw_df, lg_lbl = fetcher(home_team, away_team, league_hint=league_hint)
+            clean_df = _clean_match_df(raw_df)
+            if clean_df.empty:
+                continue
+            rep = audit_match_df(clean_df, home_team=home_team, away_team=away_team, source_name=src_tag)
+            clean_df.attrs["quality_score"] = rep["score"]
+            clean_df.attrs["quality_summary"] = rep["summary"]
+            clean_df.attrs["source"] = f"{src_tag} • {rep['summary']}"
+            if "Date" in clean_df.columns and len(clean_df) > 0:
+                clean_df.attrs["last_date"] = str(clean_df["Date"].iloc[-1])
 
-    sdb_ok = len(df_sdb) >= 5 and _has_both_teams(df_sdb, home_team, away_team)
-    if sdb_ok and len(df_sdb) >= 40:
-        return df_sdb, lg_sdb
+            diags.append(f"{src_tag}: {rep['summary']}")
+            if rep["valid"]:
+                # Priorité immédiate si source officielle fiable (>= 80) et volume suffisant
+                if src_tag == "Fédération" and rep["score"] >= 80 and len(clean_df) >= 15:
+                    return clean_df, f"{lg_lbl} ({rep['summary']})"
+                candidates.append((rep["score"], len(clean_df), clean_df, f"{lg_lbl} ({rep['summary']})"))
+        except Exception as e:
+            diags.append(f"{src_tag}: err ({e})")
 
-    # 3. Repli ultime : grilles officielles Wikipédia
-    df_wiki, lg_wiki = pd.DataFrame(), ""
-    try:
-        raw_wiki, lg_wiki = fetch_wiki_league_df(home_team, away_team, league_hint=league_hint)
-        df_wiki = _clean_match_df(raw_wiki)
-    except Exception as e:
-        lg_wiki = f"err Wiki ({e})"
+    if candidates:
+        candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        _, _, best_df, best_lbl = candidates[0]
+        return best_df, best_lbl
 
-    wiki_ok = len(df_wiki) >= 5 and _has_both_teams(df_wiki, home_team, away_team)
-
-    if sdb_ok and wiki_ok:
-        merged = _clean_match_df(pd.concat([df_wiki, df_sdb], ignore_index=True))
-        return merged, f"{lg_sdb} + {lg_wiki}"
-    if sdb_ok:
-        return df_sdb, lg_sdb
-    if wiki_ok:
-        return df_wiki, lg_wiki
-
-    best_df = df_fed if len(df_fed) >= max(len(df_sdb), len(df_wiki)) else (df_sdb if len(df_sdb) >= len(df_wiki) else df_wiki)
-    if len(best_df) >= 5:
-        return best_df, (lg_fed or lg_sdb or lg_wiki)
-
-    return pd.DataFrame(), f"Fédérations + OpenFootball + TheSportsDB + Wiki ({lg_fed or lg_sdb or lg_wiki}) : 0 match"
+    return pd.DataFrame(), " | ".join(diags) if diags else "Aucune source fiable trouvée"
