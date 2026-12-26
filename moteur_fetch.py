@@ -1,0 +1,126 @@
+import difflib, io, unicodedata, urllib3
+from datetime import datetime
+import pandas as pd
+import streamlit as st
+from database import HTTP_SESS
+
+urllib3.disable_warnings()
+FD_TOKEN = str(st.secrets.get("FD_TOKEN", "")).strip()
+_HDRS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
+    "Accept": "text/csv,text/plain,*/*",
+    "Referer": "".join(["ht", "tps:", "//", "football-data.co.uk"]),
+}
+_TIER1_FD = {"FL1", "PL", "ELC", "PD", "SA", "BL1", "DED", "PPL", "BSA", "CL", "WC", "EC"}
+
+def _saisons_auto():
+    now = datetime.now()
+    y = now.year % 100 if now.month >= 8 else (now.year - 1) % 100
+    return (f"{y:02d}{y+1:02d}", f"{y-1:02d}{y:02d}")
+
+def _fix_txt(val) -> str:
+    s = str(val or "").strip()
+    if any(m in s for m in ("Ã", "Â", "â€")):
+        for enc in ("cp1252", "latin-1"):
+            try:
+                fixed = s.encode(enc).decode("utf-8")
+                if fixed != s:
+                    return fixed
+            except Exception:
+                pass
+    return s
+
+def _norm_team_key(name: str) -> str:
+    s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii").lower()
+    for p in ("fc ", "cf ", "ac ", "as ", "sc ", "us ", "rc ", "real ", "sporting ", "athletic ", "olympique "):
+        if s.startswith(p):
+            s = s[len(p):]
+    return "".join(c for c in s if c.isalnum())
+
+def _parse_csv_df(txt: str) -> pd.DataFrame:
+    df = pd.read_csv(io.StringIO(txt))
+    ren = {
+        "Home": "HomeTeam", "Away": "AwayTeam", "HG": "FTHG", "AG": "FTAG", "Res": "FTR",
+        "PSCH": "B365H", "PSCD": "B365D", "PSCA": "B365A",
+        "AvgH": "B365H", "AvgD": "B365D", "AvgA": "B365A",
+        "MaxH": "B365H", "MaxD": "B365D", "MaxA": "B365A",
+    }
+    df = df.rename(columns={k: v for k, v in ren.items() if k in df.columns and v not in df.columns})
+    if not {"HomeTeam", "AwayTeam", "FTR"}.issubset(df.columns):
+        return pd.DataFrame()
+    df = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).copy()
+    df["HomeTeam"] = df["HomeTeam"].map(_fix_txt)
+    df["AwayTeam"] = df["AwayTeam"].map(_fix_txt)
+    return df.reset_index(drop=True)
+
+def fetch_csv_tier(csv_code: str) -> pd.DataFrame:
+    base_csv = "".join(["ht", "tps:", "//", "www.football-data.co.uk/"])
+    if str(csv_code).startswith("NEW:"):
+        cc = csv_code.split(":", 1)[1]
+        rc = HTTP_SESS.get(f"{base_csv}new/{cc}.csv", headers=_HDRS, timeout=12, verify=False)
+        return _parse_csv_df(rc.content.decode("utf-8", errors="replace")).tail(380).reset_index(drop=True) if rc.status_code == 200 else pd.DataFrame()
+    if csv_code and csv_code not in ("CL", "WC"):
+        s_cur, s_prev = _saisons_auto()
+        rc = HTTP_SESS.get(f"{base_csv}mmz4281/{s_cur}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
+        df_cur = _parse_csv_df(rc.content.decode("cp1252", errors="replace")) if rc.status_code == 200 else pd.DataFrame()
+        if len(df_cur) >= 120:
+            return df_cur.tail(380).reset_index(drop=True)
+        rp = HTTP_SESS.get(f"{base_csv}mmz4281/{s_prev}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
+        df_prev = _parse_csv_df(rp.content.decode("cp1252", errors="replace")) if rp.status_code == 200 else pd.DataFrame()
+        dfs = [d for d in (df_prev, df_cur) if not d.empty]
+        if dfs:
+            return pd.concat(dfs, ignore_index=True).tail(380).reset_index(drop=True)
+    return pd.DataFrame()
+
+def fetch_fd_live(fd_code: str) -> tuple[pd.DataFrame, str]:
+    if not FD_TOKEN:
+        return pd.DataFrame(), "FD_TOKEN manquant"
+    base_fd = "".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/"])
+    r = HTTP_SESS.get(f"{base_fd}{fd_code}/matches?status=FINISHED", headers={"X-Auth-Token": FD_TOKEN}, timeout=12, verify=False)
+    if r.status_code != 200:
+        return pd.DataFrame(), f"HTTP {r.status_code}"
+    rows = []
+    for m in r.json().get("matches", []):
+        ft = m.get("score", {}).get("fullTime", {})
+        if ft.get("home") is None or ft.get("away") is None:
+            continue
+        h, a = int(ft["home"]), int(ft["away"])
+        dt_s = str(m.get("utcDate", ""))[:10]
+        dt_fr = f"{dt_s[8:10]}/{dt_s[5:7]}/{dt_s[:4]}" if len(dt_s) == 10 else ""
+        rows.append({
+            "Date": dt_fr,
+            "HomeTeam": _fix_txt(m["homeTeam"].get("shortName") or m["homeTeam"]["name"]),
+            "AwayTeam": _fix_txt(m["awayTeam"].get("shortName") or m["awayTeam"]["name"]),
+            "FTHG": h,
+            "FTAG": a,
+            "FTR": "H" if h > a else ("A" if a > h else "D"),
+        })
+    return (pd.DataFrame(rows), "")
+
+def attach_csv_odds(df_live: pd.DataFrame, df_csv: pd.DataFrame) -> pd.DataFrame:
+    if df_csv.empty or not {"B365H", "B365D", "B365A"}.issubset(df_csv.columns):
+        return df_live
+    exact_map = {}
+    norm_entries = []
+    for _, r in df_csv.iterrows():
+        kh, ka = _norm_team_key(r["HomeTeam"]), _norm_team_key(r["AwayTeam"])
+        triple = (r["B365H"], r["B365D"], r["B365A"])
+        exact_map[(kh[:6], ka[:6])] = triple
+        norm_entries.append((kh, ka, triple))
+
+    od = []
+    for _, r in df_live.iterrows():
+        kh, ka = _norm_team_key(r["HomeTeam"]), _norm_team_key(r["AwayTeam"])
+        hit = exact_map.get((kh[:6], ka[:6]))
+        if hit is None:
+            best_sc, best_tr = 0.0, (None, None, None)
+            for ch, ca, tr in norm_entries:
+                sc_h = difflib.SequenceMatcher(None, kh, ch).ratio()
+                sc_a = difflib.SequenceMatcher(None, ka, ca).ratio()
+                if sc_h >= 0.65 and sc_a >= 0.65 and (sc_h + sc_a) > best_sc:
+                    best_sc, best_tr = (sc_h + sc_a), tr
+            hit = best_tr
+        od.append(hit)
+
+    df_live["B365H"], df_live["B365D"], df_live["B365A"] = [x[0] for x in od], [x[1] for x in od], [x[2] for x in od]
+    return df_live
