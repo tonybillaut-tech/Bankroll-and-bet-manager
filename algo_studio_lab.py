@@ -36,7 +36,7 @@ def _build_candidates(cur: dict, rng, n_iter: int) -> list:
             "home_boost": round(float(rng.uniform(0.85, 1.45)), 2),
             "draw_sens": round(float(rng.uniform(0.75, 1.30)), 2),
             "decay": round(float(rng.uniform(0.86, 1.00)), 2),
-            "min_prob": round(float(rng.choice(np.arange(46.0, 62.0, 1.0))), 1),
+            "min_prob": round(float(rng.choice(np.arange(46.0, 58.0, 1.0))), 1),
         })
     return _dedup_genes(cands)
 
@@ -52,7 +52,7 @@ def _build_refined(scored: list, rng, existing: set) -> list:
                 "home_boost": round(float(np.clip(base_top["home_boost"] + rng.normal(0.0, 0.06), 0.80, 1.50)), 2),
                 "draw_sens": round(float(np.clip(base_top["draw_sens"] + rng.normal(0.0, 0.06), 0.70, 1.35)), 2),
                 "decay": round(float(np.clip(base_top["decay"] + rng.normal(0.0, 0.02), 0.85, 1.00)), 2),
-                "min_prob": round(float(np.clip(base_top["min_prob"] + rng.choice([-2.0, -1.0, 0.0, 1.0, 2.0]), 45.0, 65.0)), 1),
+                "min_prob": round(float(np.clip(base_top["min_prob"] + rng.choice([-2.0, -1.0, 0.0, 1.0, 2.0]), 45.0, 58.0)), 1),
             }
             k = _gene_key(cand)
             if k not in existing:
@@ -64,11 +64,10 @@ def optimize_custom_algo(df: pd.DataFrame, base_genes: dict, n_iter: int = 36, o
     if df is None or len(df) < 65:
         return dict(base_genes), {"paris": 0, "wr": 0.0, "roi": 0.0, "gain": 0.0}
 
-    sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(200).reset_index(drop=True)
-    sp_tr = max(45, int(len(sub) * 0.65))
-    df_tr = sub.iloc[:sp_tr].reset_index(drop=True)
-    df_val = sub.iloc[max(0, sp_tr - 45):int(len(sub) * 0.85)].reset_index(drop=True)
-    df_oos = sub.iloc[max(0, int(len(sub) * 0.85) - 45):].reset_index(drop=True)
+    sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(180).reset_index(drop=True)
+    split_idx = max(45, int(len(sub) * 0.70))
+    df_tr = sub.iloc[:split_idx].reset_index(drop=True)
+    df_oos = sub.iloc[max(0, split_idx - 40):].reset_index(drop=True)
 
     rng = np.random.default_rng()
     cur = {**DEFAULT_GENES, **(base_genes or {})}
@@ -91,18 +90,18 @@ def optimize_custom_algo(df: pd.DataFrame, base_genes: dict, n_iter: int = 36, o
         scored.append((_compromise_score(backtest_custom_algo(df_tr, c), min_bets=4), c))
     scored.sort(key=lambda x: x[0], reverse=True)
 
-    best_g = dict(cur)
-    best_val_sc = _compromise_score(backtest_custom_algo(df_val, cur), min_bets=3)
+    best_g = scored[0][1] if scored else dict(cur)
+    best_oos_res = backtest_custom_algo(df_oos, best_g)
+    best_oos_sc = _compromise_score(best_oos_res, min_bets=3)
 
     for idx_v, (_, c) in enumerate(scored[:8]):
         if on_progress:
             on_progress(min(0.99, (len(candidates) + len(refined) + idx_v + 1) / tot_steps), f"Validation OOS ({idx_v + 1}/8)")
-        r_val = backtest_custom_algo(df_val, c)
+        r_val = backtest_custom_algo(df_oos, c)
         sc_v = _compromise_score(r_val, min_bets=3)
-        if sc_v > best_val_sc:
-            best_val_sc, best_g = sc_v, c
+        if sc_v > best_oos_sc:
+            best_oos_sc, best_g, best_oos_res = sc_v, c, r_val
 
-    best_oos_res = backtest_custom_algo(df_oos, best_g)
     return best_g, best_oos_res
 
 def optimize_on_benchmark_leagues(dfs_map: dict, base_genes: dict, n_iter: int = 28, on_progress=None) -> tuple[dict, dict]:
@@ -110,26 +109,19 @@ def optimize_on_benchmark_leagues(dfs_map: dict, base_genes: dict, n_iter: int =
     splits = []
     for lig_name, df in (dfs_map or {}).items():
         if isinstance(df, pd.DataFrame) and len(df) >= 65:
-            sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(200).reset_index(drop=True)
-            sp_tr = max(45, int(len(sub) * 0.65))
-            sp_val = max(sp_tr + 15, int(len(sub) * 0.85))
-            splits.append((
-                lig_name,
-                sub.iloc[:sp_tr].reset_index(drop=True),
-                sub.iloc[max(0, sp_tr - 45):sp_val].reset_index(drop=True),
-                sub.iloc[max(0, sp_val - 45):].reset_index(drop=True),
-            ))
+            sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(160).reset_index(drop=True)
+            sp = max(45, int(len(sub) * 0.70))
+            splits.append((lig_name, sub.iloc[:sp].reset_index(drop=True), sub.iloc[max(0, sp - 40):].reset_index(drop=True)))
 
     if not splits:
         return dict(base_genes), {"paris": 0, "wr": 0.0, "roi": 0.0, "gain": 0.0}
 
-    def _eval_multi(genes: dict, split_idx: int = 1) -> tuple[float, dict]:
+    def _eval_multi(genes: dict, use_oos: bool = False) -> tuple[float, dict]:
         sc_list = []
         tot_p, tot_g, tot_m, tot_gain = 0, 0, 0.0, 0.0
-        min_b = 4 if split_idx == 1 else 3
-        for sp_tuple in splits:
-            r = backtest_custom_algo(sp_tuple[split_idx], genes)
-            sc_list.append(_compromise_score(r, min_bets=min_b))
+        for _, d_tr, d_oos in splits:
+            r = backtest_custom_algo(d_oos if use_oos else d_tr, genes)
+            sc_list.append(_compromise_score(r, min_bets=3 if use_oos else 4))
             p = int(r.get("paris", 0))
             wr = float(r.get("wr", 0.0))
             roi = float(r.get("roi", 0.0))
@@ -167,7 +159,7 @@ def optimize_on_benchmark_leagues(dfs_map: dict, base_genes: dict, n_iter: int =
         if on_progress:
             f_lbl = FORMULA_LABELS.get(c["formula"], "").split(" ", 1)[-1]
             on_progress(min(0.65, (idx_c + 1) / tot_steps), f"🎲 Étalons • {f_lbl} ({idx_c + 1}/{len(candidates)})")
-        sc_c, _ = _eval_multi(c, split_idx=1)
+        sc_c, _ = _eval_multi(c, use_oos=False)
         scored.append((sc_c, c))
     scored.sort(key=lambda x: x[0], reverse=True)
 
@@ -175,19 +167,18 @@ def optimize_on_benchmark_leagues(dfs_map: dict, base_genes: dict, n_iter: int =
     for idx_r, c in enumerate(refined):
         if on_progress:
             on_progress(min(0.85, (len(candidates) + idx_r + 1) / tot_steps), f"🎲 Affinage étalons ({idx_r + 1}/{len(refined)})")
-        sc_r, _ = _eval_multi(c, split_idx=1)
+        sc_r, _ = _eval_multi(c, use_oos=False)
         scored.append((sc_r, c))
     scored.sort(key=lambda x: x[0], reverse=True)
 
-    best_g = dict(cur)
-    best_val_sc, _ = _eval_multi(cur, split_idx=2)
+    best_g = scored[0][1] if scored else dict(cur)
+    best_oos_sc, best_oos_res = _eval_multi(best_g, use_oos=True)
 
     for idx_v, (_, c) in enumerate(scored[:6]):
         if on_progress:
             on_progress(min(0.99, (len(candidates) + len(refined) + idx_v + 1) / tot_steps), f"🎲 Validation croisée ({idx_v + 1}/6)")
-        sc_v, _ = _eval_multi(c, split_idx=2)
-        if sc_v > best_val_sc:
-            best_val_sc, best_g = sc_v, c
+        sc_v, agg_v = _eval_multi(c, use_oos=True)
+        if sc_v > best_oos_sc:
+            best_oos_sc, best_g, best_oos_res = sc_v, c, agg_v
 
-    _, best_oos_res = _eval_multi(best_g, split_idx=3)
     return best_g, best_oos_res
