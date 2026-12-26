@@ -77,12 +77,12 @@ def call_gemini_ocr(parts: list) -> dict:
     )
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}] + parts}],
-        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 2048, "responseMimeType": "application/json"},
+        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 4096, "responseMimeType": "application/json"},
     }
     host_gl = "generativelanguage." + "googleapis.com"
     ep = f"https://{host_gl}/v1beta/models"
     first_err, r = "", None
-    for mod in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+    for mod in ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash"]:
         try:
             resp = requests.post(f"{ep}/{mod}:generateContent?key={api_key}", headers={"Content-Type": "application/json"}, json=payload, timeout=25)
             if resp.status_code == 200:
