@@ -1,11 +1,13 @@
-import html, json, threading, time, uuid
+import copy, html, json, threading, time, uuid
 import streamlit as st
 import streamlit.components.v1 as components
-from streamlit.runtime.scriptrunner import add_script_run_ctx
 from moteur import CHAMPIONNATS, fetch_matches
 from algo_studio_csv import normalize_custom_csv, load_benchmark_leagues
 from algo_studio_res import apply_genes_to_state
 from algo_studio_worker import run_studio_worker
+
+_JOBS_LOCK = threading.Lock()
+_MAX_JOB_TTL = 420.0
 
 @st.cache_resource
 def _studio_jobs() -> dict:
@@ -21,8 +23,16 @@ def _job_key(ukey: str = "") -> str:
     return f"sid:{sid}"
 
 def _get_my_job(ukey: str = "") -> dict | None:
-    cur = _studio_jobs().get(_job_key(ukey))
-    return cur if isinstance(cur, dict) else None
+    jkey = _job_key(ukey)
+    with _JOBS_LOCK:
+        cur = _studio_jobs().get(jkey)
+        if not isinstance(cur, dict):
+            return None
+        if cur.get("run") and (time.time() - float(cur.get("ts", time.time()))) > _MAX_JOB_TTL:
+            cur["run"] = False
+            cur["err"] = "Délai d'exécution dépassé (timeout serveur)."
+            cur["ts"] = time.time()
+        return cur
 
 def is_studio_job_running(ukey: str = "") -> bool:
     cur = _get_my_job(ukey)
@@ -30,16 +40,19 @@ def is_studio_job_running(ukey: str = "") -> bool:
 
 def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo_name: str, genes_cur: dict, fr: bool, use_sample_a: bool = True, ukey: str = ""):
     jobs = _studio_jobs()
+    jkey = _job_key(ukey)
     now = time.time()
-    for k in [k for k, v in list(jobs.items()) if isinstance(v, dict) and not v.get("run") and (now - float(v.get("ts", now))) > 1800]:
-        jobs.pop(k, None)
-    if is_studio_job_running(ukey):
-        return
+
+    with _JOBS_LOCK:
+        for k in [k for k, v in list(jobs.items()) if isinstance(v, dict) and not v.get("run") and (now - float(v.get("ts", now))) > 1800]:
+            jobs.pop(k, None)
+        existing = jobs.get(jkey)
+        if isinstance(existing, dict) and existing.get("run") and (now - float(existing.get("ts", now))) <= _MAX_JOB_TTL:
+            return
+        job = {"run": True, "ts": now, "pct": 5, "msg": "Préparation des données..." if fr else "Preparing data...", "type": job_type, "res": None, "err": ""}
+        jobs[jkey] = job
 
     keys_a = list(st.session_state.get("st_sample_a_keys") or [])
-    job = {"run": True, "ts": now, "pct": 5, "msg": "Préparation des données..." if fr else "Preparing data...", "type": job_type, "res": None, "err": ""}
-    jobs[_job_key(ukey)] = job
-
     preloaded_df, bench_dfs, bench_label, dfs_a, lbl_a = None, {}, lig_test, {}, ""
     try:
         if use_sample_a or job_type in ("sa_init", "sa_val"):
@@ -57,25 +70,45 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
             if not bench_dfs:
                 raise ValueError("Impossible de charger l'Échantillon B." if fr else "Could not load Sample B.")
     except Exception as e:
-        job["run"], job["err"], job["ts"] = False, str(e), time.time()
+        with _JOBS_LOCK:
+            job["run"], job["err"], job["ts"] = False, str(e), time.time()
         return
 
-    ctx = {"job_type": job_type, "db": db, "u_data": u_data, "lig_test": lig_test, "algo_name": algo_name, "genes_cur": genes_cur, "fr": fr, "use_sample_a": use_sample_a, "ukey": ukey, "has_baseline": bool(st.session_state.get("st_bk_baseline")), "keys_a": keys_a, "dfs_a": dfs_a, "lbl_a": lbl_a, "preloaded_df": preloaded_df, "bench_dfs": bench_dfs, "bench_label": bench_label}
+    ctx = {
+        "job_type": job_type,
+        "db": dict(db) if isinstance(db, dict) else {},
+        "u_data": copy.deepcopy(u_data) if isinstance(u_data, dict) else {},
+        "lig_test": lig_test,
+        "algo_name": algo_name,
+        "genes_cur": dict(genes_cur) if isinstance(genes_cur, dict) else {},
+        "fr": fr,
+        "use_sample_a": use_sample_a,
+        "ukey": ukey,
+        "has_baseline": bool(st.session_state.get("st_bk_baseline")),
+        "keys_a": keys_a,
+        "dfs_a": dfs_a,
+        "lbl_a": lbl_a,
+        "preloaded_df": preloaded_df,
+        "bench_dfs": bench_dfs,
+        "bench_label": bench_label,
+    }
     t = threading.Thread(target=run_studio_worker, args=(job, ctx), daemon=True)
-    add_script_run_ctx(t)
     t.start()
 
 def finalize_studio_job_if_done(fr: bool, ukey: str = ""):
     jobs, jkey = _studio_jobs(), _job_key(ukey)
-    cur = jobs.get(jkey)
-    if not isinstance(cur, dict) or cur.get("run"):
-        return
-    if cur.get("err"):
-        st.error(f"⚠️ {'Erreur' if fr else 'Error'} : {cur.pop('err')}")
-    res = cur.pop("res", None)
-    jobs.pop(jkey, None)
-    if isinstance(res, dict):
+    with _JOBS_LOCK:
+        cur = jobs.get(jkey)
+        if not isinstance(cur, dict) or cur.get("run"):
+            return
+        err = cur.get("err")
+        res = cur.get("res")
         jtype = cur.get("type")
+
+    if err:
+        st.error(f"⚠️ {'Erreur' if fr else 'Error'} : {err}")
+
+    if isinstance(res, dict):
         if jtype in ("opt", "opt_bk", "opt_csv", "opt_bench"):
             if isinstance(res.get("auto_base"), dict) and res["auto_base"].get("valid_matches", 0) > 0:
                 st.session_state["st_bk_baseline"] = res["auto_base"]
@@ -96,10 +129,14 @@ def finalize_studio_job_if_done(fr: bool, ukey: str = ""):
             st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
             st.session_state["st_wizard_step"] = 3
             st.session_state["_st_need_draft_save"] = True
-        try:
-            st.rerun()
-        except Exception:
-            pass
+
+    with _JOBS_LOCK:
+        jobs.pop(jkey, None)
+
+    try:
+        st.rerun()
+    except Exception:
+        pass
 
 @st.fragment(run_every=1.5)
 def _sync_progress_dom(fr: bool, ukey: str = ""):
