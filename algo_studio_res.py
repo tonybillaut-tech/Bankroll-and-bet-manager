@@ -28,7 +28,7 @@ def reset_studio_fields(fr: bool):
     apply_genes_to_state(DEFAULT_GENES)
 
 def _restart_new_cycle(db: dict, ukey: str, genes_cur: dict, saved_algos: dict, algo_name: str, restore_saved: bool = False):
-    for k in ("st_sample_a_keys", "st_bk_baseline", "st_last_bt", "st_last_bk"):
+    for k in ("st_sample_a_keys", "st_bk_baseline", "st_last_bt", "st_last_bk", "_st_engine_bench_res"):
         st.session_state.pop(k, None)
     if restore_saved and algo_name in saved_algos:
         g_base = {**DEFAULT_GENES, **saved_algos[algo_name]}
@@ -88,10 +88,11 @@ def render_step_summary_and_save(step: int, db: dict, ukey: str, saved_algos: di
                     st.rerun()
                 if c_r2.button("🏠 Changer de modèle" if fr else "🏠 Change model", key="btn_back_home_s3", use_container_width=True):
                     clear_studio_draft(db, ukey)
-                    for k in ("st_sample_a_keys", "st_bk_baseline", "st_last_bt", "st_last_bk", "st_model_confirmed"):
+                    for k in ("st_sample_a_keys", "st_bk_baseline", "st_last_bt", "st_last_bk", "st_model_confirmed", "_st_engine_bench_res"):
                         st.session_state.pop(k, None)
                     st.session_state["st_wizard_step"] = 0
                     st.rerun()
+            render_engine_bench(db, fr, expanded=True)
 
     if sub_save and algo_name:
         genes_to_save = attach_eval_metrics(genes_cur, saved_algos, algo_name)
@@ -104,8 +105,7 @@ def render_step_summary_and_save(step: int, db: dict, ukey: str, saved_algos: di
         st.rerun()
 
     if step == 0:
-        with st.expander("🏁 Banc d'essai des moteurs" if fr else "🏁 Engines Benchmark", expanded=False):
-            render_engine_bench(db, fr)
+        render_engine_bench(db, fr, expanded=False)
         with st.expander("⚙️ Gestion avancée (Historique / Import / Export)" if fr else "⚙️ Advanced (Rollback / Import / Export)", expanded=False):
             render_rollback_box(db, ukey, saved_algos, algo_name, apply_genes_to_state, fr)
             if algo_name in saved_algos:
@@ -117,4 +117,3 @@ def render_step_summary_and_save(step: int, db: dict, ukey: str, saved_algos: di
                     persist_custom_algos(db, ukey, saved_algos)
                     st.rerun()
             render_json_box(db, ukey, saved_algos, algo_name, genes_cur, fr)
-
