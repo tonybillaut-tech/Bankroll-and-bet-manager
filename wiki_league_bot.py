@@ -5,7 +5,7 @@ import requests
 import pandas as pd
 import streamlit as st
 
-_HDRS = {"User-Agent": "SmartStake-WikiBot/2.3 (https://smartstake.app)"}
+_HDRS = {"User-Agent": "SmartStake-WikiBot/2.4 (https://smartstake.app)"}
 
 _WIKI_QUERIES = {
     "galles": [("en", "Cymru Premier"), ("fr", "Championnat du pays de Galles de football")],
@@ -39,21 +39,30 @@ def _clean_cell(raw_html: str) -> str:
     txt = re.sub(r"\[[^\]]*\]", "", txt)
     return re.sub(r"\s+", " ", txt).strip()
 
-def _search_wiki_titles(query: str, lang: str = "fr") -> list[str]:
+def _search_wiki_titles(base_league: str, season_tok: str, lang: str = "fr") -> list[str]:
     ep = f"https://{lang}.wikipedia.org/w/api.php"
-    try:
-        r = requests.get(
-            ep,
-            params={"action": "query", "list": "search", "srsearch": f'intitle:"{query}"', "srlimit": 5, "format": "json"},
-            headers=_HDRS,
-            timeout=10,
-        )
-        if r.status_code == 200:
-            hits = ((r.json() or {}).get("query") or {}).get("search") or []
-            if hits:
-                return [str(h.get("title") or "") for h in hits if h.get("title")]
-    except Exception:
-        pass
+    must_words = [w for w in _norm(base_league).split() if len(w) >= 4]
+    intitle_q = " ".join(f"intitle:{w}" for w in must_words[:3]) + f" {season_tok}"
+    for sr_q in (intitle_q, f"{base_league} {season_tok}"):
+        try:
+            r = requests.get(
+                ep,
+                params={"action": "query", "list": "search", "srsearch": sr_q, "srlimit": 6, "format": "json"},
+                headers=_HDRS,
+                timeout=10,
+            )
+            if r.status_code == 200:
+                hits = ((r.json() or {}).get("query") or {}).get("search") or []
+                valid = []
+                for h in hits:
+                    t = str(h.get("title") or "")
+                    tn = _norm(t)
+                    if t and any(mw in tn for mw in must_words):
+                        valid.append(t)
+                if valid:
+                    return valid
+        except Exception:
+            continue
     return []
 
 def _fetch_wiki_html(title: str, lang: str = "fr") -> str:
@@ -141,8 +150,8 @@ def fetch_wiki_league_df(home_team: str, away_team: str, league_hint: str = "") 
     ]
     for sz_fr, sz_en, yr in seasons:
         for lang, bq in queries:
-            q_str = f"{bq} {sz_fr}" if lang == "fr" else f"{sz_en} {bq}"
-            titles = _search_wiki_titles(q_str, lang=lang)
+            sz_tok = sz_fr if lang == "fr" else sz_en
+            titles = _search_wiki_titles(bq, sz_tok, lang=lang)
             for t in titles[:2]:
                 last_tried = f"{lang}:{t}"
                 html_str = _fetch_wiki_html(t, lang=lang)
