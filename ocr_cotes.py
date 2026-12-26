@@ -1,7 +1,7 @@
 import base64, hashlib, re
 import streamlit as st
 from ocr_vision import shrink_image, format_kickoff, call_gemini_ocr
-from ocr_leagues import has_external_country, resolve_by_country_or_club, match_league
+from ocr_leagues import has_external_country, resolve_by_country_or_club, match_league, match_teams_in_league
 
 _CUP_RE = re.compile(r"\b(champions|europa|conference|coupe|cup|pokal|copa|coppa|taça|taca)\b", re.I)
 
@@ -125,4 +125,3 @@ def render_ocr_box(fr: bool):
         st.session_state.pop("_ocr_b64_bridge", None)
         st.session_state["_ocr_retry_nonce"] = int(st.session_state.get("_ocr_retry_nonce", 0)) + 1
         st.rerun()
-
