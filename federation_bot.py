@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 from federation_parse import norm_txt, parse_ics_matches, parse_dated_html_matches
 
-_HDRS = {"User-Agent": "SmartStake-FederationBot/2.1 (Auto-Discovery Official Sync)"}
+_HDRS = {"User-Agent": "SmartStake-FederationBot/2.2 (Auto-Discovery Official Sync)"}
 
 def _discover_official_domain(league_hint: str, home_team: str, away_team: str) -> tuple[str, str]:
     queries = [q for q in (league_hint, f"{home_team} league", f"{away_team} football league") if str(q or "").strip()]
@@ -141,4 +141,3 @@ def fetch_federation_official_df(home_team: str, away_team: str, league_hint: st
     df.attrs["source"] = f"Portail Officiel ({fed_label})"
     df.attrs["last_date"] = str(df["Date"].iloc[-1])
     return df, fed_label
-
