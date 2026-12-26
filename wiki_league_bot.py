@@ -5,7 +5,7 @@ import requests
 import pandas as pd
 import streamlit as st
 
-_HDRS = {"User-Agent": "SmartStake-WikiBot/2.2 (https://smartstake.app)"}
+_HDRS = {"User-Agent": "SmartStake-WikiBot/2.3 (https://smartstake.app)"}
 
 _WIKI_QUERIES = {
     "galles": [("en", "Cymru Premier"), ("fr", "Championnat du pays de Galles de football")],
@@ -44,13 +44,14 @@ def _search_wiki_titles(query: str, lang: str = "fr") -> list[str]:
     try:
         r = requests.get(
             ep,
-            params={"action": "query", "list": "search", "srsearch": query, "srlimit": 5, "format": "json"},
+            params={"action": "query", "list": "search", "srsearch": f'intitle:"{query}"', "srlimit": 5, "format": "json"},
             headers=_HDRS,
             timeout=10,
         )
         if r.status_code == 200:
             hits = ((r.json() or {}).get("query") or {}).get("search") or []
-            return [str(h.get("title") or "") for h in hits if h.get("title")]
+            if hits:
+                return [str(h.get("title") or "") for h in hits if h.get("title")]
     except Exception:
         pass
     return []
@@ -78,15 +79,15 @@ def _extract_matches_pure_python(html_str: str, season_year: int) -> list[dict]:
 
     for tbl_m in re.finditer(r"<table[^>]*>(.*?)</table>", html_str, re.S | re.I):
         tr_list = re.findall(r"<tr[^>]*>(.*?)</tr>", tbl_m.group(1), re.S | re.I)
-        if len(tr_list) < 8:
+        if len(tr_list) < 6:
             continue
         grid = []
         for tr in tr_list:
             cells = re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S | re.I)
             cleaned = [_clean_cell(c) for c in cells]
-            if len(cleaned) >= 8:
+            if len(cleaned) >= 6:
                 grid.append(cleaned)
-        if len(grid) < 8:
+        if len(grid) < 6:
             continue
 
         n_rows = len(grid)
@@ -133,20 +134,25 @@ def fetch_wiki_league_df(home_team: str, away_team: str, league_hint: str = "") 
         return pd.DataFrame(), "aucune requête"
 
     all_rows, last_tried = [], ""
-    for sz_lbl, yr in (("2026-2027", 2026), ("2026–27", 2026), ("2025-2026", 2026), ("2025–26", 2026), ("2024-2025", 2025), ("2024–25", 2025)):
+    seasons = [
+        ("2026-2027", "2026–27", 2026),
+        ("2025-2026", "2025–26", 2026),
+        ("2024-2025", "2024–25", 2025),
+    ]
+    for sz_fr, sz_en, yr in seasons:
         for lang, bq in queries:
-            titles = _search_wiki_titles(f"{bq} {sz_lbl}", lang=lang)
+            q_str = f"{bq} {sz_fr}" if lang == "fr" else f"{sz_en} {bq}"
+            titles = _search_wiki_titles(q_str, lang=lang)
             for t in titles[:2]:
                 last_tried = f"{lang}:{t}"
-                if any(y in t for y in ("2024", "2025", "2026", "2027")):
-                    html_str = _fetch_wiki_html(t, lang=lang)
-                    parsed = _extract_matches_pure_python(html_str, yr)
-                    if parsed:
-                        all_rows.extend(parsed)
-                        break
-            if len(all_rows) >= 15:
+                html_str = _fetch_wiki_html(t, lang=lang)
+                parsed = _extract_matches_pure_python(html_str, yr)
+                if parsed:
+                    all_rows.extend(parsed)
+                    break
+            if len(all_rows) >= 12:
                 break
-        if len(all_rows) >= 15:
+        if len(all_rows) >= 12:
             break
 
     if not all_rows:
