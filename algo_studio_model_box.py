@@ -11,9 +11,16 @@ def reset_studio_workflow():
 
 def render_model_selector_and_confirm(db: dict, ukey: str, saved_algos: dict, is_running: bool, fr: bool) -> tuple[str, dict, bool, str]:
     opt_new = "✨ Nouveau modèle vierge" if fr else "✨ New blank model"
+    opts = list(saved_algos.keys()) + [opt_new] if saved_algos else [opt_new]
+
+    # Pré-sélectionne le dernier modèle actif ou le 1er modèle enregistré au lieu d'un modèle vierge
+    if "st_edit_sel" not in st.session_state or st.session_state["st_edit_sel"] not in opts:
+        last_nm = st.session_state.get("st_algo_name")
+        st.session_state["st_edit_sel"] = last_nm if (last_nm in saved_algos) else opts[0]
+
     c_sel, c_new = st.columns([3, 1], vertical_alignment="bottom")
     with c_sel:
-        sel_edit = pick_no_kb(f"📂 {'Mes modèles' if fr else 'My models'} ({len(saved_algos)})", [opt_new] + list(saved_algos.keys()), "st_edit_sel")
+        sel_edit = pick_no_kb(f"📂 {'Mes modèles' if fr else 'My models'} ({len(saved_algos)})", opts, "st_edit_sel")
 
     def _on_new_click():
         reset_studio_fields(fr)
@@ -24,10 +31,14 @@ def render_model_selector_and_confirm(db: dict, ukey: str, saved_algos: dict, is
     c_new.button("➕ Nouveau" if fr else "➕ New", use_container_width=True, key="st_btn_new", on_click=_on_new_click)
 
     if sel_edit in saved_algos and st.session_state.get("_st_loaded_name") != sel_edit:
+        prev_loaded = st.session_state.get("_st_loaded_name", "")
         st.session_state["_st_loaded_name"] = sel_edit
         st.session_state["st_algo_name"] = sel_edit
-        reset_studio_workflow()
-        apply_genes_to_state({**DEFAULT_GENES, **saved_algos[sel_edit]})
+        # Ne réinitialise le workflow que si on change réellement d'un modèle à un autre
+        if prev_loaded and prev_loaded != sel_edit:
+            reset_studio_workflow()
+        if not st.session_state.get("st_last_bt"):
+            apply_genes_to_state({**DEFAULT_GENES, **saved_algos[sel_edit]})
     elif sel_edit == opt_new and st.session_state.get("_st_loaded_name"):
         reset_studio_fields(fr)
         reset_studio_workflow()
@@ -67,7 +78,7 @@ def render_model_selector_and_confirm(db: dict, ukey: str, saved_algos: dict, is
 
         if is_confirmed:
             c_ok, c_chg = st.columns([3, 1], vertical_alignment="center")
-            c_ok.success(f"✅ Modèle **{algo_name}** validé pour le protocole." if fr else f"✅ Model **{algo_name}** confirmed for protocol.")
+            c_ok.success(f"✅ Modèle **{algo_name}** validé." if fr else f"✅ Model **{algo_name}** confirmed.")
             if c_chg.button("✏️ Modifier" if fr else "✏️ Change", key="btn_unconfirm_model", disabled=is_running, use_container_width=True):
                 reset_studio_workflow()
                 st.rerun()
@@ -78,3 +89,4 @@ def render_model_selector_and_confirm(db: dict, ukey: str, saved_algos: dict, is
             st.rerun()
 
     return algo_name, genes_cur, is_confirmed, opt_new
+
