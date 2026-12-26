@@ -1,28 +1,14 @@
 import streamlit as st
-import pandas as pd
 from forward_tracker import render_forward_scoreboard
 from moteur import CHAMPIONNATS
 from stats_charts import is_panier as _is_panier, source_kind as _source_kind, get_clv as _get_clv, render_bankroll_chart, render_duel_10
 from stats_contrarian import is_contrarian, render_contrarian_section
+from stats_tables import TABLE_CSS, render_stats_table
 
 _CODE_TO_LIGUE = {str(next(iter(v))): str(k) for k, v in CHAMPIONNATS.items() if v}
 
-_TABLE_CSS = """
-<style>
-.ss-tbl-wrap { overflow-x: auto; margin: 8px 0 14px 0; border-radius: 10px; border: 1px solid rgba(148,163,184,0.18); background: rgba(15,23,42,0.45); }
-.ss-tbl-wrap table { width: 100%; border-collapse: collapse; font-size: 13px; color: #e2e8f0; }
-.ss-tbl-wrap th { background: rgba(30,41,59,0.85); color: #94a3b8; font-weight: 600; text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(148,163,184,0.2); white-space: nowrap; }
-.ss-tbl-wrap td { padding: 7px 10px; border-bottom: 1px solid rgba(148,163,184,0.1); white-space: nowrap; }
-.ss-tbl-wrap tr:last-child td { border-bottom: none; }
-</style>
-"""
-
 def _is_human(p: dict) -> bool:
     return _source_kind(p) == "humain"
-
-def _render_html_table(df: pd.DataFrame):
-    html = df.to_html(index=False, border=0)
-    st.markdown(f'<div class="ss-tbl-wrap">{html}</div>', unsafe_allow_html=True)
 
 def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr: bool, key_prefix: str):
     c_title, c_switch = st.columns([3, 2])
@@ -80,22 +66,12 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
 
     if len(courbe) > 1: render_bankroll_chart(courbe, cap_dep, fr)
 
-    def _build_table(data_dict: dict, label_col: str):
-        rows = []
-        if use_clv:
-            for k, v in sorted(data_dict.items(), key=lambda x: (len(x[1]["CLV"]) > 0, (sum(x[1]["CLV"]) / len(x[1]["CLV"])) if x[1]["CLV"] else -999.0), reverse=True):
-                n_clv = len(v["CLV"]); avg_c = (sum(v["CLV"]) / n_clv) if n_clv > 0 else None
-                rows.append({label_col: k, ("Paris" if fr else "Bets"): n_clv if n_clv > 0 else v["P"], ("Clôture %" if fr else "CLV %"): f"{avg_c:+.2f}%" if avg_c is not None else "—", ("Battus" if fr else "Beat"): f"{(sum(1 for c in v['CLV'] if c > 0) / n_clv * 100.0):.0f}%" if n_clv > 0 else "—"})
-        else:
-            for k, v in sorted(data_dict.items(), key=lambda x: (x[1]["P"] > 0, x[1]["B"]), reverse=True):
-                rows.append({label_col: k, ("Paris" if fr else "Bets"): v["P"], "%": f"{v['G'] / max(1, v['P']) * 100:.0f}%", ("Rend. %" if fr else "ROI %"): f"{(v['B'] / v['M'] * 100.0) if v['M'] > 0 else 0.0:+.1f}%", "€": f"{v['B']:+.2f}"})
-        return pd.DataFrame(rows)
-
-    if par_ligue: _render_html_table(_build_table(par_ligue, "Ligue" if fr else "League"))
-    if show_motors and par_moteur: _render_html_table(_build_table(par_moteur, "Moteur" if fr else "Engine"))
+    render_stats_table(par_ligue, "Ligue" if fr else "League", use_clv, is_motor=False, fr=fr)
+    if show_motors:
+        render_stats_table(par_moteur, "Moteur" if fr else "Engine", use_clv, is_motor=True, fr=fr)
 
 def render_stats_perso(paris: list, cap_dep: float, fr: bool):
-    st.markdown(_TABLE_CSS, unsafe_allow_html=True)
+    st.markdown(TABLE_CSS, unsafe_allow_html=True)
     if not paris:
         try:
             render_forward_scoreboard(fr=fr)
