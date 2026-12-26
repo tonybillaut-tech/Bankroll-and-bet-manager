@@ -77,4 +77,10 @@ def render_contrarian_section(paris_ia: list, cap_dep: float, render_block_fn, f
         c1.metric(f"⚡ Contrarian ({t_co})", f"{roi_co:+.1f}%", f"{wr_co:.0f}% • {prof_co:+.2f} €{clv_co_s}")
         c2.metric(f"🤝 Consensus ({t_cs})", f"{roi_cs:+.1f}%", f"{wr_cs:.0f}% • {prof_cs:+.2f} €{clv_cs_s}")
 
+        if t_co >= 5 and t_cs >= 5:
+            if roi_co > roi_cs and roi_co > 0:
+                st.caption("💡 **Verdict :** Tes modèles créent leur meilleur avantage en **contre-courant** du marché." if fr else "💡 **Verdict:** Your models generate their strongest edge **against** market consensus.")
+            elif roi_cs > 0 and roi_co <= 0:
+                st.caption("💡 **Verdict :** Le **Consensus** porte la rentabilité ; surveille les moteurs perdants en Contrarian ci-dessous." if fr else "💡 **Verdict:** **Consensus** drives profitability; check losing contrarian engines below.")
+
     render_block_fn("⚡ Détail des Paris Contrarians IA" if fr else "⚡ AI Contrarian Bets Breakdown", contra, cap_dep, show_motors=True, fr=fr, key_prefix="contra")
