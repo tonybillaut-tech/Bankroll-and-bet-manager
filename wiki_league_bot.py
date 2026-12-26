@@ -1,11 +1,12 @@
 import difflib
 import html as html_lib
 import re
+import unicodedata
 import requests
 import pandas as pd
 import streamlit as st
 
-_HDRS = {"User-Agent": "SmartStake-WikiBot/2.4 (https://smartstake.app)"}
+_HDRS = {"User-Agent": "SmartStake-WikiBot/2.5 (https://smartstake.app)"}
 
 _WIKI_QUERIES = {
     "galles": [("en", "Cymru Premier"), ("fr", "Championnat du pays de Galles de football")],
@@ -30,8 +31,22 @@ _WIKI_QUERIES = {
 }
 
 def _norm(txt: str) -> str:
-    s = "".join(c for c in str(txt or "").lower().strip() if c.isalnum() or c == " ").strip()
-    return s.replace("nn", "n").replace("tt", "t").replace("ll", "l")
+    s = unicodedata.normalize("NFKD", str(txt or "")).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"\s+", " ", "".join(c for c in s.lower().strip() if c.isalnum() or c == " ")).strip()
+
+def _sim_score(a: str, b: str) -> float:
+    na, nb = _norm(a), _norm(b)
+    if not na or not nb:
+        return 0.0
+    if na == nb:
+        return 1.0
+    ratio = difflib.SequenceMatcher(None, na, nb).ratio()
+    stop = {"club", "sport", "sporting", "athletic", "united", "city", "real", "football"}
+    toks_a = {w for w in na.split() if len(w) >= 4 and w not in stop}
+    toks_b = {w for w in nb.split() if len(w) >= 4 and w not in stop}
+    if toks_a and toks_b and (toks_a & toks_b):
+        ratio = max(ratio, 0.72)
+    return ratio
 
 def _clean_cell(raw_html: str) -> str:
     txt = re.sub(r"<[^>]+>", " ", raw_html)
@@ -99,30 +114,47 @@ def _extract_matches_pure_python(html_str: str, season_year: int) -> list[dict]:
         if len(grid) < 6:
             continue
 
-        n_rows = len(grid)
-        temp_rows = []
-        for r_idx in range(1, n_rows):
-            row_cells = grid[r_idx]
-            h_team = row_cells[0]
-            if not h_team or len(h_team) < 2 or h_team.lower().startswith(("domicile", "home")):
+        team_rows = []
+        for row_cells in grid[1:]:
+            t_col = 0
+            while t_col < len(row_cells) and (not row_cells[t_col] or row_cells[t_col].isdigit()):
+                t_col += 1
+            if t_col >= len(row_cells) - 4:
                 continue
-            for c_idx in range(1, min(len(row_cells), len(grid[0]))):
+            h_team = row_cells[t_col]
+            if len(h_team) < 2 or h_team.lower().startswith(("domicile", "home", "équipe", "team", "club")):
+                continue
+            team_rows.append((t_col, h_team, row_cells))
+
+        if len(team_rows) < 5:
+            continue
+
+        row_team_names = [h for _, h, _ in team_rows]
+        temp_rows = []
+        for r_idx, (t_col, h_team, row_cells) in enumerate(team_rows):
+            score_cells = row_cells[t_col + 1:]
+            for c_idx, cell_val in enumerate(score_cells):
                 if r_idx == c_idx:
                     continue
-                m = score_re.match(row_cells[c_idx])
-                if m:
-                    a_team = grid[0][c_idx] if c_idx < len(grid[0]) else f"Team_{c_idx}"
-                    if not a_team or len(a_team) < 2:
-                        a_team = grid[c_idx][0] if c_idx < len(grid) else f"Team_{c_idx}"
-                    hg, ag = int(m.group(1)), int(m.group(2))
-                    temp_rows.append({
-                        "Date": f"{season_year}-01-{min(28, (len(temp_rows) % 28) + 1):02d}",
-                        "HomeTeam": h_team,
-                        "AwayTeam": a_team,
-                        "FTHG": hg,
-                        "FTAG": ag,
-                        "FTR": "H" if hg > ag else ("A" if ag > hg else "D"),
-                    })
+                m = score_re.match(cell_val)
+                if not m:
+                    continue
+                if c_idx < len(row_team_names):
+                    a_team = row_team_names[c_idx]
+                else:
+                    hdr_idx = t_col + 1 + c_idx
+                    a_team = grid[0][hdr_idx] if hdr_idx < len(grid[0]) else ""
+                if not a_team or len(a_team) < 2 or a_team.isdigit():
+                    continue
+                hg, ag = int(m.group(1)), int(m.group(2))
+                temp_rows.append({
+                    "Date": f"{season_year}-01-{min(28, (len(temp_rows) % 28) + 1):02d}",
+                    "HomeTeam": h_team,
+                    "AwayTeam": a_team,
+                    "FTHG": hg,
+                    "FTAG": ag,
+                    "FTR": "H" if hg > ag else ("A" if ag > hg else "D"),
+                })
         if len(temp_rows) >= 10:
             rows.extend(temp_rows)
 
@@ -134,7 +166,8 @@ def fetch_wiki_league_df(home_team: str, away_team: str, league_hint: str = "") 
     low = _norm(f"{clean_hint} {home_team} {away_team}")
     queries = []
     for kw, q_list in _WIKI_QUERIES.items():
-        if kw in low:
+        matched = bool(re.search(rf"\b{re.escape(kw)}\b", low)) if len(kw) <= 4 else (kw in low)
+        if matched:
             queries.extend(q_list)
     if not queries and clean_hint:
         queries.append(("fr", clean_hint))
@@ -146,6 +179,8 @@ def fetch_wiki_league_df(home_team: str, away_team: str, league_hint: str = "") 
     seasons = [
         ("2026-2027", "2026–27", 2026),
         ("2025-2026", "2025–26", 2026),
+        ("2026", "2026", 2026),
+        ("2025", "2025", 2025),
         ("2024-2025", "2024–25", 2025),
     ]
     for sz_fr, sz_en, yr in seasons:
@@ -172,11 +207,11 @@ def fetch_wiki_league_df(home_team: str, away_team: str, league_hint: str = "") 
     for u_name in (home_team, away_team):
         if u_name and u_name not in teams:
             best_t, best_sc = max(
-                ((c, difflib.SequenceMatcher(None, _norm(u_name), _norm(c)).ratio()) for c in teams),
+                ((c, _sim_score(u_name, c)) for c in teams),
                 key=lambda x: x[1],
                 default=("", 0.0),
             )
-            if best_t and best_sc >= 0.30:
+            if best_t and best_sc >= 0.58:
                 df["HomeTeam"] = df["HomeTeam"].replace(best_t, u_name)
                 df["AwayTeam"] = df["AwayTeam"].replace(best_t, u_name)
 
