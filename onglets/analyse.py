@@ -35,6 +35,11 @@ def _resolve_user(db, args):
     is_pro = bool(is_pro_f or st.session_state.get("is_pro") or st.session_state.get("is_vip") or u_pro or user.lower() == "frexitony")
     return user, u, is_pro, (cap_arg if cap_arg is not None else get_cap(u)), int(u.get("essai", 0))
 
+def _reset_to_step1():
+    for k in ("last_ana", "_keep_cotes", "_keep_kickoff", "_ocr_msg"):
+        st.session_state.pop(k, None)
+    st.session_state["ana_step"] = 1
+
 def render_analyse(*args):
     importlib.reload(ana_blocks); importlib.reload(ana_view)
     fr, db = (get_lang() == "fr"), load_db()
@@ -68,9 +73,12 @@ def render_analyse(*args):
             render_cup(db, user, u, cap, is_pro, essai, dd_m); return
         ligue, df, v4c, code_fd, c_lbl = load_league_and_bot_ui(db, fr)
     else:
-        c_back, c_prog = st.columns([1, 3], vertical_alignment="center")
+        c_back, c_new, c_prog = st.columns([1, 1.3, 2.2], vertical_alignment="center")
         if c_back.button("← Retour" if fr else "← Back", key="ana_wiz_back", use_container_width=True):
             st.session_state["ana_step"] = step - 1
+            st.rerun()
+        if c_new.button("🔄 Nouvelle analyse" if fr else "🔄 New analysis", key="ana_wiz_reset", use_container_width=True):
+            _reset_to_step1()
             st.rerun()
         c_prog.progress(step / 3.0, text=f"{'Étape' if fr else 'Step'} **{step}/3**")
         ligue, df, v4c, code_fd, c_lbl = load_league_and_bot_ui(db, fr)
@@ -115,7 +123,7 @@ def render_analyse(*args):
         if isinstance(res, dict):
             render_ana_step3_verdict(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res, fr)
         else:
-            st.session_state["ana_step"] = 1
+            _reset_to_step1()
             st.rerun()
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
