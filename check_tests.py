@@ -8,6 +8,7 @@ def _get_ocr_helpers():
         try:
             mod = importlib.import_module(mod_name)
             if not m_fn and hasattr(mod, "match_teams_in_league"): m_fn = getattr(mod, "match_teams_in_league")
+            if not f_fn and hasattr(mod, "format_kickoff"): f_fn = getattr(mod, "format_kickoff")
             if not f_fn and hasattr(mod, "_format_kickoff"): f_fn = getattr(mod, "_format_kickoff")
         except Exception:
             continue
@@ -17,7 +18,11 @@ def check_files_and_modules(fr: bool) -> list:
     rules = [
         ("ana_view.py", ("manual_box(", "render_refine(", "score_exact_box(")),
         ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "stake_key", "def manual_box", "def score_exact_box")),
-        ("onglets/analyse.py", ("render_ana_result(", "render_ocr_box(", "ana_form_")),
+        ("ana_wizard.py", ("def render_ana_step1_match", "def render_ana_step2_odds", "def render_ana_step3_verdict", "render_ana_result(", "ana_form_")),
+        ("onglets/analyse.py", ("render_ana_step1_match(", "render_ana_step2_odds(", "render_ana_step3_verdict(", "render_ocr_box(")),
+        ("bt_tournoi.py", ("def render_tournoi", "render_tr_step1_models(", "render_tr_step3_results(")),
+        ("bt_tournoi_wizard.py", ("def render_tr_step1_models", "def render_tr_step2_arena", "def render_tr_step3_results")),
+        ("moteur_fetch.py", ("def fetch_csv_tier", "def fetch_fd_live", "def attach_csv_odds")),
         ("ocr_cotes.py", ("def scan_bookmaker_image", "def render_ocr_box")),
         ("ocr_mobile_pad.py", ("def render_mobile_fast_upload", "OCR_B64_BRIDGE")),
         ("ocr_vision.py", ("is_cup", "home_ligue")),
@@ -44,7 +49,11 @@ def check_files_and_modules(fr: bool) -> list:
             else: broken.append(f"{mn} (sans render_)")
         except Exception as e: broken.append(f"{mn}: {e}")
 
-    core_mods = ("hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "bk_view", "tony_v2", "genesis_core", "symbolic_gp", "ocr_mobile_pad", "ui_sound", "oracle", "i18n")
+    core_mods = (
+        "hof_view", "stats_perso", "panier_clean", "ana_blocks", "ana_view", "ana_refine", "ana_wizard",
+        "bt_tournoi", "bt_tournoi_wizard", "moteur_fetch", "bk_view", "tony_v2", "genesis_core",
+        "symbolic_gp", "ocr_mobile_pad", "ui_sound", "oracle", "i18n",
+    )
     for em in core_mods:
         try: importlib.reload(importlib.import_module(em))
         except Exception as e: broken.append(f"{em}: {e}")
