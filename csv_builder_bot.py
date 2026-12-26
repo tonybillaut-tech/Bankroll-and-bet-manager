@@ -3,6 +3,7 @@ import pandas as pd
 from club_site_bot import fetch_clubs_official_df
 from data_quality_guard import audit_match_df
 from federation_bot import fetch_federation_official_df
+from sofascore_bot import fetch_sofascore_df
 from sportsdb_bot import auto_fetch_sportsdb_df
 from wiki_league_bot import fetch_wiki_league_df
 
@@ -48,6 +49,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
     diags = []
 
     sources = [
+        ("SofaScore", fetch_sofascore_df),
         ("Sites Clubs", fetch_clubs_official_df),
         ("Fédération", fetch_federation_official_df),
         ("OpenFootball/SDB", auto_fetch_sportsdb_df),
@@ -59,17 +61,19 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
             raw_df, lg_lbl = fetcher(home_team, away_team, league_hint=league_hint)
             clean_df = _clean_match_df(raw_df)
             if clean_df.empty:
+                if lg_lbl:
+                    diags.append(f"{src_tag}: {lg_lbl}")
                 continue
             rep = audit_match_df(clean_df, home_team=home_team, away_team=away_team, source_name=src_tag)
             clean_df.attrs["quality_score"] = rep["score"]
             clean_df.attrs["quality_summary"] = rep["summary"]
-            clean_df.attrs["source"] = f"{src_tag} • {rep['summary']}"
+            clean_df.attrs["source"] = f"{src_tag} ({lg_lbl}) • {rep['summary']}"
             if "Date" in clean_df.columns and len(clean_df) > 0:
                 clean_df.attrs["last_date"] = str(clean_df["Date"].iloc[-1])
 
             diags.append(f"{src_tag}: {rep['summary']}")
             if rep["valid"]:
-                if src_tag in ("Sites Clubs", "Fédération") and rep["score"] >= 80 and len(clean_df) >= 12:
+                if src_tag in ("SofaScore", "Sites Clubs", "Fédération") and rep["score"] >= 85 and len(clean_df) >= 15:
                     return clean_df, f"{lg_lbl} ({rep['summary']})"
                 candidates.append((rep["score"], len(clean_df), clean_df, f"{lg_lbl} ({rep['summary']})"))
         except Exception as e:
