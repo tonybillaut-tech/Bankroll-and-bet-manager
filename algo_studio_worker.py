@@ -4,21 +4,42 @@ from algo_studio_io import _ws_sync
 from algo_studio_lab import optimize_custom_algo, optimize_on_benchmark_leagues
 from algo_studio_bk import optimize_on_bankroll, replay_custom_on_bankroll
 
+def _to_json_safe(val):
+    if isinstance(val, dict):
+        return {str(k): _to_json_safe(v) for k, v in val.items()}
+    if isinstance(val, (list, tuple, set)):
+        return [_to_json_safe(v) for v in val]
+    if hasattr(val, "item"):
+        try:
+            return val.item()
+        except Exception:
+            pass
+    if isinstance(val, (str, int, float, bool)) or val is None:
+        return val
+    return str(val)
+
 def persist_worker_draft(db: dict, ukey: str, updates: dict):
-    if not ukey:
+    if not ukey or not isinstance(updates, dict):
         return
-    try:
-        cur_draft = _ws_sync(ukey) or {}
-        cur_draft.update(updates)
-        _ws_sync(ukey, cur_draft)
-    except Exception:
-        pass
+    safe_upd = _to_json_safe(updates)
+    for attempt in range(2):
+        try:
+            cur_draft = _ws_sync(ukey) or {}
+            if not isinstance(cur_draft, dict):
+                cur_draft = {}
+            cur_draft.update(safe_upd)
+            _ws_sync(ukey, cur_draft)
+            return
+        except Exception:
+            if attempt == 0:
+                time.sleep(0.8)
 
 def run_studio_worker(job: dict, ctx: dict):
     try:
         def _on_prog(p, msg):
             job["pct"] = max(5, min(95, int(p * 95)))
             job["msg"] = msg
+            job["ts"] = time.time()
 
         jtype, fr, ukey, db = ctx["job_type"], ctx["fr"], ctx["ukey"], ctx["db"]
         m_name = ctx["algo_name"] or ("Modèle Perso" if fr else "Custom Model")
@@ -31,6 +52,7 @@ def run_studio_worker(job: dict, ctx: dict):
 
         if jtype in ("sa_init", "sa_val", "bk_init", "bk_val"):
             job["msg"] = f"🧪 Évaluation sur A ({ctx['lbl_a']})..." if use_sa else ("📋 Test Bankroll..." if fr else "📋 Testing Bankroll...")
+            job["ts"] = time.time()
             bk_res = _eval_ref(genes_cur)
             clean_bk = bk_res if isinstance(bk_res, dict) else {"valid_matches": 0}
             job["res"] = {"bk_res": clean_bk, "name": m_name}
@@ -44,6 +66,7 @@ def run_studio_worker(job: dict, ctx: dict):
         auto_base = None
         if not ctx["has_baseline"]:
             job["msg"] = "📋 Mesure référence Avant (A)..." if fr else "📋 Measuring Before baseline (A)..."
+            job["ts"] = time.time()
             try:
                 auto_base = _eval_ref(genes_cur)
             except Exception:
@@ -71,4 +94,3 @@ def run_studio_worker(job: dict, ctx: dict):
     finally:
         job["ts"] = time.time()
         job["run"] = False
-
