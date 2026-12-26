@@ -35,6 +35,7 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
     mise_tot = profit_net = best_g = 0.0
     cotes_g, serie_cur, serie_max = [], 0, 0
     courbe, cap_run = [cap_dep], cap_dep
+    peak_cap, max_dd_pct = cap_dep, 0.0
     par_ligue, par_moteur, clv_all = {}, {}, []
 
     for p in plist:
@@ -52,10 +53,13 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
         if "✅" in st_p or "Gagné" in st_p:
             gagnes += 1; gp = mise * (cote - 1.0); mise_tot += mise; profit_net += gp; cap_run += gp
             courbe.append(round(cap_run, 2)); cotes_g.append(cote); serie_cur += 1; serie_max = max(serie_max, serie_cur); best_g = max(best_g, gp)
+            peak_cap = max(peak_cap, cap_run)
             for dg, kg in ((par_ligue, lig), (par_moteur, mot)): dg[kg]["P"] += 1; dg[kg]["G"] += 1; dg[kg]["B"] += gp; dg[kg]["M"] += mise
         elif "❌" in st_p or "Perdu" in st_p:
             perdus += 1; mise_tot += mise; profit_net -= mise; cap_run -= mise
             courbe.append(round(cap_run, 2)); serie_cur = 0
+            if peak_cap > 0:
+                max_dd_pct = max(max_dd_pct, ((peak_cap - cap_run) / peak_cap) * 100.0)
             for dg, kg in ((par_ligue, lig), (par_moteur, mot)): dg[kg]["P"] += 1; dg[kg]["B"] -= mise; dg[kg]["M"] += mise
         elif "🔄" in st_p or "Remboursé" in st_p: remb += 1
         else: encours += 1
@@ -71,18 +75,18 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
     r2.metric("📈 Écart clôture moy." if fr else "📈 Avg CLV", f"{clv_moy:+.2f}%" if clv_moy is not None else "—", f"{len(clv_all)} {'mesurés' if fr else 'tracked'} ({clv_beat:.0f}% > 0)" if clv_all else ("En attente de clôture" if fr else "Pending closing")) if use_clv else r2.metric("📊 Rendement" if fr else "📊 ROI", f"{roi:+.1f}%", f"{profit_net:+.2f} €")
     r3, r4 = st.columns(2)
     r3.metric("💎 Cote moy." if fr else "💎 Avg Odds", f"{cm:.2f}" if cm > 0 else "—", f"Max +{best_g:.2f} €")
-    r4.metric("🔥 Série max" if fr else "🔥 Best Streak", f"{serie_max}", f"{encours} {'en cours' if fr else 'pending'}")
+    r4.metric("🔥 Série / DD max" if fr else "🔥 Streak / Max DD", f"{serie_max} / -{max_dd_pct:.1f}%", f"{encours} {'en cours' if fr else 'pending'}")
 
     if len(courbe) > 1: render_bankroll_chart(courbe, cap_dep, fr)
 
     def _build_table(data_dict: dict, label_col: str):
         rows = []
         if use_clv:
-            for k, v in sorted(data_dict.items(), key=lambda x: (sum(x[1]["CLV"]) / len(x[1]["CLV"])) if x[1]["CLV"] else -999.0, reverse=True):
+            for k, v in sorted(data_dict.items(), key=lambda x: (len(x[1]["CLV"]) > 0, (sum(x[1]["CLV"]) / len(x[1]["CLV"])) if x[1]["CLV"] else -999.0), reverse=True):
                 n_clv = len(v["CLV"]); avg_c = (sum(v["CLV"]) / n_clv) if n_clv > 0 else None
                 rows.append({label_col: k, ("Paris" if fr else "Bets"): n_clv if n_clv > 0 else v["P"], ("Clôture %" if fr else "CLV %"): f"{avg_c:+.2f}%" if avg_c is not None else "—", ("Battus" if fr else "Beat"): f"{(sum(1 for c in v['CLV'] if c > 0) / n_clv * 100.0):.0f}%" if n_clv > 0 else "—"})
         else:
-            for k, v in sorted(data_dict.items(), key=lambda x: x[1]["B"], reverse=True):
+            for k, v in sorted(data_dict.items(), key=lambda x: (x[1]["P"] > 0, x[1]["B"]), reverse=True):
                 rows.append({label_col: k, ("Paris" if fr else "Bets"): v["P"], "%": f"{v['G'] / max(1, v['P']) * 100:.0f}%", ("Rend. %" if fr else "ROI %"): f"{(v['B'] / v['M'] * 100.0) if v['M'] > 0 else 0.0:+.1f}%", "€": f"{v['B']:+.2f}"})
         return pd.DataFrame(rows)
 
@@ -91,23 +95,43 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
 
 def render_stats_perso(paris: list, cap_dep: float, fr: bool):
     st.markdown(_TABLE_CSS, unsafe_allow_html=True)
-    try:
-        render_forward_scoreboard(fr=fr)
-        st.divider()
-    except Exception:
-        pass
     if not paris:
+        try:
+            render_forward_scoreboard(fr=fr)
+        except Exception:
+            pass
         st.info("Aucun pari enregistré pour ton compte." if fr else "No bets recorded on your account yet."); return
+
     actifs = [p for p in paris if isinstance(p, dict) and not _is_panier(p)]
     paris_ia, paris_hu_all, paris_mix = [p for p in actifs if _source_kind(p) == "ia"], [p for p in actifs if _source_kind(p) == "humain"], [p for p in actifs if _source_kind(p) == "mix"]
     nb_hc = sum(1 for p in paris_hu_all if bool(p.get("HorsCadre")))
     inc_hc = st.toggle(f"Inclure les paris humains hors cadre ({nb_hc})" if fr else f"Include out-of-framework manual bets ({nb_hc})", value=False, key="stats_inc_hc") if nb_hc > 0 else False
     paris_hu = paris_hu_all if inc_hc else [p for p in paris_hu_all if not bool(p.get("HorsCadre"))]
+
     render_duel_10(paris_hu, paris_ia, fr)
     st.divider()
-    _render_block("🤖 Performance des Algorithmes IA" if fr else "🤖 AI Algorithms Performance", paris_ia, cap_dep, show_motors=True, fr=fr, key_prefix="ia")
-    st.divider()
-    _render_block("👤 Performance des Paris Humains" if fr else "👤 Manual Bets Performance", paris_hu, cap_dep, show_motors=False, fr=fr, key_prefix="hu")
+
+    sec_ia = f"🤖 IA ({len(paris_ia)})"
+    sec_hu = f"👤 Humain ({len(paris_hu)})" if fr else f"👤 Manual ({len(paris_hu)})"
+    sec_fwd = "🔬 Forward-Test"
+    sec_opts = [sec_ia, sec_hu]
     if paris_mix:
-        st.divider()
+        sec_mix = f"🎫 Mix ({len(paris_mix)})"
+        sec_opts.append(sec_mix)
+    else:
+        sec_mix = ""
+    sec_opts.append(sec_fwd)
+
+    chosen = st.radio("Section Stats", sec_opts, horizontal=True, label_visibility="collapsed", key="stats_perso_section")
+
+    if chosen == sec_ia:
+        _render_block("🤖 Performance des Algorithmes IA" if fr else "🤖 AI Algorithms Performance", paris_ia, cap_dep, show_motors=True, fr=fr, key_prefix="ia")
+    elif chosen == sec_hu:
+        _render_block("👤 Performance des Paris Humains" if fr else "👤 Manual Bets Performance", paris_hu, cap_dep, show_motors=False, fr=fr, key_prefix="hu")
+    elif sec_mix and chosen == sec_mix:
         _render_block("🎫 Combinés Mixtes (IA + Humain)" if fr else "🎫 Mixed Accumulators (AI + Manual)", paris_mix, cap_dep, show_motors=False, fr=fr, key_prefix="mix")
+    else:
+        try:
+            render_forward_scoreboard(fr=fr)
+        except Exception as e:
+            st.error(f"Erreur Forward-Test : {e}")
