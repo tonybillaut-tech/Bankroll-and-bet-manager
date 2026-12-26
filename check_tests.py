@@ -23,6 +23,7 @@ def check_files_and_modules(fr: bool) -> list:
         ("bt_tournoi.py", ("def render_tournoi", "render_tr_step1_models(", "render_tr_step3_results(")),
         ("bt_tournoi_wizard.py", ("def render_tr_step1_models", "def render_tr_step2_arena", "def render_tr_step3_results")),
         ("moteur_fetch.py", ("def fetch_csv_tier", "def fetch_fd_live", "def attach_csv_odds")),
+        ("club_site_bot.py", ("def fetch_clubs_official_df", "def _find_club_website")),
         ("federation_bot.py", ("def fetch_federation_official_df", "def _discover_official_domain")),
         ("federation_parse.py", ("def parse_ics_matches", "def parse_dated_html_matches")),
         ("data_quality_guard.py", ("def audit_match_df",)),
@@ -59,7 +60,7 @@ def check_files_and_modules(fr: bool) -> list:
         "hof_view", "stats_perso", "stats_contrarian", "stats_tables", "panier_clean",
         "ana_blocks", "ana_view", "ana_refine", "ana_wizard",
         "bt_tournoi", "bt_tournoi_wizard", "moteur_fetch",
-        "federation_bot", "federation_parse", "data_quality_guard", "csv_builder_bot",
+        "club_site_bot", "federation_bot", "federation_parse", "data_quality_guard", "csv_builder_bot",
         "bk_view", "tony_v2", "genesis_core", "symbolic_gp",
         "ocr_mobile_pad", "ui_sound", "oracle", "i18n",
     )
@@ -116,7 +117,7 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     out.append(("📡 Flux Matchs & Bankroll" if fr else "📡 Match Feed & Bankroll", ok_df, f"{len(df_t)} matchs • Cap: {c_bef:.2f} €" if ok_df else str(err)))
 
     if ok_df:
-        eqs = sorted(set(df_t["HomeTeam"]).union(set(df_t["AwayTeam"])) )
+        eqs = sorted(set(df_t["HomeTeam"]).union(set(df_t["AwayTeam"])))
         dg, qc, ac = v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params")
         tested = []
         engines = (
