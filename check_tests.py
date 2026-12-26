@@ -142,4 +142,3 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     ok_ocr = m_ok and f_ok and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem
     out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
     return out
-
