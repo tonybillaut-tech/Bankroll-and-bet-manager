@@ -1,5 +1,6 @@
 import unicodedata
 import pandas as pd
+from club_site_bot import fetch_clubs_official_df
 from data_quality_guard import audit_match_df
 from federation_bot import fetch_federation_official_df
 from sportsdb_bot import auto_fetch_sportsdb_df
@@ -47,6 +48,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
     diags = []
 
     sources = [
+        ("Sites Clubs", fetch_clubs_official_df),
         ("Fédération", fetch_federation_official_df),
         ("OpenFootball/SDB", auto_fetch_sportsdb_df),
         ("Wikipédia", fetch_wiki_league_df),
@@ -67,8 +69,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
 
             diags.append(f"{src_tag}: {rep['summary']}")
             if rep["valid"]:
-                # Priorité immédiate si source officielle fiable (>= 80) et volume suffisant
-                if src_tag == "Fédération" and rep["score"] >= 80 and len(clean_df) >= 15:
+                if src_tag in ("Sites Clubs", "Fédération") and rep["score"] >= 80 and len(clean_df) >= 12:
                     return clean_df, f"{lg_lbl} ({rep['summary']})"
                 candidates.append((rep["score"], len(clean_df), clean_df, f"{lg_lbl} ({rep['summary']})"))
         except Exception as e:
