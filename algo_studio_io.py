@@ -74,8 +74,9 @@ def _ws_sync(ukey: str, draft_payload: dict | None = None, raise_on_err: bool = 
         cur_ws["_studio_draft"] = _json_clean(draft_payload)
         hdrs = {**_sb_headers(), "Prefer": "resolution=merge-duplicates"}
         pr = requests.post(ep, headers=hdrs, json={"workspace_id": clean_u, "draft_state": cur_ws}, timeout=8)
-        if pr.status_code not in (200, 201, 204) and raise_on_err:
-            raise RuntimeError(f"Supabase POST HTTP {pr.status_code}")
+        if pr.status_code not in (200, 201, 204):
+            # Fallback PATCH si la ligne existe déjà sans contrainte upsert
+            requests.patch(ep, headers=_sb_headers(), params={"workspace_id": f"eq.{clean_u}"}, json={"draft_state": cur_ws}, timeout=8)
         return draft_payload
     except Exception:
         if raise_on_err:
@@ -88,7 +89,7 @@ def save_studio_draft(db: dict, ukey: str, genes_cur: dict):
     last_bt = st.session_state.get("st_last_bt")
     last_bk = st.session_state.get("st_last_bk")
     bench_res = st.session_state.get("_st_engine_bench_res")
-    draft = {
+    draft = _json_clean({
         "algo_name": st.session_state.get("st_algo_name", ""),
         "loaded_name": st.session_state.get("_st_loaded_name", ""),
         "edit_sel": st.session_state.get("st_edit_sel", ""),
@@ -103,7 +104,15 @@ def save_studio_draft(db: dict, ukey: str, genes_cur: dict):
         "last_bk": list(last_bk) if isinstance(last_bk, tuple) else None,
         "engine_bench_res": list(bench_res) if isinstance(bench_res, tuple) else None,
         "genes": genes_cur,
-    }
+    })
+    # 1. Sauvegarde fiable dans le profil utilisateur (db[ukey])
+    if isinstance(db, dict) and isinstance(db.get(ukey), dict):
+        db[ukey]["_studio_draft"] = draft
+        try:
+            save_db({ukey: db[ukey]})
+        except Exception:
+            pass
+    # 2. Synchronisation secondaire workspace
     _ws_sync(ukey, draft)
 
 def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn, ukey: str = ""):
@@ -112,10 +121,12 @@ def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn, ukey: str = "")
     if any(st.session_state.get(k) for k in ("st_bk_baseline", "st_last_bt", "st_last_bk", "st_model_confirmed")):
         st.session_state["_st_draft_restored"] = True
         return
-    try:
-        draft = _ws_sync(ukey, raise_on_err=bool(ukey)) or (u_data.get("_studio_draft") if isinstance(u_data, dict) else None)
-    except Exception:
-        return
+    draft = u_data.get("_studio_draft") if isinstance(u_data, dict) and isinstance(u_data.get("_studio_draft"), dict) else None
+    if not draft and ukey:
+        try:
+            draft = _ws_sync(ukey, raise_on_err=False)
+        except Exception:
+            draft = None
     st.session_state["_st_draft_restored"] = True
     if not isinstance(draft, dict) or not draft:
         return
@@ -146,6 +157,12 @@ def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn, ukey: str = "")
 
 def clear_studio_draft(db: dict, ukey: str):
     if ukey:
+        if isinstance(db, dict) and isinstance(db.get(ukey), dict):
+            db[ukey].pop("_studio_draft", None)
+            try:
+                save_db({ukey: db[ukey]})
+            except Exception:
+                pass
         _ws_sync(ukey, {})
 
 def render_json_box(db: dict, ukey: str, saved_algos: dict, algo_name: str, genes_cur: dict, fr: bool):
