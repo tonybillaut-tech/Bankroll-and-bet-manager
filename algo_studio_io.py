@@ -1,9 +1,10 @@
 import base64
 import json
-import requests
 import streamlit as st
-from database import save_db, SUPABASE_URL, _sb_headers
+from database import save_db
 from custom_algo import DEFAULT_GENES, FORMULA_LABELS
+
+_DRAFT_KEY = "__draft__"
 
 _GENE_BOUNDS = {
     "window": (3, 30, int),
@@ -48,40 +49,24 @@ def mobile_download_link(raw_str: str, filename: str, label: str, mime: str = "t
     href = f"data:{mime};charset=utf-8;base64,{b64}"
     st.markdown(f'<a href="{href}" download="{filename}" style="display:block;text-align:center;padding:0.55rem 1rem;background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:0.5rem;text-decoration:none;font-weight:600;margin-bottom:0.5rem;">{label}</a>', unsafe_allow_html=True)
 
-def persist_custom_algos(db: dict, ukey: str, saved_algos: dict):
-    st.session_state["_local_custom_algos"] = saved_algos
-    if ukey and isinstance(db.get(ukey), dict):
-        db[ukey]["custom_algos"] = saved_algos
-        save_db({ukey: db[ukey]})
+def _get_full_custom_algos(db: dict, ukey: str) -> dict:
+    base = {}
+    if isinstance(db, dict) and isinstance(db.get(ukey), dict):
+        base.update(db[ukey].get("custom_algos") or {})
+    if isinstance(st.session_state.get("_local_custom_algos"), dict):
+        base.update(st.session_state["_local_custom_algos"])
+    if "_st_saved_draft" in st.session_state and isinstance(st.session_state["_st_saved_draft"], dict):
+        base[_DRAFT_KEY] = st.session_state["_st_saved_draft"]
+    return base
 
-def _ws_sync(ukey: str, draft_payload: dict | None = None, raise_on_err: bool = False) -> dict:
-    clean_u = str(ukey or "").strip().lower()
-    if not clean_u or not SUPABASE_URL:
-        return {}
-    ep = f"{SUPABASE_URL}/rest/v1/user_workspace"
-    try:
-        r = requests.get(ep, headers=_sb_headers(), params={"workspace_id": f"eq.{clean_u}", "select": "draft_state"}, timeout=8)
-        if r.status_code != 200:
-            if raise_on_err:
-                raise RuntimeError(f"Supabase GET HTTP {r.status_code}")
-            return {}
-        rows = r.json() or []
-        cur_ws = (rows[0].get("draft_state") or {}) if rows else {}
-        if not isinstance(cur_ws, dict):
-            cur_ws = {}
-        if draft_payload is None:
-            return cur_ws.get("_studio_draft") or {}
-        cur_ws["_studio_draft"] = _json_clean(draft_payload)
-        hdrs = {**_sb_headers(), "Prefer": "resolution=merge-duplicates"}
-        pr = requests.post(ep, headers=hdrs, json={"workspace_id": clean_u, "draft_state": cur_ws}, timeout=8)
-        if pr.status_code not in (200, 201, 204):
-            # Fallback PATCH si la ligne existe déjà sans contrainte upsert
-            requests.patch(ep, headers=_sb_headers(), params={"workspace_id": f"eq.{clean_u}"}, json={"draft_state": cur_ws}, timeout=8)
-        return draft_payload
-    except Exception:
-        if raise_on_err:
-            raise
-        return {}
+def persist_custom_algos(db: dict, ukey: str, saved_algos: dict):
+    full = dict(saved_algos)
+    if isinstance(st.session_state.get("_st_saved_draft"), dict) and st.session_state["_st_saved_draft"]:
+        full[_DRAFT_KEY] = st.session_state["_st_saved_draft"]
+    st.session_state["_local_custom_algos"] = {k: v for k, v in full.items() if k != _DRAFT_KEY}
+    if ukey and isinstance(db, dict) and isinstance(db.get(ukey), dict):
+        db[ukey]["custom_algos"] = full
+        save_db({ukey: db[ukey]})
 
 def save_studio_draft(db: dict, ukey: str, genes_cur: dict):
     if not ukey:
@@ -105,15 +90,15 @@ def save_studio_draft(db: dict, ukey: str, genes_cur: dict):
         "engine_bench_res": list(bench_res) if isinstance(bench_res, tuple) else None,
         "genes": genes_cur,
     })
-    # 1. Sauvegarde fiable dans le profil utilisateur (db[ukey])
+    st.session_state["_st_saved_draft"] = draft
     if isinstance(db, dict) and isinstance(db.get(ukey), dict):
-        db[ukey]["_studio_draft"] = draft
+        full = _get_full_custom_algos(db, ukey)
+        full[_DRAFT_KEY] = draft
+        db[ukey]["custom_algos"] = full
         try:
             save_db({ukey: db[ukey]})
         except Exception:
             pass
-    # 2. Synchronisation secondaire workspace
-    _ws_sync(ukey, draft)
 
 def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn, ukey: str = ""):
     if st.session_state.get("_st_draft_restored"):
@@ -121,15 +106,12 @@ def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn, ukey: str = "")
     if any(st.session_state.get(k) for k in ("st_bk_baseline", "st_last_bt", "st_last_bk", "st_model_confirmed")):
         st.session_state["_st_draft_restored"] = True
         return
-    draft = u_data.get("_studio_draft") if isinstance(u_data, dict) and isinstance(u_data.get("_studio_draft"), dict) else None
-    if not draft and ukey:
-        try:
-            draft = _ws_sync(ukey, raise_on_err=False)
-        except Exception:
-            draft = None
+    raw_ca = (u_data.get("custom_algos") or {}) if isinstance(u_data, dict) else {}
+    draft = raw_ca.get(_DRAFT_KEY) if isinstance(raw_ca, dict) else None
     st.session_state["_st_draft_restored"] = True
     if not isinstance(draft, dict) or not draft:
         return
+    st.session_state["_st_saved_draft"] = draft
     for k_s, k_d in (("st_algo_name", "algo_name"), ("_st_loaded_name", "loaded_name"), ("st_edit_sel", "edit_sel"), ("st_eval_mode", "eval_mode"), ("st_test_lig", "test_lig")):
         if draft.get(k_d):
             st.session_state[k_s] = draft[k_d]
@@ -156,14 +138,15 @@ def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn, ukey: str = "")
         apply_genes_fn(_sanitize_genes(draft["genes"]))
 
 def clear_studio_draft(db: dict, ukey: str):
-    if ukey:
-        if isinstance(db, dict) and isinstance(db.get(ukey), dict):
-            db[ukey].pop("_studio_draft", None)
-            try:
-                save_db({ukey: db[ukey]})
-            except Exception:
-                pass
-        _ws_sync(ukey, {})
+    st.session_state.pop("_st_saved_draft", None)
+    if ukey and isinstance(db, dict) and isinstance(db.get(ukey), dict):
+        full = dict(db[ukey].get("custom_algos") or {})
+        full.pop(_DRAFT_KEY, None)
+        db[ukey]["custom_algos"] = full
+        try:
+            save_db({ukey: db[ukey]})
+        except Exception:
+            pass
 
 def render_json_box(db: dict, ukey: str, saved_algos: dict, algo_name: str, genes_cur: dict, fr: bool):
     with st.expander("📤 Exporter ou Importer un algorithme (.json)" if fr else "📤 Export or Import an algorithm (.json)"):
