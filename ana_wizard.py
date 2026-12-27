@@ -2,6 +2,7 @@ import streamlit as st
 from database import save_db
 from ana_core import pick_opt, eval_match
 from ana_algo_picker import select_analysis_algo
+from ana_ui import render_match_banner
 import ana_view
 
 def render_ana_step1_match(eqs: list, fr: bool):
@@ -22,12 +23,14 @@ def render_ana_step1_match(eqs: list, fr: bool):
 def render_ana_step2_odds(db: dict, user: str, u: dict, is_pro: bool, essai: int, df, v4c: dict, code_fd: str, ligue: str, eq1: str, eq2: str, custom_algos: dict, fr: bool):
     with st.container(border=True):
         st.markdown(f"**2️⃣ {'Étape 2/3 • Cotes & Moteur IA' if fr else 'Step 2/3 • Odds & AI Engine'}**")
-        st.caption(f"⚽ **{eq1}** vs **{eq2}** ({ligue})")
+        kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
+        ko_prev = str(st.session_state.get("_keep_kickoff", "") or "").strip()
+        render_match_banner(ligue, eq1, eq2, cotes=(kc1, kcn, kc2), kickoff=ko_prev)
+
         algo = select_analysis_algo(ligue, v4c, custom_algos, is_pro, fr)
         st.session_state["_ana_last_lig"], st.session_state["ana_moteur"] = ligue, algo
 
-        kc1, kcn, kc2 = st.session_state.get("_keep_cotes", (None, None, None))
-        st.session_state.setdefault("ana_ko_in", str(st.session_state.get("_keep_kickoff", "") or ""))
+        st.session_state.setdefault("ana_ko_in", ko_prev)
         with st.form(f"ana_form_{code_fd}_{eq1}_{eq2}", clear_on_submit=False):
             k1, kn, k2 = st.columns(3)
             c1_b = k1.number_input("Cote 1", 1.01, 50.0, value=kc1, placeholder="2.10", step=0.05)
@@ -51,7 +54,7 @@ def render_ana_step2_odds(db: dict, user: str, u: dict, is_pro: bool, essai: int
                 db[user] = u
                 save_db(db)
             t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params"), v4c)
-            st.session_state["last_ana"] = {"eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_final, "moteur": algo, "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
+            st.session_state["last_ana"] = {"ligue": ligue, "eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_final, "moteur": algo, "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
             st.session_state["ana_step"] = 3
             st.rerun()
 
