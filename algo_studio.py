@@ -24,23 +24,16 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     if is_running:
         poll_studio_job(fr, ukey=ukey)
 
-    # Restauration automatique de l'étape après reconnexion mobile / job en arrière-plan
-    algo_name_restored = str(st.session_state.get("st_algo_name") or "").strip()
-    if algo_name_restored and (
-        is_running
-        or had_flash
-        or st.session_state.get("st_last_opt") is not None
-        or st.session_state.get("st_last_bk") is not None
-    ):
-        st.session_state["st_model_confirmed"] = True
-        if int(st.session_state.get("st_wizard_step", 0)) == 0:
-            # Si une optimisation B est déjà faite -> Étape 3, sinon Étape 2 ou 1
-            if st.session_state.get("st_last_opt") is not None:
+    # Restauration automatique du modèle et de l'étape après reconnexion mobile
+    if is_running or had_flash or st.session_state.get("_st_need_draft_save"):
+        if str(st.session_state.get("st_algo_name") or "").strip():
+            st.session_state["st_model_confirmed"] = True
+        cur_step = int(st.session_state.get("st_wizard_step", 0))
+        if st.session_state.get("_st_need_draft_save") and cur_step < 3:
+            if st.session_state.get("st_bk_baseline") is not None and cur_step >= 2:
                 st.session_state["st_wizard_step"] = 3
-            elif st.session_state.get("st_last_bk") is not None:
-                st.session_state["st_wizard_step"] = 2
-            else:
-                st.session_state["st_wizard_step"] = 1
+            elif cur_step == 0:
+                st.session_state["st_wizard_step"] = 3 if st.session_state.get("st_bk_baseline") is not None else 2
 
     step = int(st.session_state.get("st_wizard_step", 0))
     if step > 0 and not st.session_state.get("st_model_confirmed"):
@@ -61,10 +54,9 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         render_candidate_banner(db, ukey, saved_algos, apply_genes_to_state, fr)
         algo_name, genes_cur, is_confirmed, opt_new = render_model_selector_and_confirm(db, ukey, saved_algos, is_running, fr)
         if is_confirmed:
-            # Si le modèle a déjà des résultats B ou A en mémoire, reprendre à l'étape avancée
-            if st.session_state.get("st_last_opt") is not None:
+            if st.session_state.get("st_bk_baseline") is not None and int(st.session_state.get("st_wizard_step", 0)) >= 2:
                 st.session_state["st_wizard_step"] = 3
-            elif st.session_state.get("st_last_bk") is not None:
+            elif st.session_state.get("st_bk_baseline") is not None:
                 st.session_state["st_wizard_step"] = 2
             else:
                 st.session_state["st_wizard_step"] = 1
