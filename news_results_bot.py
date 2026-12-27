@@ -9,17 +9,22 @@ import pandas as pd
 import streamlit as st
 from news_results_parser import norm_txt, extract_scores_from_headline, unify_team_aliases
 
-_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/2.3 (Universal Sports RSS Parser)"}
+_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/2.4 (Universal Sports RSS Parser)"}
 
 _REGION_LOCALES = [
     (("portug", "chaves", "torreense", "benfica", "porto", "sporting", "braga", "guimaraes", "boavista", "famalicao", "estoril", "arouca", "moreirense", "farense", "gil vicente", "rio ave", "vizela", "tondela", "maritimo", "leixoes", "penafiel", "feirense", "mafra", "alverca", "felgueiras", "oliveirense", "portimonense", "academico", "leiria"), ("pt-PT", "PT", "PT:pt-150")),
+    (("maroc", "botola", "casablanca", "rabat", "tanger", "berkane", "jadidi", "jadida", "wydad", "raja", "agadir", "fes", "tetouan", "safi", "meknes", "alger", "tunisie", "tunis", "afrique", "senegal", "cote d ivoire"), ("fr-MA", "MA", "MA:fr")),
     (("austral", "melbourne", "sydney", "adelaide", "auckland", "perth", "brisbane", "new zealand"), ("en-AU", "AU", "AU:en")),
-    (("maroc", "botola", "casablanca", "rabat", "tanger", "berkane", "agadir", "alger", "tunisie", "tunis", "afrique", "senegal", "cote d ivoire"), ("fr-MA", "MA", "MA:fr")),
     (("saudi", "arabie", "riyadh", "hilal", "nassr", "ittihad", "ahli", "emirats", "eau", "uae", "dubai", "abu dhabi", "qatar", "doha"), ("en-AE", "AE", "AE:en")),
     (("colomb", "bogota", "medellin", "chili", "chile", "santiago", "perou", "peru", "lima", "argentin", "boca", "river", "mexi", "liga mx"), ("es-419", "AR", "AR:es-419")),
     (("bresil", "brazil", "brasileirao", "flamengo", "palmeiras", "corinthians", "sao paulo"), ("pt-BR", "BR", "BR:pt-419")),
     (("japon", "japan", "j league", "tokyo", "osaka", "coree", "korea", "k league", "seoul"), ("en-SG", "SG", "SG:en")),
 ]
+
+_TEAM_QUERY_EXPANSIONS = {
+    "difaa hassani el jadidi": '"Difaa El Jadida" OR "DHJ" OR "El Jadida"',
+    "rsb berkane": '"RS Berkane" OR "Renaissance Berkane" OR "RSB Berkane"',
+}
 
 def _pick_locales(hint_blob: str) -> list[tuple[str, str, str]]:
     low = norm_txt(hint_blob)
@@ -63,15 +68,19 @@ def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "")
     hint_clean = str(league_hint or "").strip()
     locales = _pick_locales(f"{hint_clean} {home_team} {away_team}")
     is_pt = any(loc[0].startswith("pt") for loc in locales)
+    is_ma = any(loc[1] == "MA" for loc in locales)
 
-    kw_res = "resultado OR resumo OR jornada OR vence OR empata OR perde OR zerozero" if is_pt else "result OR score OR resultat OR resultado"
+    kw_res = "resultado OR resumo OR jornada OR vence OR empata OR perde OR zerozero" if is_pt else ("resultat OR score OR botola OR journee OR bat" if is_ma else "result OR score OR resultat OR resultado")
     queries = []
     for tm in (home_team, away_team):
-        if str(tm or "").strip():
-            queries.append(f'"{tm.strip()}" ({kw_res})')
+        clean_tm = str(tm or "").strip()
+        if clean_tm:
+            q_tm = _TEAM_QUERY_EXPANSIONS.get(norm_txt(clean_tm), f'"{clean_tm}"')
+            queries.append(f"({q_tm}) ({kw_res})")
     if is_pt:
-        queries.append(f'"{away_team.strip()}" ("Liga Portugal 2" OR "Segunda Liga" OR zerozero)')
         queries.append('"Liga Portugal 2" (jornada OR resultado OR resumo)')
+    elif is_ma:
+        queries.append('"Botola Pro" (resultat OR score OR journee)')
     elif hint_clean:
         queries.append(f'"{hint_clean}" ({kw_res})')
 
@@ -92,9 +101,23 @@ def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "")
 
     df = pd.DataFrame(rows)
     df = unify_team_aliases(df, home_team, away_team)
+    df = df[df["Date"].astype(str).str.match(r"^\d{4}-\d{2}-\d{2}$")]
     df = df.drop_duplicates(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).sort_values("Date").reset_index(drop=True)
+
+    # Équilibrer si un club sur-représenté (ex: coupes continentales) crée un écart > 10 matchs
+    c_home = int((df["HomeTeam"] == home_team).sum() + (df["AwayTeam"] == home_team).sum())
+    c_away = int((df["HomeTeam"] == away_team).sum() + (df["AwayTeam"] == away_team).sum())
+    if c_home >= 4 and c_away > c_home + 10:
+        mask_away = (df["HomeTeam"] == away_team) | (df["AwayTeam"] == away_team)
+        keep_away = df[mask_away].tail(c_home + 6)
+        df = pd.concat([df[~mask_away], keep_away]).sort_values("Date").reset_index(drop=True)
+    elif c_away >= 4 and c_home > c_away + 10:
+        mask_home = (df["HomeTeam"] == home_team) | (df["AwayTeam"] == home_team)
+        keep_home = df[mask_home].tail(c_away + 6)
+        df = pd.concat([df[~mask_home], keep_home]).sort_values("Date").reset_index(drop=True)
 
     lbl = f"Presse Sportive RSS ({hint_clean or home_team})"
     df.attrs["source"] = lbl
     df.attrs["last_date"] = str(df["Date"].iloc[-1]) if len(df) > 0 else ""
     return df, lbl
+
