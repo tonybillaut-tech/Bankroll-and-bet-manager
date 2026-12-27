@@ -2,6 +2,7 @@ import streamlit as st
 from database import save_db
 from ana_core import pick_opt, eval_match
 from ana_algo_picker import select_analysis_algo
+from ana_draft import save_ana_draft, clear_ana_draft
 from ana_ui import render_match_banner
 import ana_view
 
@@ -56,6 +57,7 @@ def render_ana_step2_odds(db: dict, user: str, u: dict, is_pro: bool, essai: int
             t1, tn, t2, l1, l2, q_info = eval_match(algo, df, eq1, eq2, float(c1_b), float(cn_b), float(c2_b), v4c.get("darwin_genes"), v4c.get("quant_params"), v4c.get("apex_params"), v4c)
             st.session_state["last_ana"] = {"ligue": ligue, "eq1": eq1, "eq2": eq2, "code": code_fd, "kickoff": ko_final, "moteur": algo, "t1": t1, "tn": tn, "t2": t2, "l1": l1, "l2": l2, "c1": float(c1_b), "cn": float(cn_b), "c2": float(c2_b), "dnb": dnb, "q_info": q_info}
             st.session_state["ana_step"] = 3
+            save_ana_draft(db, user, u)
             st.rerun()
 
 def render_ana_step3_verdict(db: dict, user: str, u: dict, cap: float, is_pro: bool, r_pct: float, dd_m: float, df, v4c: dict, code_fd: str, res: dict, fr: bool):
@@ -66,4 +68,6 @@ def render_ana_step3_verdict(db: dict, user: str, u: dict, cap: float, is_pro: b
         st.session_state.pop("_keep_cotes", None)
         st.session_state.pop("_keep_kickoff", None)
         st.session_state["ana_step"] = 1
+        clear_ana_draft(db, user, u)
         st.rerun()
+
