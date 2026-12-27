@@ -113,7 +113,10 @@ def finalize_studio_job_if_done(fr: bool, ukey: str = ""):
             if isinstance(res.get("auto_base"), dict) and res["auto_base"].get("valid_matches", 0) > 0:
                 st.session_state["st_bk_baseline"] = res["auto_base"]
             st.session_state.pop("st_last_bk", None)
+            st.session_state.pop("_st_engine_bench_res", None)
             st.session_state["st_algo_name"] = res["name"]
+            st.session_state["st_model_confirmed"] = True
+            st.session_state["_st_confirmed_name"] = res["name"]
             apply_genes_to_state(res["best_g"])
             st.session_state["st_last_bt"] = (res["lig"], res["oos_r"])
             st.session_state["st_wizard_step"] = 2
@@ -123,10 +126,16 @@ def finalize_studio_job_if_done(fr: bool, ukey: str = ""):
             st.session_state["st_bk_baseline"] = res["bk_res"]
             st.session_state.pop("st_last_bk", None)
             st.session_state.pop("st_last_bt", None)
+            st.session_state.pop("_st_engine_bench_res", None)
+            st.session_state["st_model_confirmed"] = True
             st.session_state["st_wizard_step"] = 1
             st.session_state["_st_need_draft_save"] = True
         elif jtype in ("bk_val", "sa_val"):
             st.session_state["st_last_bk"] = (res["name"], res["bk_res"])
+            st.session_state.pop("_st_engine_bench_res", None)
+            st.session_state["st_algo_name"] = res["name"]
+            st.session_state["st_model_confirmed"] = True
+            st.session_state["_st_confirmed_name"] = res["name"]
             st.session_state["st_wizard_step"] = 3
             st.session_state["_st_need_draft_save"] = True
 
