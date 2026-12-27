@@ -4,9 +4,7 @@ from club_site_bot import fetch_clubs_official_df
 from data_quality_guard import audit_match_df
 from federation_bot import fetch_federation_official_df
 from news_results_bot import fetch_news_results_df
-from sofascore_bot import fetch_sofascore_df
 from sportsdb_bot import auto_fetch_sportsdb_df
-from wiki_league_bot import fetch_wiki_league_df
 
 def _norm_key(name: str) -> str:
     s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii")
@@ -51,12 +49,10 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
     diags = []
 
     sources = [
-        ("SofaScore", fetch_sofascore_df),
         ("Sites Clubs", fetch_clubs_official_df),
         ("Fédération", fetch_federation_official_df),
         ("OpenFootball/SDB", auto_fetch_sportsdb_df),
         ("Presse RSS", fetch_news_results_df),
-        ("Wikipédia", fetch_wiki_league_df),
     ]
 
     for src_tag, fetcher in sources:
@@ -67,8 +63,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
                 if lg_lbl:
                     diags.append(f"{src_tag}: {lg_lbl}")
                 continue
-            if src_tag != "Wikipédia":
-                dated_dfs.append((src_tag, lg_lbl, clean_df))
+            dated_dfs.append((src_tag, lg_lbl, clean_df))
             rep = audit_match_df(clean_df, home_team=home_team, away_team=away_team, source_name=src_tag)
             clean_df.attrs["quality_score"] = rep["score"]
             clean_df.attrs["quality_summary"] = rep["summary"]
@@ -78,13 +73,12 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
 
             diags.append(f"{src_tag}: {rep['summary']}")
             if rep["valid"]:
-                if src_tag in ("SofaScore", "Sites Clubs", "Fédération", "OpenFootball/SDB") and rep["score"] >= 85 and len(clean_df) >= 15:
+                if src_tag in ("Sites Clubs", "Fédération", "OpenFootball/SDB") and rep["score"] >= 85 and len(clean_df) >= 15:
                     return clean_df, f"{lg_lbl} ({rep['summary']})"
                 candidates.append((rep["score"], len(clean_df), clean_df, f"{lg_lbl} ({rep['summary']})"))
         except Exception as e:
             diags.append(f"{src_tag}: err ({e})")
 
-    # Si plusieurs sources datées partielles existent (ex: TheSportsDB 15 matchs + Presse RSS), on les fusionne
     if len(dated_dfs) >= 2:
         merged_df = _clean_match_df(pd.concat([d[2] for d in dated_dfs], ignore_index=True))
         rep_m = audit_match_df(merged_df, home_team=home_team, away_team=away_team, source_name="Fusion Datée")
