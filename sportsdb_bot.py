@@ -36,6 +36,22 @@ _LEAGUE_HINTS = {
     "segunda liga": ("4388", "Portuguese Segunda Liga"),
     "portugal 2": ("4388", "Portuguese Segunda Liga"),
     "ligapro": ("4388", "Portuguese Segunda Liga"),
+    "chaves": ("4388", "Portuguese Segunda Liga"),
+    "torreense": ("4388", "Portuguese Segunda Liga"),
+    "penafiel": ("4388", "Portuguese Segunda Liga"),
+    "feirense": ("4388", "Portuguese Segunda Liga"),
+    "tondela": ("4388", "Portuguese Segunda Liga"),
+    "maritimo": ("4388", "Portuguese Segunda Liga"),
+    "marítimo": ("4388", "Portuguese Segunda Liga"),
+    "leixoes": ("4388", "Portuguese Segunda Liga"),
+    "leixões": ("4388", "Portuguese Segunda Liga"),
+    "mafra": ("4388", "Portuguese Segunda Liga"),
+    "oliveirense": ("4388", "Portuguese Segunda Liga"),
+    "vizela": ("4388", "Portuguese Segunda Liga"),
+    "portimonense": ("4388", "Portuguese Segunda Liga"),
+    "felgueiras": ("4388", "Portuguese Segunda Liga"),
+    "alverca": ("4388", "Portuguese Segunda Liga"),
+    "academico viseu": ("4388", "Portuguese Segunda Liga"),
 }
 
 def _resolve_alias(team_name: str) -> str:
@@ -67,7 +83,7 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
     except Exception:
         pass
 
-    hint_low = str(league_hint or "").strip().lower()
+    hint_low = f"{league_hint} {home_team} {away_team}".strip().lower()
     lid_c, lname_c = next((v for k, v in _LEAGUE_HINTS.items() if k in hint_low), (None, None))
     if not lid_c:
         lid_c, lname_c = search_league_by_country(league_hint)
@@ -77,10 +93,10 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
     valid_tids = {str(tm["idTeam"]) for tm in (t1, t2) if isinstance(tm, dict) and tm.get("idTeam")}
 
     cand_lids = []
-    for lid_try in ((t1 or {}).get("idLeague"), (t2 or {}).get("idLeague"), lid_c):
+    for lid_try in (lid_c, (t1 or {}).get("idLeague"), (t2 or {}).get("idLeague")):
         if lid_try and str(lid_try) not in cand_lids:
             cand_lids.append(str(lid_try))
-    league_name = (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or lname_c or "TheSportsDB"
+    league_name = lname_c or (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or "TheSportsDB"
 
     raw_events = []
     for lid in cand_lids[:2]:
@@ -142,4 +158,3 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
     df.attrs["source"] = f"TheSportsDB ({league_name})"
     df.attrs["last_date"] = str(df["Date"].iloc[-1])
     return df, league_name
-
