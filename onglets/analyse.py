@@ -3,6 +3,7 @@ from database import load_db
 from moteur import CHAMPIONNATS, get_cap
 from ana_cup import render_cup
 import ana_blocks, ana_view
+from ana_draft import restore_ana_draft_if_needed, save_ana_draft, clear_ana_draft
 from ana_sdb import load_league_and_bot_ui, try_sportsdb_fallback
 from ana_ui import inject_analyse_css, format_match_summary
 from ana_wizard import render_ana_step1_match, render_ana_step2_odds, render_ana_step3_verdict
@@ -35,15 +36,18 @@ def _resolve_user(db, args):
     is_pro = bool(is_pro_f or st.session_state.get("is_pro") or st.session_state.get("is_vip") or u_pro or user.lower() == "frexitony")
     return user, u, is_pro, (cap_arg if cap_arg is not None else get_cap(u)), int(u.get("essai", 0))
 
-def _reset_to_step1():
+def _reset_to_step1(db=None, user="", u=None):
     for k in ("last_ana", "_keep_cotes", "_keep_kickoff", "_ocr_msg"):
         st.session_state.pop(k, None)
     st.session_state["ana_step"] = 1
+    if db and user:
+        clear_ana_draft(db, user, u or {})
 
 def render_analyse(*args):
     importlib.reload(ana_blocks); importlib.reload(ana_view)
     fr, db = (get_lang() == "fr"), load_db()
     user, u, is_pro, cap, essai = _resolve_user(db, args)
+    restore_ana_draft_if_needed(db, user, u)
     r_pct, (dd_m, dd_s) = float(st.session_state.get("risque_max", u.get("risque_max") or 5.0)), _dd_factor(u)
     inject_analyse_css()
     if (flash := st.session_state.pop("flash_msg", None)): st.toast(flash, icon="✅"); st.success(flash)
@@ -76,9 +80,10 @@ def render_analyse(*args):
         c_back, c_new, c_prog = st.columns([1, 1.3, 2.2], vertical_alignment="center")
         if c_back.button("← Retour" if fr else "← Back", key="ana_wiz_back", use_container_width=True):
             st.session_state["ana_step"] = step - 1
+            save_ana_draft(db, user, u)
             st.rerun()
         if c_new.button("🔄 Nouvelle analyse" if fr else "🔄 New analysis", key="ana_wiz_reset", use_container_width=True):
-            _reset_to_step1()
+            _reset_to_step1(db, user, u)
             st.rerun()
         c_prog.progress(step / 3.0, text=f"{'Étape' if fr else 'Step'} **{step}/3**")
         ligue, df, v4c, code_fd, c_lbl = load_league_and_bot_ui(db, fr)
@@ -106,10 +111,12 @@ def render_analyse(*args):
                     pass
             if ok_fb:
                 st.session_state["ana_step"] = 2
+                save_ana_draft(db, user, u)
                 st.session_state["flash_msg"] = f"🌐 {format_match_summary(ocr_hint, ocr_t[0], ocr_t[1], cotes=c_ocr, kickoff=ko_ocr)}"; st.rerun()
             st.error(f"⚠️ **Fichier CSV introuvable** ({st.session_state.get('_sdb_last_diag', '')})." if fr else f"⚠️ **CSV file not found** ({st.session_state.get('_sdb_last_diag', '')}).")
         else:
             st.session_state["a_eq1"], st.session_state["a_eq2"], st.session_state["ana_step"] = m1, m2, 2
+            save_ana_draft(db, user, u)
             st.session_state["flash_msg"] = f"📸 {format_match_summary(ligue, m1, m2, cotes=c_ocr, kickoff=ko_ocr)}"; st.rerun()
 
     eq1 = st.session_state.get("a_eq1") or eqs[0]
@@ -125,7 +132,9 @@ def render_analyse(*args):
             res.setdefault("ligue", ligue)
             render_ana_step3_verdict(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res, fr)
         else:
-            _reset_to_step1()
+            _reset_to_step1(db, user, u)
             st.rerun()
+
+    save_ana_draft(db, user, u)
 
 def selftest(db: dict, user: str, fr: bool): return ("⚽ SelfTest Analyse & Manuel", len(CHAMPIONNATS) >= 30 and callable(scan_bookmaker_image), f"{len(CHAMPIONNATS)} ligues")
