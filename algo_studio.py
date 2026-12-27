@@ -11,9 +11,9 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Laboratoire IA" if fr else "### 🧬 AI Lab")
     restore_studio_draft_if_needed(u_data, apply_genes_to_state, ukey=ukey)
 
-    saved_algos = dict(u_data.get("custom_algos") or {})
+    saved_algos = {k: v for k, v in (u_data.get("custom_algos") or {}).items() if k != "__draft__"}
     if isinstance(st.session_state.get("_local_custom_algos"), dict):
-        saved_algos.update(st.session_state["_local_custom_algos"])
+        saved_algos.update({k: v for k, v in st.session_state["_local_custom_algos"].items() if k != "__draft__"})
 
     had_flash = bool(st.session_state.get("_st_flash"))
     if had_flash:
