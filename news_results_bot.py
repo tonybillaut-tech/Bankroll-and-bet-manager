@@ -1,26 +1,15 @@
-import difflib
 import html as html_lib
 import re
-import unicodedata
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote_plus
 import requests
 import pandas as pd
 import streamlit as st
+from news_results_parser import norm_txt, extract_scores_from_headline, unify_team_aliases
 
-_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/2.2 (Universal Sports RSS Parser)"}
-
-_NOISE_WORDS = (
-    "women", "feminin", "feminine", "femenino", "feminino", "ladies", "u21", "u19", "u23", "reserves",
-    "highlights", "report", "recap", "prediction", "predictions", "odds", "preview", "live", "stream",
-    "lineup", "lineups", "flashscore", "sofascore", "espn", "bbc", "skysports", "goalcom", "news", "watch",
-    "update", "updates", "table", "standings", "fixtures", "results", "score", "scores",
-    "resume", "compos", "composition", "pronostic", "pronostics", "cotes", "direct", "chaine", "heure",
-    "cronica", "alineaciones", "apuestas", "cuotas", "envivo", "palpites", "aovivo", "escalacao",
-    "antevisao", "onze", "onzas", "mercado", "transferencias", "relato", "direto", "classificacao",
-)
+_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/2.3 (Universal Sports RSS Parser)"}
 
 _REGION_LOCALES = [
     (("portug", "chaves", "torreense", "benfica", "porto", "sporting", "braga", "guimaraes", "boavista", "famalicao", "estoril", "arouca", "moreirense", "farense", "gil vicente", "rio ave", "vizela", "tondela", "maritimo", "leixoes", "penafiel", "feirense", "mafra", "alverca", "felgueiras", "oliveirense", "portimonense", "academico", "leiria"), ("pt-PT", "PT", "PT:pt-150")),
@@ -32,12 +21,8 @@ _REGION_LOCALES = [
     (("japon", "japan", "j league", "tokyo", "osaka", "coree", "korea", "k league", "seoul"), ("en-SG", "SG", "SG:en")),
 ]
 
-def _norm(txt: str) -> str:
-    s = unicodedata.normalize("NFKD", str(txt or "")).encode("ascii", "ignore").decode("ascii")
-    return " ".join(c for c in "".join(ch if ch.isalnum() or ch == " " else " " for ch in s.lower()).split())
-
 def _pick_locales(hint_blob: str) -> list[tuple[str, str, str]]:
-    low = _norm(hint_blob)
+    low = norm_txt(hint_blob)
     picked = []
     for kws, loc in _REGION_LOCALES:
         if any(k in low for k in kws) and loc not in picked:
@@ -46,29 +31,6 @@ def _pick_locales(hint_blob: str) -> list[tuple[str, str, str]]:
         if fallback not in picked:
             picked.append(fallback)
     return picked[:3]
-
-def _clean_team(raw: str) -> str:
-    s = html_lib.unescape(re.sub(r"<[^>]+>", " ", str(raw or ""))).strip()
-    s = re.sub(r"\.[a-z]{2,4}$", "", s, flags=re.I)
-    for sep in (" | ", " - ", " : ", " — ", " – ", " / "):
-        if sep in s:
-            s = s.split(sep)[-1].strip()
-    s = re.sub(
-        r"^(?:result|results|resultat|resultado|resultados|score|report|recap|resume|resumo|cronica|highlights|watch|live|direct|direto|ft|full time|line[\s-]*ups?|compos?|jornada\s*\d+|to|vs|v)\b\s*[:\-–]?\s*",
-        "", s, flags=re.I,
-    )
-    s = re.sub(r"^(?:gd|scu|ud|cd|ad|cf|fc|sc|sl|ac|as|us|rc|sd|cs)\s+", "", s, flags=re.I)
-    s = re.sub(r"\s+(?:fc|cf|sc|afc|utd|ac|as|us|rc|cd|ud|sd|sad|1932)$", "", s, flags=re.I)
-    return re.sub(r"\s+", " ", s).strip(" .-'|:")
-
-def _is_valid_club(name: str) -> bool:
-    low = _norm(name)
-    toks = low.split()
-    if len(low) < 3 or len(name) > 32 or name.isdigit() or len(toks) > 4:
-        return False
-    if "." in name or "http" in low or "www" in low:
-        return False
-    return not any(w in toks for w in _NOISE_WORDS)
 
 def _query_google_news_rss(query: str, hl: str, gl: str, ceid: str) -> list[tuple[datetime, str]]:
     host = "news.google." + "com"
@@ -96,73 +58,20 @@ def _query_google_news_rss(query: str, hl: str, gl: str, ceid: str) -> list[tupl
         pass
     return out
 
-def _extract_scores_from_headline(dt_pub: datetime, text: str) -> list[dict]:
-    found = []
-    pat_std = re.compile(r"([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,32})\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,32})")
-    pat_verb = re.compile(r"([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,28})\s+(?:vence|bate|derrota|goleia|empata\s+com|perde\s+com|bat|domine|vs\.?|[-–])\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,28})\s*[\(\[,]?\s*(\d{1,2})\s*[-–:]\s*(\d{1,2})\s*[\)\]]?")
-    match_dt = (dt_pub - timedelta(hours=12)).strftime("%Y-%m-%d")
-
-    for m in pat_std.finditer(text):
-        ht, at = _clean_team(m.group(1)), _clean_team(m.group(4))
-        hg, ag = int(m.group(2)), int(m.group(3))
-        if _is_valid_club(ht) and _is_valid_club(at) and _norm(ht) != _norm(at) and hg <= 10 and ag <= 10:
-            found.append({"Date": match_dt, "HomeTeam": ht, "AwayTeam": at, "FTHG": hg, "FTAG": ag, "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
-
-    if not found:
-        for m in pat_verb.finditer(text):
-            ht, at = _clean_team(m.group(1)), _clean_team(m.group(2))
-            hg, ag = int(m.group(3)), int(m.group(4))
-            if _is_valid_club(ht) and _is_valid_club(at) and _norm(ht) != _norm(at) and hg <= 10 and ag <= 10:
-                found.append({"Date": match_dt, "HomeTeam": ht, "AwayTeam": at, "FTHG": hg, "FTAG": ag, "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
-
-    return found
-
-def _unify_team_aliases(df: pd.DataFrame, home_team: str, away_team: str) -> pd.DataFrame:
-    teams = sorted(set(df["HomeTeam"]).union(set(df["AwayTeam"])))
-    canon = {}
-    for t in teams:
-        nt = _norm(t)
-        matched = next(
-            (c for c in canon.values() if difflib.SequenceMatcher(None, nt, _norm(c)).ratio() >= 0.72 or (len(nt) >= 5 and (nt in _norm(c) or _norm(c) in nt))),
-            None,
-        )
-        canon[t] = matched or t
-    df["HomeTeam"] = df["HomeTeam"].map(lambda x: canon.get(x, x))
-    df["AwayTeam"] = df["AwayTeam"].map(lambda x: canon.get(x, x))
-
-    teams_u = sorted(set(df["HomeTeam"]).union(set(df["AwayTeam"])))
-    for u_name in (home_team, away_team):
-        if u_name and u_name not in teams_u:
-            nu = _norm(u_name)
-            sub_match = next((c for c in teams_u if len(nu) >= 5 and (nu in _norm(c) or _norm(c) in nu)), None)
-            if sub_match:
-                df["HomeTeam"] = df["HomeTeam"].replace(sub_match, u_name)
-                df["AwayTeam"] = df["AwayTeam"].replace(sub_match, u_name)
-                continue
-            best_t, best_sc = max(
-                ((c, difflib.SequenceMatcher(None, nu, _norm(c)).ratio()) for c in teams_u),
-                key=lambda x: x[1],
-                default=("", 0.0),
-            )
-            if best_t and best_sc >= 0.55:
-                df["HomeTeam"] = df["HomeTeam"].replace(best_t, u_name)
-                df["AwayTeam"] = df["AwayTeam"].replace(best_t, u_name)
-    return df[df["HomeTeam"] != df["AwayTeam"]].reset_index(drop=True)
-
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
     hint_clean = str(league_hint or "").strip()
     locales = _pick_locales(f"{hint_clean} {home_team} {away_team}")
     is_pt = any(loc[0].startswith("pt") for loc in locales)
 
-    kw_res = "resultado OR resumo OR jornada OR vence OR empata OR perde" if is_pt else "result OR score OR resultat OR resultado"
+    kw_res = "resultado OR resumo OR jornada OR vence OR empata OR perde OR zerozero" if is_pt else "result OR score OR resultat OR resultado"
     queries = []
     for tm in (home_team, away_team):
         if str(tm or "").strip():
             queries.append(f'"{tm.strip()}" ({kw_res})')
     if is_pt:
+        queries.append(f'"{away_team.strip()}" ("Liga Portugal 2" OR "Segunda Liga" OR zerozero)')
         queries.append('"Liga Portugal 2" (jornada OR resultado OR resumo)')
-        queries.append('"Segunda Liga" (jornada OR resultado)')
     elif hint_clean:
         queries.append(f'"{hint_clean}" ({kw_res})')
 
@@ -176,13 +85,13 @@ def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "")
 
     rows = []
     for dt_pub, blob in articles:
-        rows.extend(_extract_scores_from_headline(dt_pub, blob))
+        rows.extend(extract_scores_from_headline(dt_pub, blob))
 
     if len(rows) < 3:
         return pd.DataFrame(), f"Presse RSS ({len(rows)} score(s))"
 
     df = pd.DataFrame(rows)
-    df = _unify_team_aliases(df, home_team, away_team)
+    df = unify_team_aliases(df, home_team, away_team)
     df = df.drop_duplicates(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).sort_values("Date").reset_index(drop=True)
 
     lbl = f"Presse Sportive RSS ({hint_clean or home_team})"
