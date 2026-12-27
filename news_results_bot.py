@@ -10,18 +10,40 @@ import requests
 import pandas as pd
 import streamlit as st
 
-_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/1.2 (Sports News RSS Parser)"}
+_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/2.0 (Universal Sports RSS Parser)"}
 
 _NOISE_WORDS = (
-    "women", "feminin", "u21", "u19", "u23", "reserves", "highlights", "report",
-    "recap", "prediction", "odds", "preview", "live", "stream", "lineup", "lineups",
-    "flashscore", "sofascore", "espn", "bbc", "skysports", "goalcom", "news", "watch",
+    "women", "feminin", "feminine", "femenino", "feminino", "ladies", "u21", "u19", "u23", "reserves",
+    "highlights", "report", "recap", "prediction", "predictions", "odds", "preview", "live", "stream",
+    "lineup", "lineups", "flashscore", "sofascore", "espn", "bbc", "skysports", "goalcom", "news", "watch",
     "update", "updates", "table", "standings", "fixtures", "results", "score", "scores",
+    "resume", "compos", "composition", "pronostic", "pronostics", "cotes", "direct", "chaine", "heure",
+    "cronica", "alineaciones", "apuestas", "cuotas", "envivo", "palpites", "aovivo", "escalacao",
 )
+
+_REGION_LOCALES = [
+    (("austral", "melbourne", "sydney", "adelaide", "auckland", "perth", "brisbane", "new zealand"), ("en-AU", "AU", "AU:en")),
+    (("maroc", "botola", "casablanca", "rabat", "tanger", "berkane", "agadir", "alger", "tunisie", "tunis", "afrique", "senegal", "cote d ivoire"), ("fr-MA", "MA", "MA:fr")),
+    (("saudi", "arabie", "riyadh", "hilal", "nassr", "ittihad", "ahli", "emirats", "eau", "uae", "dubai", "abu dhabi", "qatar", "doha"), ("en-AE", "AE", "AE:en")),
+    (("colomb", "bogota", "medellin", "chili", "chile", "santiago", "perou", "peru", "lima", "argentin", "boca", "river", "mexi", "liga mx"), ("es-419", "AR", "AR:es-419")),
+    (("bresil", "brazil", "brasileirao", "flamengo", "palmeiras", "corinthians", "sao paulo"), ("pt-BR", "BR", "BR:pt-419")),
+    (("japon", "japan", "j league", "tokyo", "osaka", "coree", "korea", "k league", "seoul"), ("en-SG", "SG", "SG:en")),
+]
 
 def _norm(txt: str) -> str:
     s = unicodedata.normalize("NFKD", str(txt or "")).encode("ascii", "ignore").decode("ascii")
     return " ".join(c for c in "".join(ch if ch.isalnum() or ch == " " else " " for ch in s.lower()).split())
+
+def _pick_locales(hint_blob: str) -> list[tuple[str, str, str]]:
+    low = _norm(hint_blob)
+    picked = []
+    for kws, loc in _REGION_LOCALES:
+        if any(k in low for k in kws) and loc not in picked:
+            picked.append(loc)
+    for fallback in (("en-GB", "GB", "GB:en"), ("fr", "FR", "FR:fr")):
+        if fallback not in picked:
+            picked.append(fallback)
+    return picked[:3]
 
 def _clean_team(raw: str) -> str:
     s = html_lib.unescape(re.sub(r"<[^>]+>", " ", str(raw or ""))).strip()
@@ -29,20 +51,23 @@ def _clean_team(raw: str) -> str:
     for sep in (" | ", " - ", " : ", " — ", " – ", " / "):
         if sep in s:
             s = s.split(sep)[-1].strip()
-    s = re.sub(r"^(?:result|results|score|report|recap|highlights|watch|live|ft|full time|line[\s-]*ups?|to|vs|v)\b\s*[:\-–]?\s*", "", s, flags=re.I)
-    s = re.sub(r"\b(?:fc|cf|sc|afc|utd)\b$", "", s, flags=re.I)
+    s = re.sub(
+        r"^(?:result|results|resultat|score|report|recap|resume|highlights|watch|live|direct|ft|full time|line[\s-]*ups?|compos?|to|vs|v)\b\s*[:\-–]?\s*",
+        "", s, flags=re.I,
+    )
+    s = re.sub(r"\b(?:fc|cf|sc|afc|utd|ac|as|us|rc|cd|ud|sd)\b$", "", s, flags=re.I)
     return re.sub(r"\s+", " ", s).strip(" .-'|:")
 
 def _is_valid_club(name: str) -> bool:
     low = _norm(name)
     toks = low.split()
-    if len(low) < 3 or len(name) > 28 or name.isdigit() or len(toks) > 4:
+    if len(low) < 3 or len(name) > 30 or name.isdigit() or len(toks) > 4:
         return False
     if "." in name or "http" in low or "www" in low:
         return False
     return not any(w in toks for w in _NOISE_WORDS)
 
-def _query_google_news_rss(query: str, hl: str = "en-AU", gl: str = "AU", ceid: str = "AU:en") -> list[tuple[datetime, str]]:
+def _query_google_news_rss(query: str, hl: str, gl: str, ceid: str) -> list[tuple[datetime, str]]:
     host = "news.google." + "com"
     url = f"https://{host}/rss/search?q={quote_plus(query)}&hl={hl}&gl={gl}&ceid={ceid}"
     out = []
@@ -69,7 +94,7 @@ def _query_google_news_rss(query: str, hl: str = "en-AU", gl: str = "AU", ceid: 
     return out
 
 def _extract_score_from_headline(dt_pub: datetime, text: str) -> dict | None:
-    pat = re.compile(r"([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,28})\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,28})")
+    pat = re.compile(r"([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,30})\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,30})")
     for m in pat.finditer(text):
         ht = _clean_team(m.group(1))
         at = _clean_team(m.group(4))
@@ -94,7 +119,10 @@ def _unify_team_aliases(df: pd.DataFrame, home_team: str, away_team: str) -> pd.
     canon = {}
     for t in teams:
         nt = _norm(t)
-        matched = next((c for c in canon.values() if difflib.SequenceMatcher(None, nt, _norm(c)).ratio() >= 0.72 or (len(nt) >= 6 and (nt in _norm(c) or _norm(c) in nt))), None)
+        matched = next(
+            (c for c in canon.values() if difflib.SequenceMatcher(None, nt, _norm(c)).ratio() >= 0.72 or (len(nt) >= 6 and (nt in _norm(c) or _norm(c) in nt))),
+            None,
+        )
         canon[t] = matched or t
     df["HomeTeam"] = df["HomeTeam"].map(lambda x: canon.get(x, x))
     df["AwayTeam"] = df["AwayTeam"].map(lambda x: canon.get(x, x))
@@ -114,21 +142,18 @@ def _unify_team_aliases(df: pd.DataFrame, home_team: str, away_team: str) -> pd.
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
+    hint_clean = str(league_hint or "").strip()
     queries = []
     for tm in (home_team, away_team):
         if str(tm or "").strip():
-            queries.append(f'"{tm.strip()}" {league_hint.strip()} result OR score'.strip())
-    if str(league_hint or "").strip():
-        queries.append(f'"{league_hint.strip()}" results OR match report')
+            queries.append(f'"{tm.strip()}" {hint_clean} result OR score OR resultat'.strip())
+    if hint_clean:
+        queries.append(f'"{hint_clean}" results OR resultats OR match report')
 
     if not queries:
         return pd.DataFrame(), "Presse RSS: requête vide"
 
-    locales = [("en-GB", "GB", "GB:en"), ("fr", "FR", "FR:fr")]
-    low_hint = _norm(f"{league_hint} {home_team} {away_team}")
-    if any(k in low_hint for k in ("austral", "melbourne", "sydney", "adelaide", "auckland", "perth", "brisbane")):
-        locales.insert(0, ("en-AU", "AU", "AU:en"))
-
+    locales = _pick_locales(f"{hint_clean} {home_team} {away_team}")
     articles = []
     for q in queries[:3]:
         for hl, gl, ceid in locales[:2]:
@@ -147,13 +172,12 @@ def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "")
     df = _unify_team_aliases(df, home_team, away_team)
     df = df.drop_duplicates(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).sort_values("Date").reset_index(drop=True)
 
-    # Garder uniquement les clubs qui apparaissent au moins 2 fois (élimine coupes/amicaux ponctuels)
     counts = pd.concat([df["HomeTeam"], df["AwayTeam"]]).value_counts()
     valid_clubs = set(counts[counts >= 2].index)
     if len(valid_clubs) >= 4:
         df = df[df["HomeTeam"].isin(valid_clubs) & df["AwayTeam"].isin(valid_clubs)].reset_index(drop=True)
 
-    lbl = f"Presse Sportive RSS ({league_hint or home_team})"
+    lbl = f"Presse Sportive RSS ({hint_clean or home_team})"
     df.attrs["source"] = lbl
     df.attrs["last_date"] = str(df["Date"].iloc[-1]) if len(df) > 0 else ""
     return df, lbl
