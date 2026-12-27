@@ -15,13 +15,32 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     if isinstance(st.session_state.get("_local_custom_algos"), dict):
         saved_algos.update(st.session_state["_local_custom_algos"])
 
-    if st.session_state.get("_st_flash"):
+    had_flash = bool(st.session_state.get("_st_flash"))
+    if had_flash:
         st.success(st.session_state.pop("_st_flash"))
 
     finalize_studio_job_if_done(fr, ukey=ukey)
     is_running = is_studio_job_running(ukey=ukey)
     if is_running:
         poll_studio_job(fr, ukey=ukey)
+
+    # Restauration automatique de l'étape après reconnexion mobile / job en arrière-plan
+    algo_name_restored = str(st.session_state.get("st_algo_name") or "").strip()
+    if algo_name_restored and (
+        is_running
+        or had_flash
+        or st.session_state.get("st_last_opt") is not None
+        or st.session_state.get("st_last_bk") is not None
+    ):
+        st.session_state["st_model_confirmed"] = True
+        if int(st.session_state.get("st_wizard_step", 0)) == 0:
+            # Si une optimisation B est déjà faite -> Étape 3, sinon Étape 2 ou 1
+            if st.session_state.get("st_last_opt") is not None:
+                st.session_state["st_wizard_step"] = 3
+            elif st.session_state.get("st_last_bk") is not None:
+                st.session_state["st_wizard_step"] = 2
+            else:
+                st.session_state["st_wizard_step"] = 1
 
     step = int(st.session_state.get("st_wizard_step", 0))
     if step > 0 and not st.session_state.get("st_model_confirmed"):
@@ -42,7 +61,13 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         render_candidate_banner(db, ukey, saved_algos, apply_genes_to_state, fr)
         algo_name, genes_cur, is_confirmed, opt_new = render_model_selector_and_confirm(db, ukey, saved_algos, is_running, fr)
         if is_confirmed:
-            st.session_state["st_wizard_step"] = 1
+            # Si le modèle a déjà des résultats B ou A en mémoire, reprendre à l'étape avancée
+            if st.session_state.get("st_last_opt") is not None:
+                st.session_state["st_wizard_step"] = 3
+            elif st.session_state.get("st_last_bk") is not None:
+                st.session_state["st_wizard_step"] = 2
+            else:
+                st.session_state["st_wizard_step"] = 1
             save_studio_draft(db, ukey, genes_cur)
             st.rerun()
         render_step_summary_and_save(0, db, ukey, saved_algos, algo_name, genes_cur, False, opt_new, fr)
