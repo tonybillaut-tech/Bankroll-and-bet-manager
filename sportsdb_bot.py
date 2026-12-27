@@ -29,6 +29,12 @@ _TEAM_ALIASES = {
     "porto b": "FC Porto B",
     "uniao de leiria": "UD Leiria",
     "união de leiria": "UD Leiria",
+    "difaa hassani el jadidi": "Difaa El Jadida",
+    "difaa el jadida": "Difaa El Jadida",
+    "dhj": "Difaa El Jadida",
+    "rsb berkane": "RS Berkane",
+    "rs berkane": "RS Berkane",
+    "renaissance berkane": "RS Berkane",
 }
 
 _LEAGUE_HINTS = {
@@ -38,20 +44,12 @@ _LEAGUE_HINTS = {
     "ligapro": ("4388", "Portuguese Segunda Liga"),
     "chaves": ("4388", "Portuguese Segunda Liga"),
     "torreense": ("4388", "Portuguese Segunda Liga"),
-    "penafiel": ("4388", "Portuguese Segunda Liga"),
-    "feirense": ("4388", "Portuguese Segunda Liga"),
-    "tondela": ("4388", "Portuguese Segunda Liga"),
-    "maritimo": ("4388", "Portuguese Segunda Liga"),
-    "marítimo": ("4388", "Portuguese Segunda Liga"),
-    "leixoes": ("4388", "Portuguese Segunda Liga"),
-    "leixões": ("4388", "Portuguese Segunda Liga"),
-    "mafra": ("4388", "Portuguese Segunda Liga"),
-    "oliveirense": ("4388", "Portuguese Segunda Liga"),
-    "vizela": ("4388", "Portuguese Segunda Liga"),
-    "portimonense": ("4388", "Portuguese Segunda Liga"),
-    "felgueiras": ("4388", "Portuguese Segunda Liga"),
-    "alverca": ("4388", "Portuguese Segunda Liga"),
-    "academico viseu": ("4388", "Portuguese Segunda Liga"),
+    "botola": ("4401", "Moroccan Botola Pro"),
+    "moroccan": ("4401", "Moroccan Botola Pro"),
+    "maroc": ("4401", "Moroccan Botola Pro"),
+    "jadidi": ("4401", "Moroccan Botola Pro"),
+    "jadida": ("4401", "Moroccan Botola Pro"),
+    "berkane": ("4401", "Moroccan Botola Pro"),
 }
 
 def _resolve_alias(team_name: str) -> str:
