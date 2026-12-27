@@ -3,6 +3,7 @@ import pandas as pd
 from club_site_bot import fetch_clubs_official_df
 from data_quality_guard import audit_match_df
 from federation_bot import fetch_federation_official_df
+from news_results_bot import fetch_news_results_df
 from sofascore_bot import fetch_sofascore_df
 from sportsdb_bot import auto_fetch_sportsdb_df
 from wiki_league_bot import fetch_wiki_league_df
@@ -53,6 +54,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
         ("Sites Clubs", fetch_clubs_official_df),
         ("Fédération", fetch_federation_official_df),
         ("OpenFootball/SDB", auto_fetch_sportsdb_df),
+        ("Presse RSS", fetch_news_results_df),
         ("Wikipédia", fetch_wiki_league_df),
     ]
 
