@@ -102,6 +102,16 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     is_c = ("Contradiction" in ref_tag)
     ok_sig, reason_sig = check_signal_rules(pr_c, c_th, c_re, edge_pct=edge, is_c=is_c)
 
+    probs3 = [round(float(t1), 1), round(float(tn), 1), round(float(t2), 1)]
+    base_panier = {
+        "Date": dt_now, "Kickoff": ko, "Code": code_val,
+        "Moteur": res.get("moteur", "🤖 IA"), "Match": m_lbl,
+        "Pronostic": "", "Cote": 0.0, "Cote_init": 0.0,
+        "Cotes3": c3, "Probs3": probs3, "DNB": bool(dnb),
+        "Proba": 0.0, "Edge": 0.0, "Mise (€)": 0.0,
+        "Statut": "🛒 Panier", **extra
+    }
+
     if ok_sig:
         mise, mkt_ratio, eff = calc_weighted_kelly(cap, r_pct, dd_m, pr_c, c_th, c_re, edge, is_c)
         banner_txt = f"{'⚠️' if eff < 1.0 else '💎'} **COTE AVANTAGEUSE : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Mise : **{mise:.2f} €**" if fr else f"{'⚠️' if eff < 1.0 else '💎'} **VALUE BET : {disp}** • Odds **{c_re:.2f}** (fair **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Stake: **{mise:.2f} €**"
@@ -109,9 +119,15 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         if is_pro:
             render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
         ab1, ab2 = st.columns(2)
-        base = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": res.get("moteur", "—"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise, **extra}
-        ep, ev = {**base, "Statut": "🛒 Panier"}, {**base, "Statut": "⏳ En cours"}
-        ab1.button("🛒 Panier" if fr else "🛒 Bet Slip", key=f"br_{code_val}_{eq1}_{eq2}_0", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ep, f"🛒 Ajouté au panier : {disp}" if fr else f"🛒 Added to slip: {disp}"))
+        ev = {
+            "Date": dt_now, "Kickoff": ko, "Code": code_val,
+            "Moteur": res.get("moteur", "—"), "Match": m_lbl,
+            "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2),
+            "Cotes3": c3, "Probs3": probs3, "DNB": bool(dnb),
+            "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise,
+            "Statut": "⏳ En cours", **extra
+        }
+        ab1.button("🛒 Panier (sans issue)" if fr else "🛒 Bet Slip (open)", key=f"br_{code_val}_{eq1}_{eq2}_0", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, base_panier, f"🛒 Match ajouté au panier (issue ouverte) : {m_lbl}" if fr else f"🛒 Match added to slip (open outcome): {m_lbl}"))
         if mise <= 0:
             ab2.button("🛑 Bloqué (0 €)" if fr else "🛑 Blocked", key=f"sb_{code_val}_{eq1}_{eq2}_0", disabled=True, use_container_width=True)
         else:
@@ -120,8 +136,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         st.info(f"🛡️ **Signal bloqué ({disp})** — {reason_sig}." if fr else f"🛡️ **Signal filtered ({disp})** — {reason_sig}.")
         if is_pro:
             render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
-        ew = {"Date": dt_now, "Kickoff": ko, "Code": code_val, "Moteur": res.get("moteur", "🤖 IA"), "Match": m_lbl, "Pronostic": lbl_db, "Cote": round(float(c_re), 2), "Cote_init": round(float(c_re), 2), "Cotes3": c3, "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": 0.0, "Statut": "🛒 Panier", **extra}
-        st.button(f"🛒 {'Ajouter au panier IA' if fr else 'Add to AI slip'} ({disp} @{c_re:.2f})", key=f"bw_{code_val}_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, ew, f"🛒 Ajouté au panier IA : {disp}" if fr else f"🛒 Added to AI slip: {disp}"))
+        st.button(f"🛒 {'Ajouter au panier (sans issue)' if fr else 'Add to slip (open outcome)'}", key=f"bw_{code_val}_{eq1}_{eq2}", use_container_width=True, on_click=_do_add_bet, args=(db, user, u, base_panier, f"🛒 Match ajouté au panier (issue ouverte) : {m_lbl}" if fr else f"🛒 Match added to slip (open outcome): {m_lbl}"))
 
     manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_val, ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)), cup_cfg=cup_cfg)
 
