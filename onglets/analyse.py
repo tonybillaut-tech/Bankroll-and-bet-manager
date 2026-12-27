@@ -4,7 +4,7 @@ from moteur import CHAMPIONNATS, get_cap
 from ana_cup import render_cup
 import ana_blocks, ana_view
 from ana_sdb import load_league_and_bot_ui, try_sportsdb_fallback
-from ana_ui import inject_analyse_css
+from ana_ui import inject_analyse_css, format_match_summary
 from ana_wizard import render_ana_step1_match, render_ana_step2_odds, render_ana_step3_verdict
 from ocr_cotes import match_teams_in_league, scan_bookmaker_image, render_ocr_box
 from i18n import get_lang
@@ -92,6 +92,7 @@ def render_analyse(*args):
         ko_ocr = str(ocr_t[2] if len(ocr_t) >= 3 else st.session_state.get("_keep_kickoff", "") or "").strip()
         is_ext_sdb = bool(ocr_t[3]) if len(ocr_t) >= 4 else False
         if ko_ocr: st.session_state["_keep_kickoff"] = st.session_state["ana_ko_in"] = ko_ocr
+        c_ocr = st.session_state.get("_keep_cotes")
         m1, m2 = match_teams_in_league(ocr_t[0], ocr_t[1], eqs)
         if is_ext_sdb or not m1 or not m2:
             ocr_hint = str((st.session_state.get("_ocr_msg") or ("", ""))[1]).split(":")[0].replace("🌐", "").strip()
@@ -105,11 +106,11 @@ def render_analyse(*args):
                     pass
             if ok_fb:
                 st.session_state["ana_step"] = 2
-                st.session_state["flash_msg"] = f"🌐 Historique récupéré ({ocr_hint}) : {ocr_t[0]} vs {ocr_t[1]}"; st.rerun()
+                st.session_state["flash_msg"] = f"🌐 {format_match_summary(ocr_hint, ocr_t[0], ocr_t[1], cotes=c_ocr, kickoff=ko_ocr)}"; st.rerun()
             st.error(f"⚠️ **Fichier CSV introuvable** ({st.session_state.get('_sdb_last_diag', '')})." if fr else f"⚠️ **CSV file not found** ({st.session_state.get('_sdb_last_diag', '')}).")
         else:
             st.session_state["a_eq1"], st.session_state["a_eq2"], st.session_state["ana_step"] = m1, m2, 2
-            st.session_state["flash_msg"] = f"📸 Capture reconnue : {m1} vs {m2}"; st.rerun()
+            st.session_state["flash_msg"] = f"📸 {format_match_summary(ligue, m1, m2, cotes=c_ocr, kickoff=ko_ocr)}"; st.rerun()
 
     eq1 = st.session_state.get("a_eq1") or eqs[0]
     eq2 = st.session_state.get("a_eq2") or (eqs[1] if len(eqs) > 1 else eqs[0])
@@ -121,6 +122,7 @@ def render_analyse(*args):
     elif step == 3:
         res = st.session_state.get("last_ana")
         if isinstance(res, dict):
+            res.setdefault("ligue", ligue)
             render_ana_step3_verdict(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, res, fr)
         else:
             _reset_to_step1()
