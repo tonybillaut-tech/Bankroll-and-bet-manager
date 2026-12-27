@@ -16,8 +16,11 @@ def load_db():
         for uid, udata in out.items():
             if uid != "_v4_meta" and isinstance(udata, dict):
                 ca = udata.get("custom_algos")
-                if isinstance(ca, dict) and "__draft__" in ca:
-                    udata["_studio_draft"] = ca.pop("__draft__")
+                if isinstance(ca, dict):
+                    if "__draft__" in ca:
+                        udata["_studio_draft"] = ca.pop("__draft__")
+                    if "__ana_draft__" in ca:
+                        udata["_ana_draft"] = ca.pop("__ana_draft__")
     return out
 
 def save_db(data):
@@ -43,14 +46,19 @@ def save_db(data):
             if not ok: ok_all = False; errors.append(f"{uid} -> {err}")
             has_ca = isinstance(udata.get("custom_algos"), dict)
             has_draft = "_studio_draft" in udata
-            if has_ca or has_draft:
+            has_ana = "_ana_draft" in udata
+            if has_ca or has_draft or has_ana:
                 cur_db = load_db() or {}
                 meta_d = cur_db.get("_v4_meta") if isinstance(cur_db.get("_v4_meta"), dict) else {}
                 ca_to_save = dict(udata["custom_algos"]) if has_ca else dict((cur_db.get(uid) or {}).get("custom_algos") or {})
                 ca_to_save.pop("__draft__", None)
+                ca_to_save.pop("__ana_draft__", None)
                 draft_val = udata.get("_studio_draft") if has_draft else (cur_db.get(uid) or {}).get("_studio_draft")
                 if isinstance(draft_val, dict) and draft_val:
                     ca_to_save["__draft__"] = draft_val
+                ana_val = udata.get("_ana_draft") if has_ana else (cur_db.get(uid) or {}).get("_ana_draft")
+                if isinstance(ana_val, dict) and ana_val:
+                    ca_to_save["__ana_draft__"] = ana_val
                 meta_d[f"_custom_algos_{uid}"] = ca_to_save
                 upsert_row({"user_id": "_v4_meta", "v4_meta": meta_d})
 
