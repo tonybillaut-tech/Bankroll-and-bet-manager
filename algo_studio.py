@@ -44,6 +44,7 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         c_back, c_prog = st.columns([1, 3], vertical_alignment="center")
         if c_back.button("← Retour" if fr else "← Back", key="btn_wiz_back", disabled=is_running, use_container_width=True):
             st.session_state["st_wizard_step"] = step - 1
+            st.session_state["_st_need_draft_save"] = True
             st.rerun()
         c_prog.progress(step / 3.0, text=f"Modèle : **{st.session_state.get('st_algo_name', '')}** • Étape **{step}/3**")
 
@@ -63,6 +64,8 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
             save_studio_draft(db, ukey, genes_cur)
             st.rerun()
         render_step_summary_and_save(0, db, ukey, saved_algos, algo_name, genes_cur, False, opt_new, fr)
+        if st.session_state.pop("_st_need_draft_save", False):
+            save_studio_draft(db, ukey, genes_cur)
         return
 
     f_cur = st.session_state.get("st_formula", "hybrid")
@@ -75,8 +78,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         "decay": round(clamp_val(st.session_state.get("st_dec"), 0.85, 1.00, 0.94), 2),
         "min_prob": round(clamp_val(st.session_state.get("st_minp"), 45.0, 65.0, 50.0), 1),
     }
-    if st.session_state.pop("_st_need_draft_save", False):
-        save_studio_draft(db, ukey, genes_cur)
 
     act = render_active_step_box(step, is_running, fr)
     lig_test, is_sa = act["lig_test"], act["is_sample_a"]
@@ -94,3 +95,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         st.rerun()
 
     render_step_summary_and_save(step, db, ukey, saved_algos, algo_name, genes_cur, act["sub_save"], opt_new, fr)
+
+    if st.session_state.pop("_st_need_draft_save", False):
+        save_studio_draft(db, ukey, genes_cur)
