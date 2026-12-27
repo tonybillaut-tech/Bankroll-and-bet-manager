@@ -123,7 +123,11 @@ def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn, ukey: str = "")
         st.session_state["st_model_confirmed"] = True
         st.session_state["_st_confirmed_name"] = draft.get("confirmed_name") or draft.get("algo_name", "")
     if draft.get("wizard_step") is not None:
-        st.session_state["st_wizard_step"] = int(draft["wizard_step"])
+        w_step = int(draft["wizard_step"])
+        st.session_state["st_wizard_step"] = w_step
+        if w_step > 0 and (draft.get("algo_name") or draft.get("confirmed_name")):
+            st.session_state["st_model_confirmed"] = True
+            st.session_state["_st_confirmed_name"] = draft.get("confirmed_name") or draft.get("algo_name", "")
     if isinstance(draft.get("sample_a_keys"), list) and draft["sample_a_keys"]:
         st.session_state["st_sample_a_keys"] = draft["sample_a_keys"]
     if isinstance(draft.get("bk_baseline"), dict):
