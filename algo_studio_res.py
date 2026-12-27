@@ -100,8 +100,12 @@ def render_step_summary_and_save(step: int, db: dict, ukey: str, saved_algos: di
         saved_algos[algo_name] = genes_to_save
         st.session_state["_st_loaded_name"] = algo_name
         persist_custom_algos(db, ukey, saved_algos)
-        _restart_new_cycle(db, ukey, genes_to_save, saved_algos, algo_name, restore_saved=False)
-        st.session_state["_st_flash"] = f"✅ Modèle **{algo_name}** enregistré ! Nouveau cycle prêt à l'Étape 1." if fr else f"✅ Model **{algo_name}** saved! New cycle ready at Step 1."
+        save_studio_draft(db, ukey, genes_to_save)
+        st.session_state["_st_flash"] = (
+            f"✅ Modèle **{algo_name}** enregistré ! Consulte tes résultats ci-dessous ou lance un nouveau cycle."
+            if fr else
+            f"✅ Model **{algo_name}** saved! Review your results below or start a new cycle."
+        )
         st.rerun()
 
     if step == 0:
