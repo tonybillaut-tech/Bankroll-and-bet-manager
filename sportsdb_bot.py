@@ -4,6 +4,44 @@ import streamlit as st
 from openfootball_bot import fetch_openfootball_df
 from sportsdb_lookup import SDB_BASE, HDRS, is_women_team, align_team_label, search_league_by_country, search_team_info
 
+_TEAM_ALIASES = {
+    "chaves": "GD Chaves",
+    "gd chaves": "GD Chaves",
+    "torreense": "SCU Torreense",
+    "scu torreense": "SCU Torreense",
+    "academico viseu": "Academico Viseu",
+    "pacos ferreira": "Pacos de Ferreira",
+    "paços de ferreira": "Pacos de Ferreira",
+    "feirense": "CD Feirense",
+    "penafiel": "FC Penafiel",
+    "mafra": "CD Mafra",
+    "leixoes": "Leixoes SC",
+    "leixões": "Leixoes SC",
+    "oliveirense": "UD Oliveirense",
+    "tondela": "CD Tondela",
+    "maritimo": "CS Maritimo",
+    "marítimo": "CS Maritimo",
+    "vizela": "FC Vizela",
+    "portimonense": "Portimonense SC",
+    "felgueiras": "FC Felgueiras 1932",
+    "alverca": "FC Alverca",
+    "benfica b": "Benfica B",
+    "porto b": "FC Porto B",
+    "uniao de leiria": "UD Leiria",
+    "união de leiria": "UD Leiria",
+}
+
+_LEAGUE_HINTS = {
+    "liga portugal 2": ("4388", "Portuguese Segunda Liga"),
+    "segunda liga": ("4388", "Portuguese Segunda Liga"),
+    "portugal 2": ("4388", "Portuguese Segunda Liga"),
+    "ligapro": ("4388", "Portuguese Segunda Liga"),
+}
+
+def _resolve_alias(team_name: str) -> str:
+    clean = str(team_name or "").strip()
+    return _TEAM_ALIASES.get(clean.lower(), clean)
+
 @st.cache_data(ttl=1800, show_spinner=False)
 def _fetch_sdb_events(endpoint: str, **params) -> list[dict]:
     try:
@@ -17,33 +55,39 @@ def _fetch_sdb_events(endpoint: str, **params) -> list[dict]:
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
+    q_home, q_away = _resolve_alias(home_team), _resolve_alias(away_team)
     try:
         df_of, lg_of = fetch_openfootball_df(league_hint)
         if isinstance(df_of, pd.DataFrame) and len(df_of) >= 5:
             df_of = df_of.copy()
-            if align_team_label(df_of, home_team) and align_team_label(df_of, away_team):
+            if align_team_label(df_of, home_team, q_home) and align_team_label(df_of, away_team, q_away):
                 df_of.attrs["source"] = f"OpenFootball ({lg_of})"
                 df_of.attrs["last_date"] = str(df_of["Date"].iloc[-1])
                 return df_of, lg_of
     except Exception:
         pass
 
-    lid_c, lname_c = search_league_by_country(league_hint)
-    t1, t2 = search_team_info(home_team), search_team_info(away_team)
+    hint_low = str(league_hint or "").strip().lower()
+    lid_c, lname_c = next((v for k, v in _LEAGUE_HINTS.items() if k in hint_low), (None, None))
+    if not lid_c:
+        lid_c, lname_c = search_league_by_country(league_hint)
+
+    t1 = search_team_info(q_home) or (search_team_info(home_team) if q_home != home_team else None)
+    t2 = search_team_info(q_away) or (search_team_info(away_team) if q_away != away_team else None)
     valid_tids = {str(tm["idTeam"]) for tm in (t1, t2) if isinstance(tm, dict) and tm.get("idTeam")}
 
     cand_lids = []
-    for lid_try in (lid_c, (t1 or {}).get("idLeague"), (t2 or {}).get("idLeague")):
+    for lid_try in ((t1 or {}).get("idLeague"), (t2 or {}).get("idLeague"), lid_c):
         if lid_try and str(lid_try) not in cand_lids:
             cand_lids.append(str(lid_try))
-    league_name = lname_c or (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or "TheSportsDB"
+    league_name = (t1 or {}).get("strLeague") or (t2 or {}).get("strLeague") or lname_c or "TheSportsDB"
 
     raw_events = []
     for lid in cand_lids[:2]:
         raw_events.extend(_fetch_sdb_events("eventspastleague.php", id=lid))
-        for sz in ("2026-2027", "2025-2026", "2026"):
+        for sz in ("2026-2027", "2025-2026", "2024-2025", "2026"):
             raw_events.extend(_fetch_sdb_events("eventsseason.php", id=lid, s=sz))
-            if len(raw_events) >= 25:
+            if len(raw_events) >= 40:
                 break
 
     for tm in (t1, t2):
@@ -51,7 +95,7 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
             raw_events.extend(_fetch_sdb_events("eventslast.php", id=tm["idTeam"]))
 
     if len(raw_events) < 15:
-        for q_ev in (home_team, away_team):
+        for q_ev in dict.fromkeys([q_home, home_team, q_away, away_team]):
             if not q_ev:
                 continue
             for ev in _fetch_sdb_events("searchevents.php", e=q_ev):
@@ -93,8 +137,9 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
         return pd.DataFrame(), league_name
 
     df = pd.DataFrame(rows).drop_duplicates(subset=["Date", "HomeTeam", "AwayTeam"]).sort_values("Date").reset_index(drop=True)
-    align_team_label(df, home_team, (t1 or {}).get("strTeam", ""))
-    align_team_label(df, away_team, (t2 or {}).get("strTeam", ""))
+    align_team_label(df, home_team, (t1 or {}).get("strTeam", q_home))
+    align_team_label(df, away_team, (t2 or {}).get("strTeam", q_away))
     df.attrs["source"] = f"TheSportsDB ({league_name})"
     df.attrs["last_date"] = str(df["Date"].iloc[-1])
     return df, league_name
+
