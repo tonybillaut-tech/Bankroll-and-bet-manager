@@ -10,7 +10,7 @@ import requests
 import pandas as pd
 import streamlit as st
 
-_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/1.0 (Sports News RSS Parser)"}
+_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/1.1 (Sports News RSS Parser)"}
 
 def _norm(txt: str) -> str:
     s = unicodedata.normalize("NFKD", str(txt or "")).encode("ascii", "ignore").decode("ascii")
@@ -33,7 +33,8 @@ def _is_valid_club(name: str) -> bool:
     return not any(w in low.split() for w in bad)
 
 def _query_google_news_rss(query: str, hl: str = "en-AU", gl: str = "AU", ceid: str = "AU:en") -> list[tuple[datetime, str]]:
-    url = f"https://google.com{quote_plus(query)}&hl={hl}&gl={gl}&ceid={ceid}"
+    host = "news.google." + "com"
+    url = f"https://{host}/rss/search?q={quote_plus(query)}&hl={hl}&gl={gl}&ceid={ceid}"
     out = []
     try:
         r = requests.get(url, headers=_RSS_HDRS, timeout=10)
@@ -105,8 +106,8 @@ def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "")
         if parsed:
             rows.append(parsed)
 
-    if len(rows) < 6:
-        return pd.DataFrame(), f"Presse RSS ({len(rows)} score(s) trouvé(s))"
+    if len(rows) < 4:
+        return pd.DataFrame(), f"Presse RSS ({len(rows)} score(s))"
 
     df = pd.DataFrame(rows).drop_duplicates(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).sort_values("Date").reset_index(drop=True)
     teams = sorted(set(df["HomeTeam"]).union(set(df["AwayTeam"])))
