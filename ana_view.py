@@ -4,6 +4,7 @@ import pandas as pd
 from ana_refine import render_refine, get_refine_factor
 from ana_blocks import _do_add_bet, manual_box, score_exact_box
 from ana_fwd import auto_log_forward
+from ana_ui import render_match_banner
 from panier_clean import now_paris
 from tony_view import render_tony_v1_box
 from sizing import calc_weighted_kelly, check_signal_rules
@@ -53,6 +54,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         st.success(flash)
 
     eq1, eq2, ko = res["eq1"], res["eq2"], str(res.get("kickoff") or "").strip()
+    lig_lbl = str(res.get("ligue") or st.session_state.get("_ana_last_lig") or code_fd or "").strip()
     m_lbl = f"{eq1} vs {eq2} ({ko})" if ko else f"{eq1} vs {eq2}"
     code_val = res.get("code") or code_fd
     cup_cfg = res.get("cup_cfg") if isinstance(res.get("cup_cfg"), dict) else None
@@ -61,6 +63,8 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     t1, tn, t2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["c1"], res["cn"], res["c2"], res["dnb"]
     l1, l2 = _sync_lambdas(t1, t2, res["l1"], res["l2"])
 
+    render_match_banner(lig_lbl, eq1, eq2, cotes=c3, kickoff=ko)
+
     fwd_ok = False
     if not cross_league:
         try:
@@ -68,9 +72,8 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         except Exception:
             fwd_ok = False
 
-    if ko:
-        fwd_tag = (" • ⏱️ **Forward-Test verrouillé**" if fr else " • ⏱️ **Forward-Test locked**") if fwd_ok else ""
-        st.caption(f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** {ko}{fwd_tag}")
+    if fwd_ok:
+        st.caption("⏱️ **Forward-Test verrouillé**" if fr else "⏱️ **Forward-Test locked**")
     fresh_txt = _format_data_freshness(df, fr)
     if fresh_txt: st.caption(fresh_txt)
     if res.get("q_info"): st.caption(res["q_info"])
@@ -104,7 +107,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
 
     probs3 = [round(float(t1), 1), round(float(tn), 1), round(float(t2), 1)]
     base_panier = {
-        "Date": dt_now, "Kickoff": ko, "Code": code_val,
+        "Date": dt_now, "Kickoff": ko, "Code": code_val, "Ligue": lig_lbl,
         "Moteur": res.get("moteur", "🤖 IA"), "Match": m_lbl,
         "Pronostic": "", "Cote": 0.0, "Cote_init": 0.0,
         "Cotes3": c3, "Probs3": probs3, "DNB": bool(dnb),
@@ -120,7 +123,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
             render_refine(df, eq1, eq2, c1_b, cn_b, c2_b, dnb, v4c, res)
         ab1, ab2 = st.columns(2)
         ev = {
-            "Date": dt_now, "Kickoff": ko, "Code": code_val,
+            "Date": dt_now, "Kickoff": ko, "Code": code_val, "Ligue": lig_lbl,
             "Moteur": res.get("moteur", "—"), "Match": m_lbl,
             "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2),
             "Cotes3": c3, "Probs3": probs3, "DNB": bool(dnb),
