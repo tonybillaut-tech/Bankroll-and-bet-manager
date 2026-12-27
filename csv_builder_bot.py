@@ -47,6 +47,7 @@ def _clean_match_df(df: pd.DataFrame) -> pd.DataFrame:
 
 def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
     candidates = []
+    dated_dfs = []
     diags = []
 
     sources = [
@@ -66,6 +67,8 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
                 if lg_lbl:
                     diags.append(f"{src_tag}: {lg_lbl}")
                 continue
+            if src_tag != "Wikipédia":
+                dated_dfs.append((src_tag, lg_lbl, clean_df))
             rep = audit_match_df(clean_df, home_team=home_team, away_team=away_team, source_name=src_tag)
             clean_df.attrs["quality_score"] = rep["score"]
             clean_df.attrs["quality_summary"] = rep["summary"]
@@ -75,11 +78,23 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
 
             diags.append(f"{src_tag}: {rep['summary']}")
             if rep["valid"]:
-                if src_tag in ("SofaScore", "Sites Clubs", "Fédération") and rep["score"] >= 85 and len(clean_df) >= 15:
+                if src_tag in ("SofaScore", "Sites Clubs", "Fédération", "OpenFootball/SDB") and rep["score"] >= 85 and len(clean_df) >= 15:
                     return clean_df, f"{lg_lbl} ({rep['summary']})"
                 candidates.append((rep["score"], len(clean_df), clean_df, f"{lg_lbl} ({rep['summary']})"))
         except Exception as e:
             diags.append(f"{src_tag}: err ({e})")
+
+    # Si plusieurs sources datées partielles existent (ex: TheSportsDB 15 matchs + Presse RSS), on les fusionne
+    if len(dated_dfs) >= 2:
+        merged_df = _clean_match_df(pd.concat([d[2] for d in dated_dfs], ignore_index=True))
+        rep_m = audit_match_df(merged_df, home_team=home_team, away_team=away_team, source_name="Fusion Datée")
+        if rep_m["valid"]:
+            lbl_m = " + ".join(d[0] for d in dated_dfs)
+            merged_df.attrs["quality_score"] = rep_m["score"]
+            merged_df.attrs["quality_summary"] = rep_m["summary"]
+            merged_df.attrs["source"] = f"{lbl_m} • {rep_m['summary']}"
+            merged_df.attrs["last_date"] = str(merged_df["Date"].iloc[-1])
+            candidates.append((rep_m["score"], len(merged_df), merged_df, f"{lbl_m} ({rep_m['summary']})"))
 
     if candidates:
         candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
