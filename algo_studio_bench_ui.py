@@ -54,6 +54,7 @@ def render_engine_bench(db: dict, fr: bool, expanded: bool = False):
 
         if clr_res:
             st.session_state.pop("_st_engine_bench_res", None)
+            st.session_state["_st_need_draft_save"] = True
             st.rerun()
 
         if run_one:
@@ -72,6 +73,7 @@ def render_engine_bench(db: dict, fr: bool, expanded: bool = False):
                 else:
                     merged = [res_one]
                 st.session_state["_st_engine_bench_res"] = (lbl_a, merged)
+                st.session_state["_st_need_draft_save"] = True
                 prog.empty()
             else:
                 prog.empty()
@@ -96,3 +98,4 @@ def render_engine_bench(db: dict, fr: bool, expanded: bool = False):
             ])
             html_tbl = df_b.to_html(index=False, border=0)
             st.markdown(f"{_BENCH_TBL_CSS}<div class='ss-bench-wrap'>{html_tbl}</div>", unsafe_allow_html=True)
+
