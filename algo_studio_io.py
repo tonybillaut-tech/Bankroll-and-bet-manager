@@ -85,7 +85,9 @@ def _ws_sync(ukey: str, draft_payload: dict | None = None, raise_on_err: bool = 
 def save_studio_draft(db: dict, ukey: str, genes_cur: dict):
     if not ukey:
         return
-    last_bt, last_bk = st.session_state.get("st_last_bt"), st.session_state.get("st_last_bk")
+    last_bt = st.session_state.get("st_last_bt")
+    last_bk = st.session_state.get("st_last_bk")
+    bench_res = st.session_state.get("_st_engine_bench_res")
     draft = {
         "algo_name": st.session_state.get("st_algo_name", ""),
         "loaded_name": st.session_state.get("_st_loaded_name", ""),
@@ -99,6 +101,7 @@ def save_studio_draft(db: dict, ukey: str, genes_cur: dict):
         "bk_baseline": st.session_state.get("st_bk_baseline"),
         "last_bt": list(last_bt) if isinstance(last_bt, tuple) else None,
         "last_bk": list(last_bk) if isinstance(last_bk, tuple) else None,
+        "engine_bench_res": list(bench_res) if isinstance(bench_res, tuple) else None,
         "genes": genes_cur,
     }
     _ws_sync(ukey, draft)
@@ -136,6 +139,8 @@ def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn, ukey: str = "")
         st.session_state["st_last_bt"] = tuple(draft["last_bt"])
     if isinstance(draft.get("last_bk"), (list, tuple)) and len(draft["last_bk"]) == 2:
         st.session_state["st_last_bk"] = tuple(draft["last_bk"])
+    if isinstance(draft.get("engine_bench_res"), (list, tuple)) and len(draft["engine_bench_res"]) == 2:
+        st.session_state["_st_engine_bench_res"] = tuple(draft["engine_bench_res"])
     if isinstance(draft.get("genes"), dict):
         apply_genes_fn(_sanitize_genes(draft["genes"]))
 
