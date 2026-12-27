@@ -106,11 +106,11 @@ def _apply_ocr_result(res_ocr: dict, sig: str):
 
 def render_ocr_box(fr: bool):
     from ocr_mobile_pad import render_mobile_fast_upload
-    raw = render_mobile_fast_upload()
+    nonce = int(st.session_state.get("_ocr_retry_nonce", 0))
+    raw = render_mobile_fast_upload(nonce=nonce)
     if raw is not None:
         sig = hashlib.md5(raw).hexdigest()
         if st.session_state.get("_last_ocr_sig") != sig:
-            nonce = int(st.session_state.get("_ocr_retry_nonce", 0))
             with st.spinner("🤖 Lecture IA de la capture..." if fr else "🤖 AI Vision reading..."):
                 res_ocr = scan_bookmaker_image(raw, "image/jpeg", nonce=nonce)
             _apply_ocr_result(res_ocr, sig)
@@ -122,6 +122,8 @@ def render_ocr_box(fr: bool):
     if st.button("🔄 Nouvelle capture" if fr else "🔄 New screenshot", key="ocr_retry_btn", use_container_width=True):
         st.session_state.pop("_last_ocr_sig", None)
         st.session_state.pop("_ocr_msg", None)
-        st.session_state.pop("_ocr_b64_bridge", None)
-        st.session_state["_ocr_retry_nonce"] = int(st.session_state.get("_ocr_retry_nonce", 0)) + 1
+        st.session_state.pop(f"_ocr_b64_bridge_{nonce}", None)
+        st.session_state.pop("_last_saved_b64_len", None)
+        st.session_state["_ocr_retry_nonce"] = nonce + 1
         st.rerun()
+
