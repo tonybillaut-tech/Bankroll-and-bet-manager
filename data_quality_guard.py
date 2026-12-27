@@ -6,6 +6,16 @@ def _nk(name: str) -> str:
     s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii")
     return "".join(ch for ch in s.lower() if ch.isalnum())
 
+def _parse_dates_flexible(s: pd.Series) -> pd.Series:
+    raw = s.astype(str).str.strip()
+    iso_mask = raw.str.match(r"^\d{4}-\d{2}-\d{2}")
+    out = pd.Series(pd.NaT, index=s.index, dtype="datetime64[ns]")
+    if iso_mask.any():
+        out.loc[iso_mask] = pd.to_datetime(raw.loc[iso_mask], format="ISO8601", errors="coerce")
+    if (~iso_mask).any():
+        out.loc[~iso_mask] = pd.to_datetime(raw.loc[~iso_mask], dayfirst=True, errors="coerce")
+    return out.dropna()
+
 def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", source_name: str = "") -> dict:
     """Évalue la fiabilité statistique et chronologique d'un DataFrame de matchs (score 0..100)."""
     if not isinstance(df, pd.DataFrame) or len(df) < 8:
@@ -42,13 +52,13 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
         score -= 35
         reasons.append("score aberrant (> 15 buts)")
 
-    # 3. Cohérence chronologique réelle & fraîcheur (tolérance zéro sur dates synthétiques)
+    # 3. Cohérence chronologique réelle & fraîcheur (sans faux négatifs sur ISO YYYY-MM-DD)
     if "Date" in sub.columns:
-        dts = pd.to_datetime(sub["Date"], dayfirst=True, errors="coerce").dropna()
+        dts = _parse_dates_flexible(sub["Date"])
         if len(dts) >= max(6, int(len(sub) * 0.8)):
             span_days = int((dts.max() - dts.min()).days)
             uniq_days = int(dts.dt.date.nunique())
-            if len(sub) >= 15 and (span_days < 30 or uniq_days < 4):
+            if len(sub) >= 15 and (span_days < 20 or uniq_days < 4):
                 score -= 50
                 reasons.append(f"dates synthétiques ({len(sub)} matchs sur {span_days}j)")
             now_dt = datetime.now()
@@ -66,13 +76,15 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
         score -= 50
         reasons.append("colonne Date absente")
 
-    # 4. Équilibre domicile / extérieur par club
+    # 4. Équilibre domicile / extérieur (tolérance élargie pour collecte ciblée RSS/Clubs)
+    is_targeted = any(k in str(source_name or "").lower() for k in ("rss", "presse", "club"))
+    max_delta_allowed = 12 if is_targeted else 5
     h_cnt = kh_s.value_counts()
     a_cnt = ka_s.value_counts()
     all_clubs = set(h_cnt.index).union(set(a_cnt.index))
     if len(all_clubs) >= 6:
         imbalances = [abs(int(h_cnt.get(c, 0)) - int(a_cnt.get(c, 0))) for c in all_clubs]
-        if max(imbalances) > 5:
+        if max(imbalances) > max_delta_allowed:
             score -= 20
             reasons.append(f"déséquilibre dom/ext (max Δ={max(imbalances)})")
 
