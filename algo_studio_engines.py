@@ -1,3 +1,4 @@
+import math
 import pandas as pd
 from apex import DEFAULT_GP_CFG, eval_apex_on_df
 from genesis import evolve_genesis
@@ -26,7 +27,7 @@ def _pick_best_league_cfg(meta: dict, param_key: str, roi_key: str, paris_key: s
         cfg = v.get(param_key)
         p = int(v.get(paris_key, 0) or 0)
         r = float(v.get(roi_key, -999.0) or -999.0)
-        if cfg and p >= min_p and r > best_r:
+        if cfg and p >= min_p and math.isfinite(r) and r > best_r:
             best_cfg, best_r = cfg, r
     return best_cfg
 
@@ -55,13 +56,23 @@ def _resolve_engine_params(db: dict, kind: str):
         for k, v in meta.items():
             if not str(k).startswith("_") and isinstance(v, dict) and int(v.get("paris_bt", 0) or 0) >= 3:
                 r = float(v.get("roi_bt", -999.0) or -999.0)
-                if r > best_r:
+                if math.isfinite(r) and r > best_r:
                     best_c, best_a, best_r = float(v.get("C", 0.5)), float(v.get("alpha", 0.70)), r
         return (best_c, best_a)
     return None
 
+def _clean_eval_slice(df: pd.DataFrame) -> pd.DataFrame:
+    sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).copy()
+    odds_cols = [c for c in ("B365H", "B365D", "B365A") if c in sub.columns]
+    if len(odds_cols) == 3:
+        for c in odds_cols:
+            sub[c] = pd.to_numeric(sub[c], errors="coerce")
+        sub = sub.dropna(subset=odds_cols)
+        sub = sub[(sub["B365H"] > 1.01) & (sub["B365D"] > 1.01) & (sub["B365A"] > 1.01)]
+    return sub.tail(140).reset_index(drop=True)
+
 def eval_system_engine_on_dfs(db: dict, kind: str, dfs_map: dict) -> dict:
-    """Évalue un moteur système (V4..Tv2) sur les 140 derniers matchs de chaque ligue de l'Échantillon A."""
+    """Évalue un moteur système (V4..Tv2) sur les 140 derniers matchs valides de chaque ligue de l'Échantillon A."""
     params = _resolve_engine_params(db, kind)
     meta = (db or {}).get("_v4_meta") or {}
     tot_p, tot_w_roi, tot_matches = 0, 0.0, 0
@@ -69,7 +80,9 @@ def eval_system_engine_on_dfs(db: dict, kind: str, dfs_map: dict) -> dict:
     for code_l, df in (dfs_map or {}).items():
         if not isinstance(df, pd.DataFrame) or len(df) < 65:
             continue
-        sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(140).reset_index(drop=True)
+        sub = _clean_eval_slice(df)
+        if len(sub) < 65:
+            continue
         tot_matches += max(1, len(sub) - 35)
         try:
             if kind == "v7":
@@ -89,14 +102,17 @@ def eval_system_engine_on_dfs(db: dict, kind: str, dfs_map: dict) -> dict:
                 _, r, p = evolve_tony_v2(sub, seed_params=params, n_iter=1, n_gen_evo=1, db=db, league_code=code_l)
             else:
                 continue
-            p_i = int(p)
-            if p_i > 0:
+            p_i = int(p or 0)
+            r_f = float(r)
+            if p_i > 0 and math.isfinite(r_f):
                 tot_p += p_i
-                tot_w_roi += float(r) * p_i
+                tot_w_roi += r_f * p_i
         except Exception:
             continue
 
     roi_avg = round(tot_w_roi / tot_p, 1) if tot_p > 0 else 0.0
+    if not math.isfinite(roi_avg):
+        roi_avg = 0.0
     gain_est = round(tot_p * (roi_avg / 100.0), 2)
     wr_est = round(max(0.0, min(95.0, 48.0 + roi_avg * 0.25)), 1) if tot_p > 0 else 0.0
     stats = {"paris": tot_p, "wr": wr_est, "roi": roi_avg, "gain": gain_est, "curve": [20.0, round(20.0 + gain_est, 2)]}
