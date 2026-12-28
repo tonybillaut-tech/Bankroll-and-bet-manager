@@ -17,7 +17,8 @@ def _get_ocr_helpers():
 def check_files_and_modules(fr: bool) -> list:
     rules = [
         ("ana_view.py", ("manual_box(", "render_refine(", "score_exact_box(")),
-        ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "stake_key", "def manual_box", "def score_exact_box")),
+        ("ana_bet_io.py", ("def resolve_uid", "def do_add_bet", "stake_key")),
+        ("ana_blocks.py", ("def manual_box", "def score_exact_box")),
         ("ana_wizard.py", ("def render_ana_step1_match", "def render_ana_step2_odds", "def render_ana_step3_verdict", "render_ana_result(", "ana_form_")),
         ("ana_draft.py", ("def save_ana_draft", "def restore_ana_draft_if_needed", "def clear_ana_draft")),
         ("ana_ui.py", ("def inject_analyse_css", "def format_match_summary", "def render_match_banner")),
@@ -63,7 +64,7 @@ def check_files_and_modules(fr: bool) -> list:
 
     core_mods = (
         "hof_view", "stats_perso", "stats_contrarian", "stats_tables", "panier_clean",
-        "ana_blocks", "ana_view", "ana_refine", "ana_wizard", "ana_draft", "ana_ui",
+        "ana_bet_io", "ana_blocks", "ana_view", "ana_refine", "ana_wizard", "ana_draft", "ana_ui",
         "bt_tournoi", "bt_tournoi_wizard", "moteur_fetch",
         "club_site_bot", "federation_bot", "federation_parse",
         "sportsdb_lookup", "news_results_parser", "news_results_bot", "data_quality_guard", "csv_builder_bot",
@@ -87,7 +88,7 @@ def check_files_and_modules(fr: bool) -> list:
     ]
 
 def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
-    import ana_blocks
+    import ana_bet_io, ana_blocks
     from moteur import CHAMPIONNATS, fetch_matches, get_cap, get_v4_params
     from ana_core import eval_match
     from ana_view import _sync_lambdas
@@ -98,14 +99,14 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     uid_res = ana_blocks._resolve_uid(db, user)
     u_sim = copy.deepcopy(db.get(uid_res, {"capital_depart": 20.0, "paris": []})) if uid_res else {"capital_depart": 20.0, "paris": []}
     c_bef = get_cap(u_sim)
-    orig_load, orig_save = ana_blocks.load_db, ana_blocks.save_db
+    orig_load, orig_save = ana_bet_io.load_db, ana_bet_io.save_db
     try:
-        ana_blocks.load_db = lambda: {uid_res: u_sim} if uid_res else {}
-        ana_blocks.save_db = lambda d: None
+        ana_bet_io.load_db = lambda: {uid_res: u_sim} if uid_res else {}
+        ana_bet_io.save_db = lambda d: None
         st.session_state["_chk_sk"] = 0.63
         ana_blocks._do_add_bet({}, uid_res, u_sim, {"Match": "A vs B", "Pronostic": "1", "Cote": 2.0, "Mise (€)": 0.50, "Statut": "⏳ En cours"}, "", "_chk_sk")
     finally:
-        ana_blocks.load_db, ana_blocks.save_db = orig_load, orig_save
+        ana_bet_io.load_db, ana_bet_io.save_db = orig_load, orig_save
         st.session_state.pop("_chk_sk", None)
     last_m = float((u_sim.get("paris") or [{}])[-1].get("Mise (€)", 0.0))
     c_aft = get_cap(u_sim)
@@ -145,4 +146,3 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     ok_ocr = m_ok and f_ok and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem
     out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
     return out
-
