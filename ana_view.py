@@ -55,6 +55,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
 
     eq1, eq2, ko = res["eq1"], res["eq2"], str(res.get("kickoff") or "").strip()
     lig_lbl = str(res.get("ligue") or st.session_state.get("_ana_last_lig") or code_fd or "").strip()
+    mot_lbl = str(res.get("moteur") or st.session_state.get("ana_moteur") or "").strip()
     m_lbl = f"{eq1} vs {eq2} ({ko})" if ko else f"{eq1} vs {eq2}"
     code_val = res.get("code") or code_fd
     cup_cfg = res.get("cup_cfg") if isinstance(res.get("cup_cfg"), dict) else None
@@ -63,12 +64,12 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     t1, tn, t2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["c1"], res["cn"], res["c2"], res["dnb"]
     l1, l2 = _sync_lambdas(t1, t2, res["l1"], res["l2"])
 
-    render_match_banner(lig_lbl, eq1, eq2, cotes=c3, kickoff=ko)
+    render_match_banner(lig_lbl, eq1, eq2, cotes=c3, kickoff=ko, moteur=mot_lbl)
 
     fwd_ok = False
     if not cross_league:
         try:
-            fwd_ok = auto_log_forward(db, code_val, eq1, eq2, ko, res.get("moteur", "IA"), t1, tn, t2, c1_b, cn_b, c2_b, dnb)
+            fwd_ok = auto_log_forward(db, code_val, eq1, eq2, ko, mot_lbl or "IA", t1, tn, t2, c1_b, cn_b, c2_b, dnb)
         except Exception:
             fwd_ok = False
 
@@ -108,7 +109,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     probs3 = [round(float(t1), 1), round(float(tn), 1), round(float(t2), 1)]
     base_panier = {
         "Date": dt_now, "Kickoff": ko, "Code": code_val, "Ligue": lig_lbl,
-        "Moteur": res.get("moteur", "🤖 IA"), "Match": m_lbl,
+        "Moteur": mot_lbl or "🤖 IA", "Match": m_lbl,
         "Pronostic": "", "Cote": 0.0, "Cote_init": 0.0,
         "Cotes3": c3, "Probs3": probs3, "DNB": bool(dnb),
         "Proba": 0.0, "Edge": 0.0, "Mise (€)": 0.0,
@@ -124,7 +125,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
         ab1, ab2 = st.columns(2)
         ev = {
             "Date": dt_now, "Kickoff": ko, "Code": code_val, "Ligue": lig_lbl,
-            "Moteur": res.get("moteur", "—"), "Match": m_lbl,
+            "Moteur": mot_lbl or "—", "Match": m_lbl,
             "Pronostic": lbl_db, "Cote": round(c_re, 2), "Cote_init": round(c_re, 2),
             "Cotes3": c3, "Probs3": probs3, "DNB": bool(dnb),
             "Proba": pr_c, "Edge": round(edge, 1), "Mise (€)": mise,
@@ -143,7 +144,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
 
     manual_box(db, user, u, cap, eq1, eq2, c1_b, cn_b, c2_b, code_val, ko, probs=(round(t1, 1), round(tn, 1), round(t2, 1)), cup_cfg=cup_cfg)
 
-    mot_str = str(res.get("moteur") or "").lower()
+    mot_str = mot_lbl.lower()
     is_tv2 = any(k in mot_str for k in ("tony (v2)", "tony 2", "tv2"))
     if not is_tv2 and not cross_league and isinstance(df, pd.DataFrame) and len(df) >= 10:
         try:
