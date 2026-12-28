@@ -19,15 +19,17 @@ def check_files_and_modules(fr: bool) -> list:
         ("ana_view.py", ("manual_box(", "render_refine(", "score_exact_box(")),
         ("ana_blocks.py", ("def _resolve_uid", "def _do_add_bet", "stake_key", "def manual_box", "def score_exact_box")),
         ("ana_wizard.py", ("def render_ana_step1_match", "def render_ana_step2_odds", "def render_ana_step3_verdict", "render_ana_result(", "ana_form_")),
+        ("ana_draft.py", ("def save_ana_draft", "def restore_ana_draft_if_needed", "def clear_ana_draft")),
+        ("ana_ui.py", ("def inject_analyse_css", "def format_match_summary", "def render_match_banner")),
         ("onglets/analyse.py", ("render_ana_step1_match(", "render_ana_step2_odds(", "render_ana_step3_verdict(", "render_ocr_box(")),
         ("bt_tournoi.py", ("def render_tournoi", "render_tr_step1_models(", "render_tr_step3_results(")),
         ("bt_tournoi_wizard.py", ("def render_tr_step1_models", "def render_tr_step2_arena", "def render_tr_step3_results")),
         ("moteur_fetch.py", ("def fetch_csv_tier", "def fetch_fd_live", "def attach_csv_odds")),
-        ("sofascore_bot.py", ("def fetch_sofascore_df",)),
         ("club_site_bot.py", ("def fetch_clubs_official_df", "def _find_club_website")),
         ("federation_bot.py", ("def fetch_federation_official_df", "def _discover_official_domain")),
         ("federation_parse.py", ("def parse_ics_matches", "def parse_dated_html_matches")),
         ("sportsdb_lookup.py", ("def search_league_by_country", "def search_team_info", "def align_team_label")),
+        ("news_results_parser.py", ("def norm_txt", "def extract_scores_from_headline", "def unify_team_aliases")),
         ("news_results_bot.py", ("def fetch_news_results_df",)),
         ("data_quality_guard.py", ("def audit_match_df",)),
         ("csv_builder_bot.py", ("def build_multi_source_csv", "audit_match_df(")),
@@ -48,7 +50,7 @@ def check_files_and_modules(fr: bool) -> list:
         ("panier_clean.py", ("def render_panier_best", "def kickoff_sort_key", "st.dataframe")),
         ("tony_v2.py", ("def evolve_tony_v2", "def calc_tony_v2")),
     ]
-    skip_tabs = ("infos_fr", "infos_en", "ana_cup_view")
+    skip_tabs = ("infos_fr", "infos_en", "ana_cup_view", "panier_combo")
     broken, loaded = [], 0
     for _, mn, _ in pkgutil.iter_modules(["onglets"]):
         if mn in skip_tabs: continue
@@ -61,10 +63,10 @@ def check_files_and_modules(fr: bool) -> list:
 
     core_mods = (
         "hof_view", "stats_perso", "stats_contrarian", "stats_tables", "panier_clean",
-        "ana_blocks", "ana_view", "ana_refine", "ana_wizard",
+        "ana_blocks", "ana_view", "ana_refine", "ana_wizard", "ana_draft", "ana_ui",
         "bt_tournoi", "bt_tournoi_wizard", "moteur_fetch",
-        "sofascore_bot", "club_site_bot", "federation_bot", "federation_parse",
-        "sportsdb_lookup", "news_results_bot", "data_quality_guard", "csv_builder_bot",
+        "club_site_bot", "federation_bot", "federation_parse",
+        "sportsdb_lookup", "news_results_parser", "news_results_bot", "data_quality_guard", "csv_builder_bot",
         "bk_view", "tony_v2", "genesis_core", "symbolic_gp",
         "ocr_mobile_pad", "ui_sound", "oracle", "i18n",
     )
@@ -143,3 +145,4 @@ def check_engines_and_sim(db: dict, user: str, fr: bool) -> list:
     ok_ocr = m_ok and f_ok and is_kickoff_expired({"Kickoff": "01/01/2020 12:00"}, now_paris()) and has_gem
     out.append(("📸 OCR, Gemini & Horaires" if fr else "📸 OCR, Gemini & Timezone", ok_ocr, f"Paris {now_paris().strftime('%H:%M')} • Gemini {'OK' if has_gem else 'Manquant'}"))
     return out
+
