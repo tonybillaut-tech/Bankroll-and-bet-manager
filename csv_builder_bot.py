@@ -4,7 +4,16 @@ from club_site_bot import fetch_clubs_official_df
 from data_quality_guard import audit_match_df
 from federation_bot import fetch_federation_official_df
 from news_results_bot import fetch_news_results_df
+from news_results_parser import unify_team_aliases
 from sportsdb_bot import auto_fetch_sportsdb_df
+
+_SOURCE_PRIORITY = {
+    "Sites Clubs": 3,
+    "Fédération": 3,
+    "OpenFootball/SDB": 2,
+    "Fusion Datée": 2,
+    "Presse RSS": 1,
+}
 
 def _norm_key(name: str) -> str:
     s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii")
@@ -75,12 +84,15 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
             if rep["valid"]:
                 if src_tag in ("Sites Clubs", "Fédération", "OpenFootball/SDB") and rep["score"] >= 85 and len(clean_df) >= 15:
                     return clean_df, f"{lg_lbl} ({rep['summary']})"
-                candidates.append((rep["score"], len(clean_df), clean_df, f"{lg_lbl} ({rep['summary']})"))
+                prio = _SOURCE_PRIORITY.get(src_tag, 1)
+                candidates.append((prio, rep["score"], len(clean_df), clean_df, f"{lg_lbl} ({rep['summary']})"))
         except Exception as e:
             diags.append(f"{src_tag}: err ({e})")
 
     if len(dated_dfs) >= 2:
-        merged_df = _clean_match_df(pd.concat([d[2] for d in dated_dfs], ignore_index=True))
+        merged_raw = pd.concat([d[2] for d in dated_dfs], ignore_index=True)
+        merged_unified = unify_team_aliases(merged_raw, home_team, away_team)
+        merged_df = _clean_match_df(merged_unified if not merged_unified.empty else merged_raw)
         rep_m = audit_match_df(merged_df, home_team=home_team, away_team=away_team, source_name="Fusion Datée")
         if rep_m["valid"]:
             lbl_m = " + ".join(d[0] for d in dated_dfs)
@@ -88,11 +100,11 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
             merged_df.attrs["quality_summary"] = rep_m["summary"]
             merged_df.attrs["source"] = f"{lbl_m} • {rep_m['summary']}"
             merged_df.attrs["last_date"] = str(merged_df["Date"].iloc[-1])
-            candidates.append((rep_m["score"], len(merged_df), merged_df, f"{lbl_m} ({rep_m['summary']})"))
+            candidates.append((_SOURCE_PRIORITY["Fusion Datée"], rep_m["score"], len(merged_df), merged_df, f"{lbl_m} ({rep_m['summary']})"))
 
     if candidates:
-        candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
-        _, _, best_df, best_lbl = candidates[0]
+        candidates.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+        _, _, _, best_df, best_lbl = candidates[0]
         return best_df, best_lbl
 
     return pd.DataFrame(), " | ".join(diags) if diags else "Aucune source fiable trouvée"
