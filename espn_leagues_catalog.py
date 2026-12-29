@@ -1,4 +1,16 @@
 _ESPN_LEAGUES = [
+    # --- Priorité haute (ligues composées & prévention des collisions) ---
+    (("israeli premier league", "israel premier league", "israel", "israël", "ligat haal", "hapoel", "maccabi", "beitar"), ("isr.1", "Israeli Premier League")),
+    (("super league suisse", "suisse", "switzerland", "young boys", "basel", "zurich", "servette", "lugano"), ("sui.1", "Swiss Super League")),
+    (("chinese super league", "chine", "china", "shanghai port", "shanghai shenhua", "beijing guoan", "shandong"), ("chn.1", "Chinese Super League")),
+    (("indian super league", "isl", "inde", "india", "mohun bagan", "mumbai city", "bengaluru", "kerala blasters"), ("ind.1", "Indian Super League")),
+    (("bundesliga autriche", "autriche", "austria", "salzburg", "sturm graz", "rapid vienna", "lask"), ("aut.1", "Austrian Bundesliga")),
+    (("2 bundesliga", "bundesliga 2", "allemagne 2", "hamburg", "koln", "schalke", "hertha"), ("ger.2", "German 2. Bundesliga")),
+    (("serie a brazil", "brasileirao", "bresil", "brazil", "flamengo", "palmeiras", "botafogo", "sao paulo", "corinthians"), ("bra.1", "Brasileirão Série A")),
+    (("serie b brazil", "bresil 2", "santos", "sport recife", "ceara", "novorizontino", "goias"), ("bra.2", "Brasileirão Série B")),
+    (("liga portugal 2", "segunda liga", "portugal 2", "chaves", "torreense", "penafiel", "feirense", "vizela", "tondela"), ("por.2", "Portuguese Segunda Liga")),
+    (("primera division uruguay", "uruguay", "penarol", "nacional", "defensor sporting", "liverpool montevideo"), ("uru.1", "Uruguayan Primera División")),
+
     # --- Europe (D1, D2 & Ligues secondaires) ---
     (("premier league", "epl", "angleterre", "england", "arsenal", "liverpool", "manchester", "chelsea"), ("eng.1", "English Premier League")),
     (("championship", "efl championship", "leeds", "burnley", "sheffield", "sunderland", "norwich"), ("eng.2", "EFL Championship")),
@@ -9,19 +21,15 @@ _ESPN_LEAGUES = [
     (("la liga", "laliga", "espagne", "spain", "real madrid", "barcelona", "atletico", "sevilla"), ("esp.1", "Spanish LaLiga")),
     (("segunda division", "laliga 2", "espagne 2", "almeria", "granada", "levante", "sporting gijon"), ("esp.2", "Spanish Segunda División")),
     (("bundesliga", "allemagne", "germany", "bayern", "dortmund", "leverkusen", "leipzig"), ("ger.1", "German Bundesliga")),
-    (("2 bundesliga", "bundesliga 2", "allemagne 2", "hamburg", "koln", "schalke", "hertha"), ("ger.2", "German 2. Bundesliga")),
     (("serie a", "italie", "italy", "inter", "juventus", "milan", "napoli", "atalanta", "roma"), ("ita.1", "Italian Serie A")),
     (("serie b", "italie 2", "sassuolo", "pisa", "spezia", "cremonese", "palermo", "sampdoria"), ("ita.2", "Italian Serie B")),
     (("primeira liga", "liga portugal", "portugal 1", "benfica", "sporting cp", "porto", "braga"), ("por.1", "Portuguese Primeira Liga")),
-    (("liga portugal 2", "segunda liga", "portugal 2", "chaves", "torreense", "penafiel", "feirense", "vizela", "tondela"), ("por.2", "Portuguese Segunda Liga")),
     (("eredivisie", "pays bas", "netherlands", "ajax", "psv", "feyenoord", "az alkmaar", "twente"), ("ned.1", "Dutch Eredivisie")),
     (("eerste divisie", "keuken kampioen", "pays bas 2", "cambuur", "de graafschap", "volendam", "excelsior"), ("ned.2", "Dutch Eerste Divisie")),
     (("jupiler", "pro league", "belgique", "belgium", "club brugge", "anderlecht", "genk", "union sg"), ("bel.1", "Belgian Pro League")),
     (("premiership", "ecosse", "scotland", "celtic", "rangers", "aberdeen", "hearts", "hibernian"), ("sco.1", "Scottish Premiership")),
     (("super lig", "turquie", "turkey", "galatasaray", "fenerbahce", "besiktas", "trabzonspor"), ("tur.1", "Turkish Süper Lig")),
     (("super league", "grece", "greece", "olympiacos", "panathinaikos", "aek athens", "paok"), ("gre.1", "Greek Super League")),
-    (("bundesliga autriche", "autriche", "austria", "salzburg", "sturm graz", "rapid vienna", "lask"), ("aut.1", "Austrian Bundesliga")),
-    (("super league suisse", "suisse", "switzerland", "young boys", "basel", "zurich", "servette", "lugano"), ("sui.1", "Swiss Super League")),
     (("superliga", "danemark", "denmark", "copenhagen", "midtjylland", "brondby", "nordsjaelland"), ("den.1", "Danish Superliga")),
     (("eliteserien", "norvege", "norway", "bodo glimt", "molde", "rosenborg", "viking", "brann"), ("nor.1", "Norwegian Eliteserien")),
     (("allsvenskan", "suede", "sweden", "malmo", "djurgarden", "hammarby", "aik", "hacken"), ("swe.1", "Swedish Allsvenskan")),
@@ -35,24 +43,18 @@ _ESPN_LEAGUES = [
     (("mls", "major league soccer", "inter miami", "la galaxy", "lafc", "columbus crew", "cincinnati"), ("usa.1", "Major League Soccer")),
     (("usl championship", "usl", "louisville city", "sacramento republic", "tampa bay rowdies"), ("usa.2", "USL Championship")),
     (("liga mx", "mexique", "mexico", "club america", "chivas", "tigres", "monterrey", "cruz azul", "toluca"), ("mex.1", "Liga MX")),
-    (("brasileirao", "serie a brazil", "bresil", "brazil", "flamengo", "palmeiras", "botafogo", "sao paulo", "corinthians"), ("bra.1", "Brasileirão Série A")),
-    (("serie b brazil", "bresil 2", "santos", "sport recife", "ceara", "novorizontino", "goias"), ("bra.2", "Brasileirão Série B")),
     (("argentin", "liga profesional", "boca juniors", "river plate", "racing club", "independiente", "velez"), ("arg.1", "Argentine Primera División")),
     (("primera a", "colombie", "colombia", "atletico nacional", "millonarios", "america de cali", "junior"), ("col.1", "Colombian Primera A")),
     (("primera division chili", "chili", "chile", "colo colo", "universidad de chile", "universidad catolica"), ("chi.1", "Chilean Primera División")),
     (("liga 1 perou", "perou", "peru", "universitario", "alianza lima", "sporting cristal", "melgar"), ("per.1", "Peruvian Liga 1")),
     (("liga pro", "equateur", "ecuador", "independiente del valle", "ldu quito", "barcelona sc", "emelec"), ("ecu.1", "Ecuadorian LigaPro")),
-    (("primera division uruguay", "uruguay", "penarol", "nacional", "defensor sporting", "liverpool montevideo"), ("uru.1", "Uruguayan Primera División")),
     (("division profesional", "paraguay", "olimpia", "cerro porteno", "libertad", "guarani"), ("par.1", "Paraguayan División Profesional")),
 
     # --- Asie, Océanie, Moyen-Orient & Afrique ---
-    (("israel", "israël", "ligat haal", "hapoel", "maccabi", "beitar"), ("isr.1", "Israeli Premier League")),
     (("a-league", "a league", "australie", "australia", "brisbane roar", "perth glory", "sydney fc", "melbourne"), ("aus.1", "Australian A-League")),
     (("saudi", "arabie", "roshn", "al hilal", "al nassr", "al ittihad", "al ahli", "al shabab"), ("ksa.1", "Saudi Pro League")),
     (("j-league", "j1 league", "japon", "japan", "kashima", "urawa", "kawasaki", "vissel kobe", "yokohama"), ("jpn.1", "Japanese J1 League")),
     (("k-league", "k league", "coree", "korea", "ulsan", "jeonbuk", "pohang", "fc seoul", "suwon"), ("kor.1", "South Korean K League 1")),
-    (("chinese super league", "chine", "china", "shanghai port", "shanghai shenhua", "beijing guoan", "shandong"), ("chn.1", "Chinese Super League")),
-    (("indian super league", "isl", "inde", "india", "mohun bagan", "mumbai city", "bengaluru", "kerala blasters"), ("ind.1", "Indian Super League")),
     (("premier soccer league", "psl", "afrique du sud", "south africa", "mamelodi sundowns", "orlando pirates", "kaizer chiefs"), ("rsa.1", "South African Premiership")),
 
     # --- Coupes Continentales ---
@@ -63,4 +65,3 @@ _ESPN_LEAGUES = [
     (("copa sudamericana", "sudamericana"), ("conmebol.sudamericana", "CONMEBOL Sudamericana")),
     (("concacaf champions", "concachampions"), ("concacaf.champions", "CONCACAF Champions Cup")),
 ]
-
