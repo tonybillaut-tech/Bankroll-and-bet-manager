@@ -14,11 +14,12 @@ def eval_candidate_on_sample_a(
     meta_ctx: dict | None = None,
     min_bets_a: int = 12,
     min_leagues_active: int = 2,
+    min_roi_a: float = -2.0,
 ) -> tuple[bool, float, int]:
     """
     Évalue un moteur candidat sur l'Échantillon A (ligues disjointes de B).
-    Exige un volume minimal de paris, une activation sur au moins 2 ligues
-    et un ROI pondéré borné >= -3.0 %.
+    Exige un volume minimal de paris (>= 12), une activation sur >= 2 ligues,
+    des valeurs finies (anti-NaN) et un ROI pondéré borné >= min_roi_a.
     """
     if not isinstance(ref_dfs, dict) or not ref_dfs:
         return True, 0.0, 0
@@ -29,7 +30,6 @@ def eval_candidate_on_sample_a(
             continue
 
         sp_a = max(45, int(len(df_a) * 0.65))
-        # Fenêtre d'échauffement stricte avant sp_a pour les moteurs itératifs
         df_oos_a = df_a.iloc[max(0, sp_a - 30) :].reset_index(drop=True)
 
         try:
@@ -71,21 +71,22 @@ def eval_candidate_on_sample_a(
             else:
                 continue
 
-            p_int = int(p)
-            if p_int >= 1:
-                # Bornage du ROI par ligue [-50%, +60%] pour neutraliser les outliers
-                r_clamped = float(np.clip(float(r), -50.0, 60.0))
+            p_int = int(p or 0)
+            r_f = float(r)
+            if p_int >= 1 and np.isfinite(r_f):
+                r_clamped = float(np.clip(r_f, -50.0, 60.0))
                 rois_a.append(r_clamped)
                 weights_a.append(p_int)
                 paris_a += p_int
         except Exception:
             continue
 
-    # Vérification volume total + polyvalence multi-ligues sur A
     active_req = min(min_leagues_active, len(ref_dfs))
     if len(rois_a) < active_req or paris_a < min_bets_a:
         return False, 0.0, paris_a
 
     avg_a = round(float(np.average(rois_a, weights=weights_a)), 1)
-    ok_a = avg_a >= -3.0
+    if not np.isfinite(avg_a):
+        return False, 0.0, paris_a
+    ok_a = avg_a >= float(min_roi_a)
     return ok_a, avg_a, paris_a
