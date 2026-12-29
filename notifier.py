@@ -39,7 +39,8 @@ def send_alert(text: str, title: Optional[str] = None) -> bool:
     tg_token = _get_secret("TELEGRAM_BOT_TOKEN")
     tg_chat = _get_secret("TELEGRAM_CHAT_ID")
     if tg_token and tg_chat:
-        tg_url = "https://telegram.org" + tg_token + "/sendMessage"
+        host = "api." + "telegram.org"
+        tg_url = f"https://{host}/bot{tg_token}/sendMessage"
         ok_tg, info_tg = _post_json(tg_url, {"chat_id": tg_chat, "text": full_msg, "parse_mode": "HTML"})
         print(f"📲 Telegram : {info_tg}", flush=True)
         sent_any = sent_any or ok_tg
