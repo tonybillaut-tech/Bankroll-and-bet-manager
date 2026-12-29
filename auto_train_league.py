@@ -16,13 +16,20 @@ from quant import evolve_quant
 from sim_utils import MIN_BETS_OOS, eval_darwin, is_better, reliable_score, simuler_v4
 from tony_v2 import evolve_tony_v2
 
+MIN_A_BETS = 8
+MIN_A_ROI = -2.0
+
 
 def _blend_local_and_a(
     roi_loc: float, ok_a: bool, roi_a: float, paris_a: int
 ) -> float:
-    if paris_a <= 0:
-        return round(float(roi_loc), 1)
-    return round(0.55 * float(roi_loc) + 0.45 * float(roi_a), 1)
+    if paris_a < MIN_A_BETS:
+        return round(float(roi_loc) - 15.0, 1)
+    return round(0.25 * float(roi_loc) + 0.75 * float(roi_a), 1)
+
+
+def _passes_lab_gate(ok_a: bool, roi_a: float, paris_a: int) -> bool:
+    return bool(ok_a) and int(paris_a) >= MIN_A_BETS and float(roi_a) >= MIN_A_ROI
 
 
 def process_league(
@@ -49,7 +56,7 @@ def process_league(
     pv3, rv3 = eval_static_oos(df, split_idx, "v3")
     ptv1, rtv1 = eval_static_oos(df, split_idx, "tv1")
 
-    # 1. V4 (Grille paramétrique B -> Verdict A)
+    # 1. V4 (Grille paramétrique B -> Verdict Labo A)
     best_sc, best_r = -9999.0, GRILLE_V4[0]
     for ct, at in GRILLE_V4:
         pt, rt = simuler_v4(df_train, ct, at, start_idx=45)
@@ -61,8 +68,9 @@ def process_league(
     ok_v4_a, roi_v4_a, pa_v4 = eval_candidate_on_sample_a(
         "v4", (bc, ba), ref_dfs
     )
-    broi = _blend_local_and_a(broi_loc, ok_v4_a, roi_v4_a, pa_v4)
-    if (not ok_v4_a) or (
+    gate_v4 = _passes_lab_gate(ok_v4_a, roi_v4_a, pa_v4)
+    broi = _blend_local_and_a(broi_loc, gate_v4, roi_v4_a, pa_v4)
+    if (not gate_v4) or (
         old.get("trained")
         and not is_better(broi, bp, old.get("roi_bt"), old.get("paris_bt"), True)
     ):
@@ -81,7 +89,7 @@ def process_league(
             int(bp) - int(old.get("paris_bt", bp)),
         )
 
-    # 2. V5 Darwin (Évolution B -> Verdict A)
+    # 2. V5 Darwin (Évolution B -> Verdict Labo A)
     bg, elo = run_evolution(
         df_train, n_pop=45, n_gen=25, seed_genome=old.get("darwin_genes")
     )
@@ -89,7 +97,8 @@ def process_league(
     ok_v5_a, roi_v5_a, pa_v5 = eval_candidate_on_sample_a(
         "v5", (bg, elo), ref_dfs
     )
-    rv5 = _blend_local_and_a(rv5_loc, ok_v5_a, roi_v5_a, pa_v5)
+    gate_v5 = _passes_lab_gate(ok_v5_a, roi_v5_a, pa_v5)
+    rv5 = _blend_local_and_a(rv5_loc, gate_v5, roi_v5_a, pa_v5)
     fg, fv5, fp5 = pick_rec(
         fd,
         old,
@@ -103,16 +112,17 @@ def process_league(
         rec_inc,
         deltas,
         is_list=True,
-        extra_ok=ok_v5_a,
+        extra_ok=gate_v5,
     )
 
-    # 3. V6 Quant (Évolution B -> Verdict A)
+    # 3. V6 Quant (Évolution B -> Verdict Labo A)
     bqc, _, _ = evolve_quant(
         df_train, seed_params=old.get("quant_params"), n_iter=55
     )
     _, rqc_loc, pqc = evolve_quant(df_oos, seed_params=bqc, n_iter=1)
     ok_v6_a, roi_v6_a, pa_v6 = eval_candidate_on_sample_a("v6", bqc, ref_dfs)
-    rqc = _blend_local_and_a(rqc_loc, ok_v6_a, roi_v6_a, pa_v6)
+    gate_v6 = _passes_lab_gate(ok_v6_a, roi_v6_a, pa_v6)
+    rqc = _blend_local_and_a(rqc_loc, gate_v6, roi_v6_a, pa_v6)
     fq, fqr, fqp = pick_rec(
         fd,
         old,
@@ -125,10 +135,10 @@ def process_league(
         pqc,
         rec_inc,
         deltas,
-        extra_ok=ok_v6_a,
+        extra_ok=gate_v6,
     )
 
-    # 4. V7 Symbolic Apex (Évolution B -> Verdict A harmonisé)
+    # 4. V7 Symbolic Apex (Évolution B -> Verdict Labo A harmonisé)
     bax, _, _ = evolve_apex(
         df_train,
         darwin_genes=fg,
@@ -141,12 +151,13 @@ def process_league(
         df_oos, darwin_genes=fg, quant_params=fq, seed_apex=bax, n_iter=1
     )
     v7_ok, v7_cross = check_v7_polyvalence(fd, bax, rax_loc, ref_dfs)
-    if not v7_ok:
+    gate_v7 = bool(v7_ok) and float(v7_cross) >= MIN_A_ROI
+    if not gate_v7:
         print(
-            f"🛡️ [{fd}] Candidat V7 rejeté par A (local {rax_loc:+.1f}% vs A {v7_cross:+.1f}%)",
+            f"🛡️ [{fd}] Candidat V7 rejeté par le filtre Labo A (local {rax_loc:+.1f}% vs A {v7_cross:+.1f}%)",
             flush=True,
         )
-    rax = _blend_local_and_a(rax_loc, v7_ok, v7_cross, pax)
+    rax = _blend_local_and_a(rax_loc, gate_v7, v7_cross, max(pax, MIN_A_BETS if v7_ok else 0))
     fax, faxr, faxp = pick_rec(
         fd,
         old,
@@ -159,10 +170,10 @@ def process_league(
         pax,
         rec_inc,
         deltas,
-        extra_ok=v7_ok,
+        extra_ok=gate_v7,
     )
 
-    # 5. V9 Genesis (Évolution B -> Verdict A recalibré avec amorçage multi-ligues)
+    # 5. V9 Genesis (Évolution B -> Verdict Labo A multi-ligues)
     fgn, fgnr, fgnp, poly_blocked, v9_champ = run_v9_genesis_step(
         fd,
         df_train,
@@ -176,7 +187,7 @@ def process_league(
         ref_dfs=ref_dfs,
     )
 
-    # 6. V8 Oracle (Évolution B -> Verdict A)
+    # 6. V8 Oracle (Évolution B -> Verdict Labo A)
     mt = {
         "C": float(bc),
         "alpha": round(float(ba), 2),
@@ -194,7 +205,8 @@ def process_league(
     ok_v8_a, roi_v8_a, pa_v8 = eval_candidate_on_sample_a(
         "v8", bor, ref_dfs, meta_ctx=mt
     )
-    ror = _blend_local_and_a(ror_loc, ok_v8_a, roi_v8_a, pa_v8)
+    gate_v8 = _passes_lab_gate(ok_v8_a, roi_v8_a, pa_v8)
+    ror = _blend_local_and_a(ror_loc, gate_v8, roi_v8_a, pa_v8)
     for_, forr, forp = pick_rec(
         fd,
         old,
@@ -207,10 +219,10 @@ def process_league(
         por,
         rec_inc,
         deltas,
-        extra_ok=ok_v8_a,
+        extra_ok=gate_v8,
     )
 
-    # 7. Tony v2 (Évolution B -> Verdict A)
+    # 7. Tony v2 (Évolution B -> Verdict Labo A)
     btv2, _, _ = evolve_tony_v2(
         df_train,
         seed_params=old.get("tony_v2_params"),
@@ -230,8 +242,9 @@ def process_league(
     ok_tv2_a, roi_tv2_a, pa_tv2 = eval_candidate_on_sample_a(
         "tv2", btv2, ref_dfs
     )
+    gate_tv2 = bool(ok_tv2_a) and int(pa_tv2) >= 5 and float(roi_tv2_a) >= MIN_A_ROI
     rtv2 = (
-        _blend_local_and_a(rtv2_loc, ok_tv2_a, roi_tv2_a, pa_tv2)
+        _blend_local_and_a(rtv2_loc, gate_tv2, roi_tv2_a, max(pa_tv2, MIN_A_BETS if gate_tv2 else 0))
         if int(ptv2) >= 3
         else 0.0
     )
@@ -247,7 +260,7 @@ def process_league(
         int(ptv2),
         rec_inc,
         deltas,
-        extra_ok=(ok_tv2_a and int(ptv2) >= 3),
+        extra_ok=(gate_tv2 and int(ptv2) >= 3),
     )
 
     meta_entry = {
@@ -308,7 +321,7 @@ def process_league(
     )
     v7_champ = (
         (reliable_score(faxr, faxp), fax)
-        if (faxp >= MIN_BETS_OOS and v7_ok and isinstance(fax, dict))
+        if (faxp >= MIN_BETS_OOS and gate_v7 and isinstance(fax, dict))
         else None
     )
     return (
