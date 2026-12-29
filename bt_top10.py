@@ -66,6 +66,14 @@ def render_top10(db: dict, fr: bool):
         note_lig = f"{_grade_20_from_metrics(max_disp, wr_lig, sel_lig):.1f}"
         rows.append({col_lig: n, "Leader": lead, "Max": max_disp, col_note: note_lig, **vals_row})
 
+    if not rows:
+        st.info(
+            "⏳ **Réinitialisation v4 effectuée** — le classement des ligues apparaîtra dès la fin du cycle d'entraînement cloud."
+            if fr else
+            "⏳ **v4 reset complete** — league rankings will appear once the cloud training cycle finishes."
+        )
+        return
+
     df_top = pd.DataFrame(rows).sort_values("Max", ascending=False, na_position="last")
     meta = db.get("_v4_meta", {}) if isinstance(db, dict) else {}
     trained_items = [
