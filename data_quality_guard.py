@@ -16,14 +16,23 @@ def _parse_dates_flexible(s: pd.Series) -> pd.Series:
         out.loc[~iso_mask] = pd.to_datetime(raw.loc[~iso_mask], dayfirst=True, errors="coerce")
     return out.dropna()
 
+def _early_fail(reason: str, source_name: str) -> dict:
+    return {
+        "valid": False,
+        "score": 0,
+        "reasons": [reason],
+        "summary": f"Fiabilité 0/100 ({reason})",
+        "source": source_name,
+    }
+
 def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", source_name: str = "") -> dict:
     """Évalue la fiabilité statistique et chronologique d'un DataFrame de matchs (score 0..100)."""
     if not isinstance(df, pd.DataFrame) or len(df) < 8:
-        return {"valid": False, "score": 0, "reasons": ["volume insuffisant (< 8 matchs)"]}
+        return _early_fail("volume insuffisant (< 8 matchs)", source_name)
 
     req = {"HomeTeam", "AwayTeam", "FTHG", "FTAG"}
     if not req.issubset(df.columns):
-        return {"valid": False, "score": 0, "reasons": ["colonnes manquantes"]}
+        return _early_fail("colonnes manquantes", source_name)
 
     score = 100
     reasons = []
@@ -32,7 +41,7 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
     sub["FTAG"] = pd.to_numeric(sub["FTAG"], errors="coerce")
     sub = sub.dropna(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).reset_index(drop=True)
     if len(sub) < 8:
-        return {"valid": False, "score": 0, "reasons": ["lignes valides < 8"]}
+        return _early_fail("lignes valides < 8", source_name)
 
     # 1. Matchs miroirs (équipe contre elle-même)
     kh_s = sub["HomeTeam"].map(_nk)
@@ -52,7 +61,7 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
         score -= 35
         reasons.append("score aberrant (> 15 buts)")
 
-    # 3. Cohérence chronologique réelle & fraîcheur (sans faux négatifs sur ISO YYYY-MM-DD)
+    # 3. Cohérence chronologique réelle, fraîcheur & rafales sur un même jour
     if "Date" in sub.columns:
         dts = _parse_dates_flexible(sub["Date"])
         if len(dts) >= max(6, int(len(sub) * 0.8)):
@@ -61,6 +70,21 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
             if len(sub) >= 15 and (span_days < 20 or uniq_days < 4):
                 score -= 50
                 reasons.append(f"dates synthétiques ({len(sub)} matchs sur {span_days}j)")
+
+            # Détection de plusieurs matchs le même jour pour une même équipe (artefact RSS)
+            sub_dt = sub.loc[dts.index].copy()
+            sub_dt["_day"] = dts.dt.date
+            sub_dt["_kh"] = kh_s.loc[dts.index]
+            sub_dt["_ka"] = ka_s.loc[dts.index]
+            day_clubs = pd.concat([
+                sub_dt[["_day", "_kh"]].rename(columns={"_kh": "club"}),
+                sub_dt[["_day", "_ka"]].rename(columns={"_ka": "club"}),
+            ])
+            same_day_dups = int((day_clubs.value_counts() > 1).sum())
+            if same_day_dups > 0:
+                score -= min(45, same_day_dups * 15)
+                reasons.append(f"{same_day_dups} doublon(s) le même jour")
+
             now_dt = datetime.now()
             if dts.max() > (now_dt + timedelta(days=2)):
                 score -= 40
