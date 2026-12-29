@@ -1,6 +1,7 @@
 from algo_v5 import run_evolution
 from apex import evolve_apex
 from auto_train_aba import eval_candidate_on_sample_a
+from auto_train_archived import run_archived_engines_step
 from auto_train_helpers import (
     GRILLE_V4,
     MIN_NEW_MATCHES,
@@ -10,9 +11,6 @@ from auto_train_helpers import (
     match_sig,
     pick_rec,
 )
-from auto_train_v9 import run_v9_genesis_step
-from oracle import evolve_oracle
-from quant import evolve_quant
 from sim_utils import MIN_BETS_OOS, eval_darwin, is_better, reliable_score, simuler_v4
 from tony_v2 import evolve_tony_v2
 
@@ -100,64 +98,29 @@ def process_league(
     gate_v5 = _passes_lab_gate(ok_v5_a, roi_v5_a, pa_v5)
     rv5 = _blend_local_and_a(rv5_loc, gate_v5, roi_v5_a, pa_v5)
     fg, fv5, fp5 = pick_rec(
-        fd,
-        old,
-        "v5",
-        "darwin_genes",
-        "darwin_roi",
-        "darwin_paris",
-        bg,
-        rv5,
-        pv5,
-        rec_inc,
-        deltas,
-        is_list=True,
-        extra_ok=gate_v5,
+        fd, old, "v5", "darwin_genes", "darwin_roi", "darwin_paris",
+        bg, rv5, pv5, rec_inc, deltas, is_list=True, extra_ok=gate_v5,
     )
 
-    # 3. V6 Quant (Évolution B -> Verdict Labo A)
-    bqc, _, _ = evolve_quant(
-        df_train, seed_params=old.get("quant_params"), n_iter=55
-    )
-    _, rqc_loc, pqc = evolve_quant(df_oos, seed_params=bqc, n_iter=1)
-    ok_v6_a, roi_v6_a, pa_v6 = eval_candidate_on_sample_a(
-        "v6", bqc, ref_dfs, min_bets_a=MIN_A_BETS, min_roi_a=MIN_A_ROI
-    )
-    gate_v6 = _passes_lab_gate(ok_v6_a, roi_v6_a, pa_v6)
-    rqc = _blend_local_and_a(rqc_loc, gate_v6, roi_v6_a, pa_v6)
-    fq, fqr, fqp = pick_rec(
-        fd,
-        old,
-        "v6",
-        "quant_params",
-        "quant_roi",
-        "quant_paris",
-        bqc,
-        rqc,
-        pqc,
-        rec_inc,
-        deltas,
-        extra_ok=gate_v6,
-    )
-
-    # 4. V7 Symbolic Apex (Évolution B -> Verdict Labo A harmonisé)
+    # 3. V7 Symbolic Apex (Évolution B -> Verdict Labo A harmonisé)
+    fq_seed = old.get("quant_params")
     bax, _, _ = evolve_apex(
         df_train,
         darwin_genes=fg,
-        quant_params=fq,
+        quant_params=fq_seed,
         seed_apex=old.get("apex_params"),
         n_iter=45,
         migrant_pool=v7_migrants,
     )
     _, rax_loc, pax = evolve_apex(
-        df_oos, darwin_genes=fg, quant_params=fq, seed_apex=bax, n_iter=1
+        df_oos, darwin_genes=fg, quant_params=fq_seed, seed_apex=bax, n_iter=1
     )
-    v7_ok, v7_cross = check_v7_polyvalence(fd, bax, rax_loc, ref_dfs)
+    v7_ok, _ = check_v7_polyvalence(fd, bax, rax_loc, ref_dfs)
     ok_v7_a, roi_v7_a, pa_v7 = eval_candidate_on_sample_a(
         "v7",
         bax,
         ref_dfs,
-        meta_ctx={"darwin_genes": fg, "quant_params": fq},
+        meta_ctx={"darwin_genes": fg, "quant_params": fq_seed},
         min_bets_a=MIN_A_BETS,
         min_roi_a=MIN_A_ROI,
     )
@@ -169,70 +132,18 @@ def process_league(
         )
     rax = _blend_local_and_a(rax_loc, gate_v7, roi_v7_a, pa_v7)
     fax, faxr, faxp = pick_rec(
-        fd,
-        old,
-        "v7",
-        "apex_params",
-        "apex_roi",
-        "apex_paris",
-        bax,
-        rax,
-        pax,
-        rec_inc,
-        deltas,
-        extra_ok=gate_v7,
+        fd, old, "v7", "apex_params", "apex_roi", "apex_paris",
+        bax, rax, pax, rec_inc, deltas, extra_ok=gate_v7,
     )
 
-    # 5. V9 Genesis (Évolution B -> Verdict Labo A multi-ligues)
-    fgn, fgnr, fgnp, poly_blocked, v9_champ = run_v9_genesis_step(
-        fd,
-        df_train,
-        df_oos,
-        old,
-        migrant_pool,
-        ref_datasets,
-        rec_inc,
-        deltas,
-        _blend_local_and_a,
-        ref_dfs=ref_dfs,
+    # 4. Moteurs archivés (V6, V8, V9 — gelés via auto_train_archived.py)
+    arch = run_archived_engines_step(
+        fd, df_train, df_oos, old, migrant_pool, ref_datasets,
+        rec_inc, deltas, _blend_local_and_a, _passes_lab_gate,
+        ref_dfs, v7_migrants, bc, ba, fg, fax, MIN_A_BETS, MIN_A_ROI,
     )
 
-    # 6. V8 Oracle (Évolution B -> Verdict Labo A)
-    mt = {
-        "C": float(bc),
-        "alpha": round(float(ba), 2),
-        "darwin_genes": fg,
-        "quant_params": fq,
-        "apex_params": fax,
-        "genesis_genes": fgn,
-        "_v7_migrants": v7_migrants or [],
-        "_v9_migrants": migrant_pool or [],
-    }
-    bor, _, _ = evolve_oracle(
-        df_train, v4c=mt, seed_oracle=old.get("oracle_params"), n_iter=40
-    )
-    _, ror_loc, por = evolve_oracle(df_oos, v4c=mt, seed_oracle=bor, n_iter=1)
-    ok_v8_a, roi_v8_a, pa_v8 = eval_candidate_on_sample_a(
-        "v8", bor, ref_dfs, meta_ctx=mt, min_bets_a=MIN_A_BETS, min_roi_a=MIN_A_ROI
-    )
-    gate_v8 = _passes_lab_gate(ok_v8_a, roi_v8_a, pa_v8)
-    ror = _blend_local_and_a(ror_loc, gate_v8, roi_v8_a, pa_v8)
-    for_, forr, forp = pick_rec(
-        fd,
-        old,
-        "v8",
-        "oracle_params",
-        "oracle_roi",
-        "oracle_paris",
-        bor,
-        ror,
-        por,
-        rec_inc,
-        deltas,
-        extra_ok=gate_v8,
-    )
-
-    # 7. Tony v2 (Évolution B -> Verdict Labo A — seuil sniper 5 paris sur A)
+    # 5. Tony v2 (Évolution B -> Verdict Labo A — seuil sniper 5 paris sur A)
     btv2, _, _ = evolve_tony_v2(
         df_train,
         seed_params=old.get("tony_v2_params"),
@@ -259,17 +170,8 @@ def process_league(
         else 0.0
     )
     ftv2, ftv2r, ftv2p = pick_rec(
-        fd,
-        old,
-        "tv2",
-        "tony_v2_params",
-        "tony_v2_roi",
-        "tony_v2_paris",
-        btv2,
-        rtv2,
-        int(ptv2),
-        rec_inc,
-        deltas,
+        fd, old, "tv2", "tony_v2_params", "tony_v2_roi", "tony_v2_paris",
+        btv2, rtv2, int(ptv2), rec_inc, deltas,
         extra_ok=(gate_tv2 and int(ptv2) >= 3),
     )
 
@@ -289,18 +191,18 @@ def process_league(
         "darwin_genes": fg,
         "darwin_roi": fv5,
         "darwin_paris": fp5,
-        "quant_params": fq,
-        "quant_roi": fqr,
-        "quant_paris": fqp,
+        "quant_params": arch["fq"],
+        "quant_roi": arch["fqr"],
+        "quant_paris": arch["fqp"],
         "apex_params": fax,
         "apex_roi": faxr,
         "apex_paris": faxp,
-        "oracle_params": for_,
-        "oracle_roi": forr,
-        "oracle_paris": forp,
-        "genesis_genes": fgn,
-        "genesis_roi": fgnr,
-        "genesis_paris": fgnp,
+        "oracle_params": arch["for_"],
+        "oracle_roi": arch["forr"],
+        "oracle_paris": arch["forp"],
+        "genesis_genes": arch["fgn"],
+        "genesis_roi": arch["fgnr"],
+        "genesis_paris": arch["fgnp"],
         "tony_v2_params": ftv2,
         "tony_v2_roi": ftv2r,
         "tony_v2_paris": ftv2p,
@@ -310,10 +212,10 @@ def process_league(
         "v3": rv3,
         "v4": round(float(broi), 1),
         "v5": fv5,
-        "v6": fqr,
+        "v6": arch["fqr"],
         "v7": faxr,
-        "v8": forr,
-        "v9": fgnr,
+        "v8": arch["forr"],
+        "v9": arch["fgnr"],
         "tv1": rtv1,
         "tv2": ftv2r,
     }
@@ -322,10 +224,10 @@ def process_league(
         + int(pv3)
         + int(bp)
         + int(fp5)
-        + int(fqp)
+        + int(arch["fqp"])
         + int(faxp)
-        + int(forp)
-        + int(fgnp)
+        + int(arch["forp"])
+        + int(arch["fgnp"])
         + int(ptv1)
         + int(ftv2p)
     )
@@ -340,7 +242,7 @@ def process_league(
         paris,
         rec_inc,
         deltas,
-        v9_champ,
-        poly_blocked,
+        arch["v9_champ"],
+        arch["poly_blocked"],
         v7_champ,
     )
