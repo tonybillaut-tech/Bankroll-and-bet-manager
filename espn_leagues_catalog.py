@@ -46,6 +46,7 @@ _ESPN_LEAGUES = [
     (("division profesional", "paraguay", "olimpia", "cerro porteno", "libertad", "guarani"), ("par.1", "Paraguayan División Profesional")),
 
     # --- Asie, Océanie, Moyen-Orient & Afrique ---
+    (("israel", "israël", "ligat haal", "hapoel", "maccabi", "beitar"), ("isr.1", "Israeli Premier League")),
     (("a-league", "a league", "australie", "australia", "brisbane roar", "perth glory", "sydney fc", "melbourne"), ("aus.1", "Australian A-League")),
     (("saudi", "arabie", "roshn", "al hilal", "al nassr", "al ittihad", "al ahli", "al shabab"), ("ksa.1", "Saudi Pro League")),
     (("j-league", "j1 league", "japon", "japan", "kashima", "urawa", "kawasaki", "vissel kobe", "yokohama"), ("jpn.1", "Japanese J1 League")),
@@ -62,3 +63,4 @@ _ESPN_LEAGUES = [
     (("copa sudamericana", "sudamericana"), ("conmebol.sudamericana", "CONMEBOL Sudamericana")),
     (("concacaf champions", "concachampions"), ("concacaf.champions", "CONCACAF Champions Cup")),
 ]
+
