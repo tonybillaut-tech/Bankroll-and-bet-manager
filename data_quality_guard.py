@@ -2,9 +2,30 @@ from datetime import datetime, timedelta
 import unicodedata
 import pandas as pd
 
+_GENERIC_TOKENS = {
+    "fc", "cf", "sc", "ac", "as", "cd", "ud", "sd", "rc", "rcd", "ca", "cs",
+    "club", "united", "city", "real", "sporting", "athletic", "atletico",
+    "olympique", "olympic", "inter", "union", "rovers", "wanderers", "town",
+}
+
+
 def _nk(name: str) -> str:
     s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii")
     return "".join(ch for ch in s.lower() if ch.isalnum())
+
+
+def _is_team_match(query_norm: str, candidate_norm: str) -> bool:
+    """Évite les faux positifs sur les sous-chaînes trop courtes ou génériques."""
+    if not query_norm or not candidate_norm:
+        return False
+    if query_norm == candidate_norm:
+        return True
+    if len(query_norm) < 4 or len(candidate_norm) < 4:
+        return False
+    if query_norm in _GENERIC_TOKENS or candidate_norm in _GENERIC_TOKENS:
+        return False
+    return (query_norm in candidate_norm) or (candidate_norm in query_norm)
+
 
 def _parse_dates_flexible(s: pd.Series) -> pd.Series:
     raw = s.astype(str).str.strip()
@@ -16,6 +37,7 @@ def _parse_dates_flexible(s: pd.Series) -> pd.Series:
         out.loc[~iso_mask] = pd.to_datetime(raw.loc[~iso_mask], dayfirst=True, errors="coerce")
     return out.dropna()
 
+
 def _early_fail(reason: str, source_name: str) -> dict:
     return {
         "valid": False,
@@ -25,8 +47,9 @@ def _early_fail(reason: str, source_name: str) -> dict:
         "source": source_name,
     }
 
+
 def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", source_name: str = "") -> dict:
-    """Évalue la fiabilité statistique et chronologique d'un DataFrame de matchs (score 0..100)."""
+    """Évalue la fiabilité statistique, structurelle et chronologique d'un DataFrame (score 0..100)."""
     is_rss = "rss" in str(source_name or "").lower()
     min_req = 6 if is_rss else 8
     if not isinstance(df, pd.DataFrame) or len(df) < min_req:
@@ -38,6 +61,8 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
 
     score = 100
     reasons = []
+    hard_reject = False
+
     sub = df.copy()
     sub["FTHG"] = pd.to_numeric(sub["FTHG"], errors="coerce")
     sub["FTAG"] = pd.to_numeric(sub["FTAG"], errors="coerce")
@@ -51,6 +76,7 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
     self_matches = int((kh_s == ka_s).sum())
     if self_matches > 0:
         score -= 50
+        hard_reject = True
         reasons.append(f"{self_matches} match(s) miroir(s) détecté(s)")
 
     # 2. Réalisme des buts
@@ -71,6 +97,7 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
             uniq_days = int(dts.dt.date.nunique())
             if len(sub) >= 15 and (span_days < 20 or uniq_days < 4):
                 score -= 50
+                hard_reject = True
                 reasons.append(f"dates synthétiques ({len(sub)} matchs sur {span_days}j)")
 
             sub_dt = sub.loc[dts.index].copy()
@@ -90,40 +117,57 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
             if dts.max() > (now_dt + timedelta(days=2)):
                 score -= 40
                 reasons.append("matchs futurs inclus")
+
             age_days = int((now_dt - dts.max()).days)
             if age_days > 150:
-                score -= 35
+                score -= 45
+                hard_reject = True
                 reasons.append(f"données périmées ({age_days}j)")
         else:
             score -= 50
+            hard_reject = True
             reasons.append("dates absentes ou illisibles")
     else:
         score -= 50
+        hard_reject = True
         reasons.append("colonne Date absente")
 
-    # 4. Équilibre domicile / extérieur
+    # 4. Équilibre domicile / extérieur & contamination multi-ligues
     is_targeted = any(k in str(source_name or "").lower() for k in ("rss", "presse", "club"))
     max_delta_allowed = 12 if is_targeted else 5
     h_cnt = kh_s.value_counts()
     a_cnt = ka_s.value_counts()
     all_clubs = set(h_cnt.index).union(set(a_cnt.index))
+
+    if not is_targeted and len(all_clubs) > 38:
+        score -= 30
+        reasons.append(f"mélange probable de compétitions ({len(all_clubs)} clubs)")
+
     if len(all_clubs) >= 6:
         imbalances = [abs(int(h_cnt.get(c, 0)) - int(a_cnt.get(c, 0))) for c in all_clubs]
         if max(imbalances) > max_delta_allowed:
             score -= 20
             reasons.append(f"déséquilibre dom/ext (max Δ={max(imbalances)})")
 
-    # 5. Couverture des deux équipes ciblées
+    # 5. Couverture stricte et symétrique des deux équipes ciblées
     if home_team and away_team:
         kh_t, ka_t = _nk(home_team), _nk(away_team)
         all_t = pd.concat([kh_s, ka_s])
-        n_h = int(all_t.apply(lambda t: bool(kh_t) and (kh_t in t or t in kh_t)).sum())
-        n_a = int(all_t.apply(lambda t: bool(ka_t) and (ka_t in t or t in ka_t)).sum())
-        if n_h < 2 or n_a < 2:
+        n_h = int(all_t.apply(lambda t: _is_team_match(kh_t, t)).sum())
+        n_a = int(all_t.apply(lambda t: _is_team_match(ka_t, t)).sum())
+
+        if n_h == 0 or n_a == 0:
+            score -= 60
+            hard_reject = True
+            reasons.append(f"équipe(s) absente(s) ({home_team}:{n_h}, {away_team}:{n_a})")
+        elif n_h < 2 or n_a < 2:
             score -= 40
             reasons.append(f"historique insuffisant ({home_team}:{n_h}, {away_team}:{n_a})")
+        elif max(n_h, n_a) >= 4 * min(n_h, n_a):
+            score -= 30
+            reasons.append(f"couverture asymétrique ({home_team}:{n_h} vs {away_team}:{n_a})")
 
     final_score = max(0, min(100, score))
-    is_valid = final_score >= 65
+    is_valid = (not hard_reject) and (final_score >= 65)
     summary = f"Fiabilité {final_score}/100" + (f" ({', '.join(reasons)})" if reasons else " (OK)")
     return {"valid": is_valid, "score": final_score, "reasons": reasons, "summary": summary, "source": source_name}
