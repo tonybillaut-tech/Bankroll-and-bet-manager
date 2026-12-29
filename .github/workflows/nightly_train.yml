@@ -43,6 +43,8 @@ jobs:
           FD_TOKEN: ${{ secrets.FD_TOKEN }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SELF_HEAL_ALGO_NAME: "Amy"
         run: |
           trap 'rm -rf .streamlit/secrets.toml' EXIT
@@ -51,7 +53,7 @@ jobs:
           import os
           with open(".streamlit/secrets.toml", "w") as f:
               for k, v in os.environ.items():
-                  if v and any(x in k for x in ["KEY", "URL", "TOKEN", "SECRET", "SUPABASE", "FD_", "ODDS", "GEMINI"]):
+                  if v and any(x in k for x in ["KEY", "URL", "TOKEN", "SECRET", "SUPABASE", "FD_", "ODDS", "GEMINI", "TELEGRAM"]):
                       safe_v = v.replace("\"", "\\\"")
                       f.write(f"{k} = \"{safe_v}\"\n")
           '
