@@ -2,6 +2,7 @@ import time
 from auto_train_league import MIN_NEW_MATCHES, get_unseen_split, process_league
 from auto_train_report import KEYS_10, LABELS_10, build_report_and_logs
 from cloud_io import LIGUES, fetch_data, push_sb
+from clv_tracker import enrich_ledger_with_clv, format_clv_badge, summarize_engine_clv
 from database import load_db
 from forward_tracker import settle_forward_ledger
 from nightly_ab_sampler import (
@@ -10,12 +11,14 @@ from nightly_ab_sampler import (
     prefetch_sample_a,
 )
 
+
 def _push_live_migrant(pool: list, item, max_size: int, validator) -> list:
     if not validator(item):
         return pool
     if item in pool:
         return [item] + [x for x in pool if x != item]
     return ([item] + pool)[:max_size]
+
 
 def main():
     t0, db = time.time(), load_db()
@@ -175,12 +178,28 @@ def main():
     if n_settled > 0:
         print(f"⏱️ Forward-Test : {n_settled} pronostic(s) résolu(s).", flush=True)
 
+    # 3. Calcul & consolidation de la Closing Line Value (CLV) dans le ledger
+    ledger_list = db["_v4_meta"].get("_forward_ledger")
+    if isinstance(ledger_list, list) and ledger_list:
+        for df_l in fetched_dfs.values():
+            ledger_list = enrich_ledger_with_clv(ledger_list, df_l)
+        db["_v4_meta"]["_forward_ledger"] = ledger_list
+        clv_summary = summarize_engine_clv(ledger_list)
+        db["_v4_meta"]["_clv_summary"] = clv_summary
+        if clv_summary:
+            clv_line = " | ".join(
+                f"{eng}: {format_clv_badge(eng, clv_summary)}"
+                for eng in sorted(clv_summary.keys())
+            )
+            print(f"📊 CLV Forward-Test : {clv_line}", flush=True)
+
     dur_min, rapport = build_report_and_logs(
         db, fm, t0, ligues_ok, ligues_skipped, records, total_paris,
         n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt, v9_blocked=v9_blocked
     )
     push_sb(db["_v4_meta"])
     print(f"🏁 Terminé en {dur_min} min | {records} records | 🛡️ {v9_blocked} V9 bloqués\n{rapport}", flush=True)
+
 
 if __name__ == "__main__":
     main()
