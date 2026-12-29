@@ -1,7 +1,7 @@
 import html as html_lib
 import re
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote_plus
 import requests
@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 from news_results_parser import norm_txt, distinctive_tokens, extract_scores_from_headline, unify_team_aliases
 
-_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/3.0 (Universal Autonomous Sports RSS)"}
+_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/3.1 (Universal Autonomous Sports RSS)"}
 
 _REGION_LOCALES = [
     (("portug", "liga portugal", "segunda liga", "primeira liga"), ("pt-PT", "PT", "PT:pt-150")),
@@ -36,7 +36,6 @@ def _build_smart_team_query(team_name: str) -> str:
     clean = str(team_name or "").strip()
     toks = distinctive_tokens(clean)
     if len(toks) >= 2:
-        # Ex: "Difaa Hassani El Jadidi" -> ("Difaa Hassani El Jadidi" OR (Difaa Jadidi) OR Jadida)
         t_last = toks[-1]
         alt_last = f" OR {t_last[:-1]}a" if t_last.endswith("i") and len(t_last) >= 5 else ""
         return f'"{clean}" OR ({toks[0]} {t_last}){alt_last}'
@@ -44,9 +43,11 @@ def _build_smart_team_query(team_name: str) -> str:
         return f'"{clean}" OR {toks[0]}'
     return f'"{clean}"'
 
-def _query_google_news_rss(query: str, hl: str, gl: str, ceid: str) -> list[tuple[datetime, str]]:
+def _query_google_news_rss(query: str, hl: str, gl: str, ceid: str, max_age_days: int = 210) -> list[tuple[datetime, str]]:
     host = "news.google." + "com"
-    url = f"https://{host}/rss/search?q={quote_plus(query)}&hl={hl}&gl={gl}&ceid={ceid}"
+    q_scoped = f"{query} when:{max_age_days}d"
+    url = f"https://{host}/rss/search?q={quote_plus(q_scoped)}&hl={hl}&gl={gl}&ceid={ceid}"
+    cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
     out = []
     try:
         r = requests.get(url, headers=_RSS_HDRS, timeout=10)
@@ -62,6 +63,10 @@ def _query_google_news_rss(query: str, hl: str, gl: str, ceid: str) -> list[tupl
                 continue
             try:
                 dt_pub = parsedate_to_datetime(pub_raw)
+                if dt_pub.tzinfo is None:
+                    dt_pub = dt_pub.replace(tzinfo=timezone.utc)
+                if dt_pub < cutoff:
+                    continue
             except Exception:
                 continue
             clean_desc = html_lib.unescape(re.sub(r"<[^>]+>", " ", desc))
@@ -74,14 +79,14 @@ def _query_google_news_rss(query: str, hl: str, gl: str, ceid: str) -> list[tupl
 def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
     hint_clean = str(league_hint or "").strip()
     locales = _pick_locales(f"{hint_clean} {home_team} {away_team}")
-    kw_res = "score OR result OR resultat OR resultado OR jornada OR journee"
+    kw_res = "(score OR result OR resultat OR resultado OR jornada OR journee) -friendly -amical -women -feminin -u21 -u23"
 
     queries = []
     for tm in (home_team, away_team):
         if str(tm or "").strip():
-            queries.append(f"({_build_smart_team_query(tm)}) ({kw_res})")
+            queries.append(f"({_build_smart_team_query(tm)}) {kw_res}")
     if hint_clean:
-        queries.append(f'"{hint_clean}" ({kw_res})')
+        queries.append(f'"{hint_clean}" {kw_res}')
 
     if not queries:
         return pd.DataFrame(), "Presse RSS: requête vide"
@@ -100,6 +105,9 @@ def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "")
 
     df = pd.DataFrame(rows)
     df = unify_team_aliases(df, home_team, away_team)
+    if df is None or df.empty:
+        return pd.DataFrame(), "Presse RSS (0 match valide)"
+
     df = df[df["Date"].astype(str).str.match(r"^\d{4}-\d{2}-\d{2}$")]
     df = df.drop_duplicates(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).sort_values("Date").reset_index(drop=True)
 
@@ -116,4 +124,3 @@ def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "")
     df.attrs["source"] = lbl
     df.attrs["last_date"] = str(df["Date"].iloc[-1]) if len(df) > 0 else ""
     return df, lbl
-
