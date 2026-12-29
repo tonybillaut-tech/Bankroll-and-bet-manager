@@ -11,12 +11,15 @@ from algo_studio_metrics import compute_model_grade_20
 
 ENGINE_CHOICES = {
     "v7": "🧪 V7 Apex",
-    "v9": "🧬 V9 Genesis",
-    "v8": "🌌 V8 Oracle",
-    "v6": "⚛️ V6 Quant",
     "v5": "🦖 V5 Darwin",
     "v4": "🤖 V4 Méta",
     "tv2": "🎯 Tony v2",
+}
+
+ARCHIVED_ENGINE_CHOICES = {
+    "v9": "🧬 V9 Genesis",
+    "v8": "🌌 V8 Oracle",
+    "v6": "⚛️ V6 Quant",
 }
 
 def _pick_best_league_cfg(meta: dict, param_key: str, roi_key: str, paris_key: str, min_p: int = 3):
@@ -117,4 +120,5 @@ def eval_system_engine_on_dfs(db: dict, kind: str, dfs_map: dict) -> dict:
     wr_est = round(max(0.0, min(95.0, 48.0 + roi_avg * 0.25)), 1) if tot_p > 0 else 0.0
     stats = {"paris": tot_p, "wr": wr_est, "roi": roi_avg, "gain": gain_est, "curve": [20.0, round(20.0 + gain_est, 2)]}
     note_20 = compute_model_grade_20(stats, max(1, tot_matches))
-    return {"kind": kind, "label": ENGINE_CHOICES[kind], "note_20": note_20, **stats}
+    all_labels = {**ENGINE_CHOICES, **ARCHIVED_ENGINE_CHOICES}
+    return {"kind": kind, "label": all_labels.get(kind, kind), "note_20": note_20, **stats}
