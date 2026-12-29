@@ -27,8 +27,10 @@ def _early_fail(reason: str, source_name: str) -> dict:
 
 def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", source_name: str = "") -> dict:
     """Évalue la fiabilité statistique et chronologique d'un DataFrame de matchs (score 0..100)."""
-    if not isinstance(df, pd.DataFrame) or len(df) < 8:
-        return _early_fail("volume insuffisant (< 8 matchs)", source_name)
+    is_rss = "rss" in str(source_name or "").lower()
+    min_req = 6 if is_rss else 8
+    if not isinstance(df, pd.DataFrame) or len(df) < min_req:
+        return _early_fail(f"volume insuffisant (< {min_req} matchs)", source_name)
 
     req = {"HomeTeam", "AwayTeam", "FTHG", "FTAG"}
     if not req.issubset(df.columns):
@@ -40,8 +42,8 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
     sub["FTHG"] = pd.to_numeric(sub["FTHG"], errors="coerce")
     sub["FTAG"] = pd.to_numeric(sub["FTAG"], errors="coerce")
     sub = sub.dropna(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).reset_index(drop=True)
-    if len(sub) < 8:
-        return _early_fail("lignes valides < 8", source_name)
+    if len(sub) < min_req:
+        return _early_fail(f"lignes valides < {min_req}", source_name)
 
     # 1. Matchs miroirs (équipe contre elle-même)
     kh_s = sub["HomeTeam"].map(_nk)
@@ -64,14 +66,13 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
     # 3. Cohérence chronologique réelle, fraîcheur & rafales sur un même jour
     if "Date" in sub.columns:
         dts = _parse_dates_flexible(sub["Date"])
-        if len(dts) >= max(6, int(len(sub) * 0.8)):
+        if len(dts) >= max(min_req - 1, int(len(sub) * 0.8)):
             span_days = int((dts.max() - dts.min()).days)
             uniq_days = int(dts.dt.date.nunique())
             if len(sub) >= 15 and (span_days < 20 or uniq_days < 4):
                 score -= 50
                 reasons.append(f"dates synthétiques ({len(sub)} matchs sur {span_days}j)")
 
-            # Détection de plusieurs matchs le même jour pour une même équipe (artefact RSS)
             sub_dt = sub.loc[dts.index].copy()
             sub_dt["_day"] = dts.dt.date
             sub_dt["_kh"] = kh_s.loc[dts.index]
@@ -100,7 +101,7 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
         score -= 50
         reasons.append("colonne Date absente")
 
-    # 4. Équilibre domicile / extérieur (tolérance élargie pour collecte ciblée RSS/Clubs)
+    # 4. Équilibre domicile / extérieur
     is_targeted = any(k in str(source_name or "").lower() for k in ("rss", "presse", "club"))
     max_delta_allowed = 12 if is_targeted else 5
     h_cnt = kh_s.value_counts()
