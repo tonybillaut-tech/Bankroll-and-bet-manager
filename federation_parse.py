@@ -26,9 +26,9 @@ def parse_ics_matches(ics_text: str) -> list[dict]:
         return []
     unfolded = re.sub(r"\r?\n[ \t]", "", ics_text)
     now_utc = datetime.now(timezone.utc)
-    score_pat = re.compile(r"^(.+?)\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+(.+)$")
+    score_pat = re.compile(r"^(.+?)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})\s+(.+)$")
     vs_pat = re.compile(r"^(.+?)\s+(?:vs\.?|-|–)\s+(.+)$", re.I)
-    desc_score = re.compile(r"\b(\d{1,2})\s*[-–:]\s*(\d{1,2})\b")
+    desc_score = re.compile(r"\b(\d{1,2})\s*[-–]\s*(\d{1,2})\b")
 
     rows = []
     for block in re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", unfolded, re.S):
@@ -56,7 +56,10 @@ def parse_ics_matches(ics_text: str) -> list[dict]:
                 h_team, a_team = mv.group(1).strip(), mv.group(2).strip()
                 hg, ag = int(md.group(1)), int(md.group(2))
 
-        if h_team and a_team and hg is not None and ag is not None and norm_txt(h_team) != norm_txt(a_team):
+        if (
+            h_team and a_team and hg is not None and ag is not None
+            and hg <= 12 and ag <= 12 and norm_txt(h_team) != norm_txt(a_team)
+        ):
             rows.append({
                 "Date": dt_ev.strftime("%Y-%m-%d"),
                 "HomeTeam": h_team,
@@ -67,10 +70,17 @@ def parse_ics_matches(ics_text: str) -> list[dict]:
             })
     return rows
 
+def _valid_ymd(y: int, m: int, d: int) -> str:
+    try:
+        return datetime(y, m, d).strftime("%Y-%m-%d")
+    except ValueError:
+        return ""
+
 def parse_dated_html_matches(html_pages: list[tuple[str, str]]) -> list[dict]:
     date_iso = re.compile(r"\b(202\d-\d{2}-\d{2})\b")
     date_dmy = re.compile(r"\b(\d{1,2})[/\-.](\d{1,2})[/\-.](202\d)\b")
-    match_pat = re.compile(r"([A-Za-zÀ-ÿ0-9 .'-]{3,32})\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+([A-Za-zÀ-ÿ0-9 .'-]{3,32})")
+    # Tiret ou en-dash uniquement (évite ':' des horaires comme 19:30)
+    match_pat = re.compile(r"([A-Za-zÀ-ÿ0-9 .'-]{3,32})\s+(\d{1,2})\s*[-–]\s*(\d{1,2})\s+([A-Za-zÀ-ÿ0-9 .'-]{3,32})")
     rows = []
 
     for _, body in html_pages:
@@ -86,13 +96,17 @@ def parse_dated_html_matches(html_pages: list[tuple[str, str]]) -> list[dict]:
             else:
                 m_dmy = date_dmy.search(line)
                 if m_dmy:
-                    cur_date = f"{m_dmy.group(3)}-{int(m_dmy.group(2)):02d}-{int(m_dmy.group(1)):02d}"
+                    p1, p2, yr = int(m_dmy.group(1)), int(m_dmy.group(2)), int(m_dmy.group(3))
+                    cur_date = _valid_ymd(yr, p2, p1) or _valid_ymd(yr, p1, p2)
             if not cur_date:
                 continue
             mm = match_pat.search(line)
             if mm:
                 ht, hg, ag, at = mm.group(1).strip(), int(mm.group(2)), int(mm.group(3)), mm.group(4).strip()
-                if len(ht) >= 3 and len(at) >= 3 and not ht.isdigit() and not at.isdigit() and norm_txt(ht) != norm_txt(at):
+                if (
+                    len(ht) >= 3 and len(at) >= 3 and not ht.isdigit() and not at.isdigit()
+                    and hg <= 12 and ag <= 12 and norm_txt(ht) != norm_txt(at)
+                ):
                     rows.append({
                         "Date": cur_date,
                         "HomeTeam": ht,
