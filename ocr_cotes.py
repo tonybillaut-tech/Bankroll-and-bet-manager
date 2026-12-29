@@ -5,6 +5,12 @@ from ocr_leagues import has_external_country, resolve_by_country_or_club, match_
 
 _CUP_RE = re.compile(r"\b(champions|europa|conference|coupe|cup|pokal|copa|coppa|taça|taca)\b", re.I)
 
+def _clear_stale_custom_csv():
+    """Efface l'ancien CSV personnalisé en mémoire lors d'une nouvelle capture OCR."""
+    for k in list(st.session_state.keys()):
+        if any(tok in str(k) for tok in ("custom_df", "custom_csv", "_sdb_", "_csv_bot", "ligue_perso")):
+            st.session_state.pop(k, None)
+
 def _to_odd(val) -> float:
     try:
         return float(str(val or 0).strip().replace(",", "."))
@@ -78,6 +84,7 @@ def _apply_ocr_result(res_ocr: dict, sig: str):
     if res_ocr.get("err"):
         st.session_state["_ocr_msg"] = ("err", res_ocr["err"])
         return
+    _clear_stale_custom_csv()
     st.session_state["_last_ocr_sig"] = sig
     from clv_bookmaker import auto_update_clv_from_ocr
     clv_info = auto_update_clv_from_ocr(res_ocr)
@@ -120,10 +127,10 @@ def render_ocr_box(fr: bool):
         (st.error if ocr_msg[0] == "err" else st.success)(ocr_msg[1])
 
     if st.button("🔄 Nouvelle capture" if fr else "🔄 New screenshot", key="ocr_retry_btn", use_container_width=True):
+        _clear_stale_custom_csv()
         st.session_state.pop("_last_ocr_sig", None)
         st.session_state.pop("_ocr_msg", None)
         st.session_state.pop(f"_ocr_b64_bridge_{nonce}", None)
         st.session_state.pop("_last_saved_b64_len", None)
         st.session_state["_ocr_retry_nonce"] = nonce + 1
         st.rerun()
-
