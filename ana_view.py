@@ -1,6 +1,7 @@
 from datetime import datetime
 import streamlit as st
 import pandas as pd
+from ana_alerts import maybe_notify_sniper_pick
 from ana_refine import render_refine, get_refine_factor
 from ana_blocks import _do_add_bet, manual_box, score_exact_box
 from ana_fwd import auto_log_forward
@@ -118,6 +119,9 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
 
     if ok_sig:
         mise, mkt_ratio, eff = calc_weighted_kelly(cap, r_pct, dd_m, pr_c, c_th, c_re, edge, is_c)
+        if mise > 0 and not is_c:
+            maybe_notify_sniper_pick(lig_lbl or code_val, eq1, eq2, lbl_db, c_re, edge, mot_lbl or "🤖 IA")
+
         banner_txt = f"{'⚠️' if eff < 1.0 else '💎'} **COTE AVANTAGEUSE : {disp}** • Cote **{c_re:.2f}** (juste **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Mise : **{mise:.2f} €**" if fr else f"{'⚠️' if eff < 1.0 else '💎'} **VALUE BET : {disp}** • Odds **{c_re:.2f}** (fair **{c_th:.2f}**, **+{edge:.1f}%**) • Align. **{mkt_ratio*100:.0f}%** • Stake: **{mise:.2f} €**"
         (st.warning if eff < 1.0 else st.success)(banner_txt)
         if is_pro:
