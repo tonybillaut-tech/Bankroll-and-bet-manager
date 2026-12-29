@@ -37,9 +37,10 @@ def render_top10(db: dict, fr: bool):
     rows, col_lig = [], ("Ligue" if fr else "League")
     col_note = "Note /20" if fr else "Score /20"
     key_map = [
-        ("🧬 V9", "genesis_roi"), ("🌌 V8", "oracle_roi"), ("🧪 V7", "apex_roi"),
-        ("⚛️ V6", "quant_roi"), ("🦖 V5", "darwin_roi"), ("🤖 V4", "roi_bt"),
-        ("📈 V3", "v3_roi"), ("⚡ V2", "v2_roi"), ("🎯 Tv2", "tony_v2_roi"), ("📐 Tv1", "tony_v1_roi"),
+        ("🧪 V7", "apex_roi"),
+        ("🦖 V5", "darwin_roi"),
+        ("🤖 V4", "roi_bt"),
+        ("🎯 Tv2", "tony_v2_roi"),
     ]
 
     leader_counts = {lbl: 0 for lbl, _ in key_map}
@@ -117,11 +118,11 @@ def render_top10(db: dict, fr: bool):
     )
 
     with st.container(border=True):
-        st.markdown(f"**{'🏅 Podium Moyen Global (10 modèles)' if fr else '🏅 Global Average Podium (10 models)'}**")
+        st.markdown(f"**{'🏅 Podium Moyen Global (4 modèles)' if fr else '🏅 Global Average Podium (4 models)'}**")
         for col, med, (val, nom, note_s) in zip(st.columns(3), ("🥇", "🥈", "🥉"), podium):
             col.metric(f"{med} {nom}", f"{val:+.1f}%", f"{note_s} / 20")
 
-    with st.expander("📊 Classement & Note /20 des 10 modèles" if fr else "📊 10 Models Ranking & Score /20", expanded=False):
+    with st.expander("📊 Classement & Note /20 des 4 modèles" if fr else "📊 4 Models Ranking & Score /20", expanded=False):
         st.dataframe(df_models_grade, use_container_width=True, hide_index=True)
 
     st.dataframe(df_top, use_container_width=True, hide_index=True)
@@ -163,11 +164,11 @@ def render_top10(db: dict, fr: bool):
             for med, item in zip(("🥇", "🥈", "🥉"), fmt_tops):
                 st.markdown(f"{med} {item}")
 
-            if prev and prev.get("v9") is not None:
+            if prev and prev.get("v7") is not None:
                 st.divider()
                 st.markdown(f"**🔍 {'Transparence (vs cycle précédent)' if fr else 'Transparency (vs previous cycle)'}**")
                 d_oos = int(cur.get("paris_oos", 0)) - int(prev.get("paris_oos", 0))
-                all_m = [("🧬 V9", "v9"), ("🌌 V8", "v8"), ("🧪 V7", "v7"), ("⚛️ V6", "v6"), ("🦖 V5", "v5"), ("🤖 V4", "v4"), ("📈 V3", "v3"), ("⚡ V2", "v2"), ("🎯 Tv2", "tv2"), ("📐 Tv1", "tv1")]
+                all_m = [("🧪 V7", "v7"), ("🦖 V5", "v5"), ("🤖 V4", "v4"), ("🎯 Tv2", "tv2")]
                 all_m.sort(key=lambda x: float(cur.get(x[1], 0)), reverse=True)
                 for lbl_m, k_m in all_m:
                     if cur.get(k_m) is None:
