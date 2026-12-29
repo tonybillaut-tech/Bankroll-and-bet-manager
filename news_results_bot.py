@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 from news_results_parser import norm_txt, distinctive_tokens, extract_scores_from_headline, unify_team_aliases
 
-_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/3.2 (Universal Autonomous Sports RSS)"}
+_RSS_HDRS = {"User-Agent": "SmartStake-PressBot/3.3 (Universal Autonomous Sports RSS)"}
 
 _REGION_LOCALES = [
     (("maroc", "botola", "morocc", "wydad", "raja", "temara", "jadida", "berkane", "far rabat"), ("fr-MA", "MA", "MA:fr"), ("ar-MA", "MA", "MA:ar")),
@@ -89,7 +89,9 @@ def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "")
     for tm in (home_team, away_team):
         if str(tm or "").strip():
             queries.append(f"({_build_smart_team_query(tm)}) {kw_res}")
-    if hint_clean:
+    if any(k in norm_txt(f"{hint_clean} {home_team} {away_team}") for k in ("maroc", "botola", "wydad", "raja", "temara")):
+        queries.append(f'("Botola Pro" OR "البطولة الاحترافية" OR "كأس العرش") {kw_res}')
+    elif hint_clean:
         queries.append(f'"{hint_clean}" {kw_res}')
 
     if not queries:
@@ -118,3 +120,4 @@ def fetch_news_results_df(home_team: str, away_team: str, league_hint: str = "")
     df.attrs["source"] = lbl
     df.attrs["last_date"] = str(df["Date"].iloc[-1]) if len(df) > 0 else ""
     return df, lbl
+
