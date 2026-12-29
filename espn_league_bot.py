@@ -1,21 +1,10 @@
 import difflib
 import requests
 import pandas as pd
+from espn_leagues_catalog import _ESPN_LEAGUES
 from federation_parse import norm_txt
 
-_HDRS = {"User-Agent": "SmartStake-OfficialFeed/1.2"}
-
-_ESPN_LEAGUES = [
-    (("a-league", "a league", "australie", "australia", "brisbane roar", "perth glory", "sydney fc", "melbourne"), ("aus.1", "Australian A-League")),
-    (("liga portugal 2", "segunda liga", "portugal 2", "chaves", "torreense", "penafiel", "feirense", "vizela", "tondela"), ("por.2", "Portuguese Segunda Liga")),
-    (("saudi", "arabie", "roshn", "al hilal", "al nassr", "al ittihad", "al ahli"), ("ksa.1", "Saudi Pro League")),
-    (("j-league", "j1 league", "japon", "japan", "kashima", "urawa", "kawasaki", "vissel kobe"), ("jpn.1", "Japanese J1 League")),
-    (("k-league", "k league", "coree", "korea", "ulsan", "jeonbuk", "pohang", "fc seoul"), ("kor.1", "South Korean K League 1")),
-    (("mls", "major league soccer", "inter miami", "la galaxy", "lafc", "columbus crew"), ("usa.1", "Major League Soccer")),
-    (("liga mx", "mexique", "mexico", "club america", "chivas", "tigres", "monterrey", "cruz azul"), ("mex.1", "Liga MX")),
-    (("argentin", "liga profesional", "boca juniors", "river plate", "racing club", "independiente"), ("arg.1", "Argentine Primera División")),
-    (("brasileirao", "serie a brazil", "bresil", "brazil", "flamengo", "palmeiras", "botafogo", "sao paulo"), ("bra.1", "Brasileirão Série A")),
-]
+_HDRS = {"User-Agent": "SmartStake-OfficialFeed/1.3"}
 
 def _find_team_ids(base_url: str, home_team: str, away_team: str) -> list[str]:
     try:
@@ -45,10 +34,7 @@ def _find_team_ids(base_url: str, home_team: str, away_team: str) -> list[str]:
         best_id, best_sc = "", 0.0
         for tid, n_list in catalog:
             for cand in n_list:
-                if nt == cand or nt in cand or cand in nt:
-                    sc = 1.0
-                else:
-                    sc = difflib.SequenceMatcher(None, nt, cand).ratio()
+                sc = 1.0 if (nt == cand or nt in cand or cand in nt) else difflib.SequenceMatcher(None, nt, cand).ratio()
                 if sc > best_sc:
                     best_sc, best_id = sc, tid
         if best_id and best_sc >= 0.65 and best_id not in matched_ids:
@@ -71,8 +57,7 @@ def _parse_schedule_events(events: list, rows: list, seen: set) -> None:
             continue
         ht = str((hc.get("team") or {}).get("displayName") or (hc.get("team") or {}).get("shortDisplayName") or "").strip()
         at = str((ac.get("team") or {}).get("displayName") or (ac.get("team") or {}).get("shortDisplayName") or "").strip()
-        sc_h = hc.get("score")
-        sc_a = ac.get("score")
+        sc_h, sc_a = hc.get("score"), ac.get("score")
         val_h = sc_h.get("value") if isinstance(sc_h, dict) else sc_h
         val_a = sc_a.get("value") if isinstance(sc_a, dict) else sc_a
         try:
@@ -94,7 +79,6 @@ def fetch_espn_league_df(league_hint: str, home_team: str, away_team: str) -> tu
     base_url = f"https://{host}/apis/site/v2/sports/soccer/{slug}"
     rows, seen = [], set()
 
-    # 1. Calendrier officiel complet des deux équipes (/teams/{id}/schedule)
     for tid in _find_team_ids(base_url, home_team, away_team):
         try:
             rs = requests.get(f"{base_url}/teams/{tid}/schedule", headers=_HDRS, timeout=8)
@@ -103,7 +87,6 @@ def fetch_espn_league_df(league_hint: str, home_team: str, away_team: str) -> tu
         except Exception:
             continue
 
-    # 2. Complément via scoreboard courant si nécessaire
     if len(rows) < 8:
         try:
             rb = requests.get(f"{base_url}/scoreboard", params={"limit": 100}, headers=_HDRS, timeout=8)
