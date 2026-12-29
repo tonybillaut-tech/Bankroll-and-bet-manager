@@ -14,11 +14,11 @@ def maybe_notify_sniper_pick(
     threshold: float = EDGE_ALERT_THRESHOLD,
 ) -> bool:
     """
-    Déclenche une alerte Telegram unique sur mobile si l'Edge dépasse le seuil
-    et qu'une issue valide (1, N ou 2) est sélectionnée.
+    Envoie une alerte Telegram unique sur mobile lorsqu'un verdict valide
+    dépasse le seuil d'Edge haute confiance.
     """
     side = str(pronostic or "").strip()
-    if side not in ("1", "N", "2") or float(edge_pct or 0.0) < float(threshold):
+    if not side or float(edge_pct or 0.0) < float(threshold):
         return False
 
     sent_cache = st.session_state.setdefault("_tg_sent_picks", set())
