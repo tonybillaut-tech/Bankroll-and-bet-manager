@@ -5,6 +5,15 @@ from openfootball_bot import fetch_openfootball_df
 from sportsdb_lookup import SDB_BASE, HDRS, is_women_team, align_team_label, search_league_by_country, search_team_info
 
 _TEAM_ALIASES = {
+    "maccabi tel aviv": "Maccabi Tel Aviv",
+    "maccabi haifa": "Maccabi Haifa",
+    "hapoel beer sheva": "Hapoel Be'er Sheva",
+    "hapoel be'er sheva": "Hapoel Be'er Sheva",
+    "hapoel tel aviv": "Hapoel Tel Aviv",
+    "beitar jerusalem": "Beitar Jerusalem",
+    "bnei sakhnin": "Bnei Sakhnin",
+    "maccabi netanya": "Maccabi Netanya",
+    "hapoel haifa": "Hapoel Haifa",
     "chaves": "GD Chaves",
     "gd chaves": "GD Chaves",
     "torreense": "SCU Torreense",
@@ -75,6 +84,13 @@ _TEAM_ALIASES = {
 }
 
 _LEAGUE_HINTS = {
+    "israeli premier league": ("4422", "Israeli Premier League"),
+    "israel": ("4422", "Israeli Premier League"),
+    "israël": ("4422", "Israeli Premier League"),
+    "ligat haal": ("4422", "Israeli Premier League"),
+    "hapoel": ("4422", "Israeli Premier League"),
+    "maccabi": ("4422", "Israeli Premier League"),
+    "beitar": ("4422", "Israeli Premier League"),
     "liga portugal 2": ("4388", "Portuguese Segunda Liga"),
     "segunda liga": ("4388", "Portuguese Segunda Liga"),
     "portugal 2": ("4388", "Portuguese Segunda Liga"),
