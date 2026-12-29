@@ -10,7 +10,7 @@ from nightly_ab_sampler import (
     pick_nightly_ab_samples,
     prefetch_sample_a,
 )
-
+from notifier import notify_nightly_report
 
 def _push_live_migrant(pool: list, item, max_size: int, validator) -> list:
     if not validator(item):
@@ -18,7 +18,6 @@ def _push_live_migrant(pool: list, item, max_size: int, validator) -> list:
     if item in pool:
         return [item] + [x for x in pool if x != item]
     return ([item] + pool)[:max_size]
-
 
 def main():
     t0, db = time.time(), load_db()
@@ -179,6 +178,7 @@ def main():
         print(f"⏱️ Forward-Test : {n_settled} pronostic(s) résolu(s).", flush=True)
 
     # 3. Calcul & consolidation de la Closing Line Value (CLV) dans le ledger
+    clv_line = ""
     ledger_list = db["_v4_meta"].get("_forward_ledger")
     if isinstance(ledger_list, list) and ledger_list:
         for df_l in fetched_dfs.values():
@@ -198,8 +198,8 @@ def main():
         n_migrants, rec_m, rois_all, deltas_ligues, top_ligues, top_txt, v9_blocked=v9_blocked
     )
     push_sb(db["_v4_meta"])
+    notify_nightly_report(dur_min, ligues_ok, records, top_txt, clv_line=clv_line)
     print(f"🏁 Terminé en {dur_min} min | {records} records | 🛡️ {v9_blocked} V9 bloqués\n{rapport}", flush=True)
-
 
 if __name__ == "__main__":
     main()
