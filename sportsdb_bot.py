@@ -35,6 +35,20 @@ _TEAM_ALIASES = {
     "rsb berkane": "RS Berkane",
     "rs berkane": "RS Berkane",
     "renaissance berkane": "RS Berkane",
+    "brisbane roar": "Brisbane Roar",
+    "perth glory": "Perth Glory",
+    "sydney": "Sydney FC",
+    "melbourne victory": "Melbourne Victory",
+    "melbourne city": "Melbourne City",
+    "adelaide": "Adelaide United",
+    "adelaide united": "Adelaide United",
+    "cc mariners": "Central Coast Mariners",
+    "central coast mariners": "Central Coast Mariners",
+    "western sydney": "Western Sydney Wanderers",
+    "macarthur": "Macarthur FC",
+    "auckland": "Auckland FC",
+    "wellington phoenix": "Wellington Phoenix",
+    "newcastle jets": "Newcastle Jets",
 }
 
 _LEAGUE_HINTS = {
@@ -50,6 +64,18 @@ _LEAGUE_HINTS = {
     "jadidi": ("4401", "Moroccan Botola Pro"),
     "jadida": ("4401", "Moroccan Botola Pro"),
     "berkane": ("4401", "Moroccan Botola Pro"),
+    "a-league": ("4356", "Australian A-League"),
+    "a league": ("4356", "Australian A-League"),
+    "australie": ("4356", "Australian A-League"),
+    "australia": ("4356", "Australian A-League"),
+    "brisbane roar": ("4356", "Australian A-League"),
+    "perth glory": ("4356", "Australian A-League"),
+    "saudi": ("4668", "Saudi Pro League"),
+    "arabie": ("4668", "Saudi Pro League"),
+    "j-league": ("4633", "Japanese J1 League"),
+    "japon": ("4633", "Japanese J1 League"),
+    "k-league": ("4689", "South Korean K League 1"),
+    "coree": ("4689", "South Korean K League 1"),
 }
 
 def _resolve_alias(team_name: str) -> str:
@@ -99,9 +125,9 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
     raw_events = []
     for lid in cand_lids[:2]:
         raw_events.extend(_fetch_sdb_events("eventspastleague.php", id=lid))
-        for sz in ("2026-2027", "2025-2026", "2024-2025", "2026"):
+        for sz in ("2026-2027", "2025-2026", "2026", "2025"):
             raw_events.extend(_fetch_sdb_events("eventsseason.php", id=lid, s=sz))
-            if len(raw_events) >= 40:
+            if len(raw_events) >= 80:
                 break
 
     for tm in (t1, t2):
