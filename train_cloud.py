@@ -22,24 +22,30 @@ def main():
     if "_v4_meta" not in db or not isinstance(db["_v4_meta"], dict):
         db["_v4_meta"] = {}
 
-    if not db["_v4_meta"].get("_strict_aba_reset_v3"):
+    if not db["_v4_meta"].get("_strict_lab_aba_reset_v4"):
         prev_ledger = (
             db["_v4_meta"].get("_forward_ledger")
             if isinstance(db["_v4_meta"].get("_forward_ledger"), list)
             else []
         )
+        custom_algos_backup = {
+            k: v for k, v in db["_v4_meta"].items()
+            if str(k).startswith("_custom_algos_")
+        }
         db["_v4_meta"] = {
             "_v9_clean_init_v2": True,
             "_strict_walkforward_init_v1": True,
             "_strict_walkforward_10m_v1": True,
             "_v9_poly_13g_reset_v1": True,
             "_strict_aba_reset_v3": True,
+            "_strict_lab_aba_reset_v4": True,
             "_v9_migrants": [],
             "_v7_migrants": [],
             "_forward_ledger": prev_ledger,
+            **custom_algos_backup,
         }
         push_sb(db["_v4_meta"])
-        print("🔄 Remise à zéro complète effectuée (Protocole A -> B -> A v3).", flush=True)
+        print("🔄 Remise à zéro complète effectuée (Protocole Labo A -> B -> A v4).", flush=True)
 
     raw_mig = db["_v4_meta"].get("_v9_migrants")
     migrant_pool = (
@@ -115,7 +121,6 @@ def main():
                     if k in deltas:
                         deltas_ligues[k].append(deltas[k])
 
-                # Étanchéité A : seuls les champions de B-train alimentent le pool de migrants
                 if not is_sample_a:
                     if champ is not None:
                         v9_champs.append(champ)
