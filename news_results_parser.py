@@ -4,6 +4,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta
 import pandas as pd
+from news_arabic_map import transliterate_arabic_sports
 
 _NOISE_WORDS = {
     "women", "feminin", "feminine", "femenino", "feminino", "ladies", "u21", "u19", "u23", "reserves",
@@ -29,7 +30,8 @@ _GENERIC_CLUB_TOKENS = {
 }
 
 def norm_txt(txt: str) -> str:
-    s = unicodedata.normalize("NFKD", str(txt or "")).encode("ascii", "ignore").decode("ascii")
+    s = transliterate_arabic_sports(txt)
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
     return " ".join(c for c in "".join(ch if ch.isalnum() or ch == " " else " " for ch in s.lower()).split())
 
 def distinctive_tokens(name: str) -> list[str]:
@@ -57,13 +59,12 @@ def _same_club(a: str, b: str) -> bool:
         return False
     for ta in da:
         for tb in db:
-            if len(ta) >= 4 and len(tb) >= 4:
-                if ta == tb or ta[:5] == tb[:5] or difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.80:
-                    return True
+            if len(ta) >= 4 and len(tb) >= 4 and (ta == tb or ta[:5] == tb[:5] or difflib.SequenceMatcher(None, ta, tb).ratio() >= 0.80):
+                return True
     return False
 
 def clean_team(raw: str) -> str:
-    s = html_lib.unescape(re.sub(r"<[^>]+>", " ", str(raw or ""))).strip()
+    s = transliterate_arabic_sports(html_lib.unescape(re.sub(r"<[^>]+>", " ", str(raw or "")))).strip()
     s = re.sub(r"\.[a-z]{2,4}$", "", s, flags=re.I)
     for sep in (" | ", " - ", " : ", " — ", " – ", " / "):
         if sep in s:
@@ -81,27 +82,25 @@ def is_valid_club(name: str) -> bool:
     toks = low.split()
     if len(low) < 3 or len(name) > 32 or name.isdigit() or len(toks) > 3:
         return False
-    if "." in name or "http" in low or "www" in low:
+    if "." in name or "http" in low or "www" in low or any(w in _NOISE_WORDS for w in toks):
         return False
-    if any(w in _NOISE_WORDS for w in toks):
-        return False
-    # Exige au moins un token distinctif (évite "City FC" ou "United Sport")
     return len(distinctive_tokens(name)) >= 1
 
 def extract_scores_from_headline(dt_pub: datetime, text: str) -> list[dict]:
     found = []
+    text_norm = transliterate_arabic_sports(text)
     pat_std = re.compile(r"([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,34})\s+(\d{1,2})\s*[-–:]\s*(\d{1,2})\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,34})")
     pat_verb = re.compile(r"([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,30})\s+(?:vence|bate|derrota|goleia|empata\s+com|perde\s+com|empatou\s+com|venceu|bateu|perdeu|bat|domine|s\s*impose\s+face\s+a|vs\.?|[-–])\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ0-9 .'-]{2,30})\s*[\(\[,]?\s*(\d{1,2})\s*[-–:]\s*(\d{1,2})\s*[\)\]]?")
     match_dt = (dt_pub - timedelta(hours=12)).strftime("%Y-%m-%d")
 
-    for m in pat_std.finditer(text):
+    for m in pat_std.finditer(text_norm):
         ht, at = clean_team(m.group(1)), clean_team(m.group(4))
         hg, ag = int(m.group(2)), int(m.group(3))
         if is_valid_club(ht) and is_valid_club(at) and not _same_club(ht, at) and hg <= 10 and ag <= 10:
             found.append({"Date": match_dt, "HomeTeam": ht, "AwayTeam": at, "FTHG": hg, "FTAG": ag, "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
 
     if not found:
-        for m in pat_verb.finditer(text):
+        for m in pat_verb.finditer(text_norm):
             ht, at = clean_team(m.group(1)), clean_team(m.group(2))
             hg, ag = int(m.group(3)), int(m.group(4))
             if is_valid_club(ht) and is_valid_club(at) and not _same_club(ht, at) and hg <= 10 and ag <= 10:
@@ -119,8 +118,7 @@ def unify_team_aliases(df: pd.DataFrame, home_team: str, away_team: str) -> pd.D
     teams = sorted(set(df["HomeTeam"]).union(set(df["AwayTeam"])))
     canon = {}
     for t in teams:
-        matched = next((c for c in canon.values() if _same_club(t, c)), None)
-        canon[t] = matched or t
+        canon[t] = next((c for c in canon.values() if _same_club(t, c)), None) or t
     df["HomeTeam"] = df["HomeTeam"].map(lambda x: canon.get(x, x))
     df["AwayTeam"] = df["AwayTeam"].map(lambda x: canon.get(x, x))
 
@@ -136,30 +134,19 @@ def unify_team_aliases(df: pd.DataFrame, home_team: str, away_team: str) -> pd.D
     if df.empty:
         return df
 
-    # Déduplication stricte : 1 seul match max par équipe dans une fenêtre de 3 jours
     df["_dt_parsed"] = pd.to_datetime(df["Date"], errors="coerce")
     df = df.sort_values("_dt_parsed", na_position="first").reset_index(drop=True)
-
-    kept_rows = []
-    last_played: dict[str, pd.Timestamp] = {}
-    seen_pairs_recent: dict[tuple[str, str], pd.Timestamp] = {}
+    kept_rows, last_played, seen_pairs = [], {}, {}
 
     for _, row in df.iterrows():
         h, a, dt_val = row["HomeTeam"], row["AwayTeam"], row["_dt_parsed"]
         if pd.notna(dt_val):
-            # Évite qu'un même club joue 2 fois en moins de 3 jours (articles RSS multiples)
-            if (h in last_played and abs((dt_val - last_played[h]).days) < 3) or (
-                a in last_played and abs((dt_val - last_played[a]).days) < 3
-            ):
+            if (h in last_played and abs((dt_val - last_played[h]).days) < 3) or (a in last_played and abs((dt_val - last_played[a]).days) < 3):
                 continue
-            # Évite la même affiche répétée à moins de 14 jours d'intervalle
-            pair_key = (h, a)
-            if pair_key in seen_pairs_recent and abs((dt_val - seen_pairs_recent[pair_key]).days) < 14:
+            if (h, a) in seen_pairs and abs((dt_val - seen_pairs[(h, a)]).days) < 14:
                 continue
-            last_played[h] = dt_val
-            last_played[a] = dt_val
-            seen_pairs_recent[pair_key] = dt_val
-
+            last_played[h] = last_played[a] = seen_pairs[(h, a)] = dt_val
         kept_rows.append(row.drop(labels=["_dt_parsed"]))
 
     return pd.DataFrame(kept_rows).reset_index(drop=True)
+
