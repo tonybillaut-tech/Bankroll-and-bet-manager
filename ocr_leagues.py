@@ -38,15 +38,20 @@ _UNSUPPORTED_DIV_HINTS = (
 _EXTERNAL_COUNTRY_TOKENS = (
     "pays de galles", "wales", "welsh premier", "cymru premier", "🏴󠁧󠁢󠁷󠁬󠁳󠁿",
     "irlande du nord", "northern ireland", "nifl",
+    "israel", "israël", "ligat haal", "ligat ha al", "hapoel", "maccabi", "beitar", "🇮🇱",
     "eau", "uae", "emirats arabes", "uae pro", "arabian gulf", "adnoc",
     "saudi", "arabie", "roshn", "qatar", "stars league",
     "maroc", "morocco", "botola", "tunisie", "tunisia", "algerie", "algeria",
-    "egypte", "egypt", "coree", "korea", "k league",
+    "egypte", "egypt", "coree", "korea", "k league", "japon", "japan", "j league", "j1 league",
     "australie", "australia", "a league", "a-league", "nouvelle zelande", "new zealand",
-    "afrique du sud", "south africa", "psl",
-    "inde", "india", "indian super", "thailand", "vietnam", "malaysia", "indonesia",
-    "colombia", "chile", "peru", "uruguay", "paraguay", "ecuador",
-    "🇦🇪", "🇸🇦", "🇶🇦", "🇲🇦", "🇹🇳", "🇩🇿", "🇪🇬", "🇰🇷", "🇦🇺", "🇳🇿", "🇿🇦", "🇮🇳", "🇨🇴", "🇨🇱", "🇺🇾",
+    "afrique du sud", "south africa", "psl", "ghana", "nigeria", "kenya", "tanzania", "zambia",
+    "inde", "india", "indian super", "thailand", "vietnam", "malaysia", "indonesia", "chine", "china",
+    "colombia", "chile", "peru", "uruguay", "paraguay", "ecuador", "bolivia", "venezuela",
+    "ukraine", "russie", "russia", "serbie", "serbia", "croatie", "croatia", "bosnie", "bosnia",
+    "slovenie", "slovenia", "slovaquie", "slovakia", "hongrie", "hungary", "bulgarie", "bulgaria",
+    "kazakhstan", "azerbaidjan", "azerbaijan", "armenie", "armenia", "georgie", "georgia",
+    "chypre", "cyprus", "malte", "malta", "islande", "iceland", "irlande", "ireland",
+    "🇦🇪", "🇸🇦", "🇶🇦", "🇲🇦", "🇹🇳", "🇩🇿", "🇪🇬", "🇰🇷", "🇯🇵", "🇦🇺", "🇳🇿", "🇿🇦", "🇮🇳", "🇨🇴", "🇨🇱", "🇺🇾", "🇺🇦", "🇷🇸", "🇭🇷", "🇨🇾", "🇮🇪",
 )
 
 _COUNTRY_KEYWORDS = {
