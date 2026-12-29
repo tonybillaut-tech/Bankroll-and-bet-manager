@@ -1,9 +1,9 @@
-from datetime import datetime
+import difflib
 import requests
 import pandas as pd
 from federation_parse import norm_txt
 
-_HDRS = {"User-Agent": "SmartStake-OfficialFeed/1.1"}
+_HDRS = {"User-Agent": "SmartStake-OfficialFeed/1.2"}
 
 _ESPN_LEAGUES = [
     (("a-league", "a league", "australie", "australia", "brisbane roar", "perth glory", "sydney fc", "melbourne"), ("aus.1", "Australian A-League")),
@@ -17,7 +17,45 @@ _ESPN_LEAGUES = [
     (("brasileirao", "serie a brazil", "bresil", "brazil", "flamengo", "palmeiras", "botafogo", "sao paulo"), ("bra.1", "Brasileirão Série A")),
 ]
 
-def _parse_espn_events(events: list, rows: list, seen: set) -> None:
+def _find_team_ids(base_url: str, home_team: str, away_team: str) -> list[str]:
+    try:
+        r = requests.get(f"{base_url}/teams", params={"limit": 100}, headers=_HDRS, timeout=8)
+        if r.status_code != 200:
+            return []
+        sports = (r.json() or {}).get("sports") or []
+        leagues = (sports[0].get("leagues") or []) if sports else []
+        teams = (leagues[0].get("teams") or []) if leagues else []
+    except Exception:
+        return []
+
+    catalog = []
+    for item in teams:
+        t = item.get("team") or {}
+        tid = str(t.get("id") or "").strip()
+        names = [t.get("displayName"), t.get("shortDisplayName"), t.get("name"), t.get("location")]
+        norm_names = [norm_txt(n) for n in names if n]
+        if tid and norm_names:
+            catalog.append((tid, norm_names))
+
+    matched_ids = []
+    for target in (home_team, away_team):
+        nt = norm_txt(target)
+        if not nt:
+            continue
+        best_id, best_sc = "", 0.0
+        for tid, n_list in catalog:
+            for cand in n_list:
+                if nt == cand or nt in cand or cand in nt:
+                    sc = 1.0
+                else:
+                    sc = difflib.SequenceMatcher(None, nt, cand).ratio()
+                if sc > best_sc:
+                    best_sc, best_id = sc, tid
+        if best_id and best_sc >= 0.65 and best_id not in matched_ids:
+            matched_ids.append(best_id)
+    return matched_ids
+
+def _parse_schedule_events(events: list, rows: list, seen: set) -> None:
     for ev in events:
         eid = str(ev.get("id") or "")
         if eid and eid in seen:
@@ -33,8 +71,12 @@ def _parse_espn_events(events: list, rows: list, seen: set) -> None:
             continue
         ht = str((hc.get("team") or {}).get("displayName") or (hc.get("team") or {}).get("shortDisplayName") or "").strip()
         at = str((ac.get("team") or {}).get("displayName") or (ac.get("team") or {}).get("shortDisplayName") or "").strip()
+        sc_h = hc.get("score")
+        sc_a = ac.get("score")
+        val_h = sc_h.get("value") if isinstance(sc_h, dict) else sc_h
+        val_a = sc_a.get("value") if isinstance(sc_a, dict) else sc_a
         try:
-            hg, ag = int(float(hc.get("score"))), int(float(ac.get("score")))
+            hg, ag = int(float(val_h)), int(float(val_a))
         except Exception:
             continue
         if ht and at:
@@ -49,20 +91,26 @@ def fetch_espn_league_df(league_hint: str, home_team: str, away_team: str) -> tu
         return pd.DataFrame(), ""
 
     host = "site.api." + "espn.com"
-    url = f"https://{host}/apis/site/v2/sports/soccer/{slug}/scoreboard"
-    yr = datetime.now().year
+    base_url = f"https://{host}/apis/site/v2/sports/soccer/{slug}"
     rows, seen = [], set()
 
-    # Interrogation par saison (sans date range limité) puis fallback scoreboard courant
-    for params in ({"season": yr, "limit": 500}, {"season": yr - 1, "limit": 500}, {"limit": 200}):
+    # 1. Calendrier officiel complet des deux équipes (/teams/{id}/schedule)
+    for tid in _find_team_ids(base_url, home_team, away_team):
         try:
-            r = requests.get(url, params=params, headers=_HDRS, timeout=10)
-            if r.status_code == 200:
-                _parse_espn_events((r.json() or {}).get("events") or [], rows, seen)
-            if len(rows) >= 40:
-                break
+            rs = requests.get(f"{base_url}/teams/{tid}/schedule", headers=_HDRS, timeout=8)
+            if rs.status_code == 200:
+                _parse_schedule_events((rs.json() or {}).get("events") or [], rows, seen)
         except Exception:
             continue
+
+    # 2. Complément via scoreboard courant si nécessaire
+    if len(rows) < 8:
+        try:
+            rb = requests.get(f"{base_url}/scoreboard", params={"limit": 100}, headers=_HDRS, timeout=8)
+            if rb.status_code == 200:
+                _parse_schedule_events((rb.json() or {}).get("events") or [], rows, seen)
+        except Exception:
+            pass
 
     if len(rows) < 8:
         return pd.DataFrame(), label
