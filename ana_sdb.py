@@ -10,6 +10,13 @@ from csv_builder_bot import build_multi_source_csv
 
 _ALIAS_CACHE_FILE = Path("team_alias_memory.json")
 _RESERVE_RE = re.compile(r"\b(B|II|U21|U23)\b\s*$", re.I)
+_GENERIC_CLUB_SUFFIXES = {
+    "fc", "cf", "sc", "ac", "as", "us", "ss", "cd", "ud", "rc", "sd",
+    "town", "city", "united", "utd", "university", "uni", "athletic",
+    "rovers", "wanderers", "albion", "hotspur", "county", "borough",
+    "olympique", "sporting", "real", "inter", "dynamo", "lokomotiv",
+    "club", "calcio", "sport", "foot", "football", "met",
+}
 
 def _load_alias_mem() -> dict:
     try:
@@ -30,7 +37,7 @@ def _save_alias_mem(raw_name: str, resolved_name: str) -> None:
         pass
 
 def _generate_team_variants(raw_name: str) -> list[str]:
-    """Génère des variantes structurelles génériques (exonymes, sigles, équipes B/II)."""
+    """Génère des variantes structurelles génériques sans jamais isoler un mot générique."""
     s = re.sub(r"\s+", " ", str(raw_name or "")).strip()
     if not s:
         return []
@@ -47,17 +54,26 @@ def _generate_team_variants(raw_name: str) -> list[str]:
     base = _RESERVE_RE.sub("", s).strip() if res_suffix else s
     tokens = base.split()
 
-    # Si nom composé (ex: "Sporting Lisbonne", "Benfica Lisbon", "Inter Milan", "Bayern Munich")
-    # -> tester le radical principal seul (sans la ville / exonyme)
+    # Pour un nom à 3+ mots (ex: "Cardiff Met University"), garder les 2 premiers mots ("Cardiff Met")
+    if len(tokens) >= 3:
+        prefix2 = " ".join(tokens[:2])
+        variants.append(f"{prefix2} {res_suffix}".strip())
+
+    # Si nom composé >= 2 mots (ex: "Sporting Lisbonne B", "Barry Town", "Inter Milan")
     if len(tokens) >= 2:
         core = tokens[0] if len(tokens[0]) >= 4 else " ".join(tokens[:2])
-        if res_suffix:
-            variants.append(f"{core} {res_suffix}")
-            for tag in ("CP", "CF", "FC", "SC"):
-                variants.append(f"{core} {tag} {res_suffix}")
-        else:
-            variants.append(core)
-            variants.append(tokens[-1])
+        if core.lower() not in _GENERIC_CLUB_SUFFIXES:
+            if res_suffix:
+                variants.append(f"{core} {res_suffix}")
+                for tag in ("CP", "CF", "FC", "SC"):
+                    variants.append(f"{core} {tag} {res_suffix}")
+            else:
+                variants.append(core)
+
+        # Ne garder le dernier mot que s'il n'est PAS un suffixe générique ("Town", "University", "United"...)
+        last_tok = tokens[-1]
+        if not res_suffix and len(last_tok) >= 5 and last_tok.lower() not in _GENERIC_CLUB_SUFFIXES:
+            variants.append(last_tok)
 
     # Inversion standard des suffixes de réserve (B <-> II)
     if res_suffix == "B":
@@ -65,7 +81,6 @@ def _generate_team_variants(raw_name: str) -> list[str]:
     elif res_suffix == "II":
         variants.append(f"{base} B")
 
-    # Déduplication en conservant l'ordre
     seen, out = set(), []
     for v in variants:
         k = v.strip().lower()
@@ -82,7 +97,6 @@ def _align_team_in_df(raw_name: str, df_teams: list[str]) -> str:
     for cand in _generate_team_variants(raw_name):
         if cand.lower() in low_map:
             return low_map[cand.lower()]
-    # Correspondance floue en dernier recours
     m_res = _RESERVE_RE.search(raw_name)
     pool = [t for t in df_teams if bool(_RESERVE_RE.search(t)) == bool(m_res)] or df_teams
     best = difflib.get_close_matches(raw_name, pool, n=1, cutoff=0.55)
@@ -92,10 +106,6 @@ def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str, league_hint: str
     v1_list = _generate_team_variants(t1_raw)
     v2_list = _generate_team_variants(t2_raw)
 
-    # Plan d'investigation progressif :
-    # 1. Noms initiaux avec indice de ligue
-    # 2. Noms initiaux SANS indice de ligue (évite le piège D1 vs D2)
-    # 3. Variantes structurelles sans indice de ligue
     attempts = [(t1_raw, t2_raw, league_hint)]
     if league_hint:
         attempts.append((t1_raw, t2_raw, ""))
