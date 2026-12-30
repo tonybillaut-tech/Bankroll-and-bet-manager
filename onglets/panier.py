@@ -54,24 +54,40 @@ def render_panier(*args):
         c_init = float(pb.get("Cote_init", pb.get("Cote", 0.0)) or 0.0)
         ms_b = float(pb.get("Mise (€)", pb.get("Mise", 0.0)) or 0.0)
         c_cur = float(pb.get("Cote", c_init) or c_init)
-        is_h, has_val = ("Humain" in str(pb.get("Moteur", ""))), (has_pick and ms_b > 0.0)
+        mot_raw = str(pb.get("Moteur") or ("🤖 IA" if fr else "🤖 AI")).strip()
+        is_h, has_val = ("Humain" in mot_raw), (has_pick and ms_b > 0.0)
+        mot_disp = "👤 Humain" if (fr and is_h) else ("👤 Manual" if is_h else mot_raw)
         skey = re.sub(r"\W+", "_", f"{m_b}_{pr_b or 'open'}_{ko_b}_{idx_b}")
         t_line = f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** `{ko_b}`" if ko_b else (f"📅 **{'Ajouté le' if fr else 'Added on'} :** `{dt_b}`" if dt_b else "")
 
         with st.container(border=True):
             status_lbl = ("⚪ Issue ouverte" if fr else "⚪ Open outcome") if not has_pick else (("💎 Avantage" if fr else "💎 Value") if has_val else ("⏳ Attente" if fr else "⏳ Waiting"))
-            badge = f"👤 Humain • {status_lbl}" if (fr and is_h) else (f"👤 Manual • {status_lbl}" if is_h else f"{pb.get('Moteur', '🤖 IA' if fr else '🤖 AI')} • {status_lbl}")
+            badge = f"{mot_disp} • {status_lbl}"
             c3_arr = pb.get("Cotes3")
+            p3_arr = pb.get("Probs3")
+            has_p3 = isinstance(p3_arr, list) and len(p3_arr) == 3 and any(float(x or 0) > 0 for x in p3_arr)
+
             if has_pick:
-                pick_line = f"👉 `{pr_b}` • {c_init:.2f} → **{c_cur:.2f}** (`{c_cur - c_init:+.2f}`) • **{ms_b:.2f} €**"
+                pr_val = float(pb.get("Proba", 0.0) or 0.0)
+                pr_tag = f" • IA **{pr_val:.1f}%**" if pr_val > 0 else ""
+                pick_line = f"👉 `{pr_b}` • {c_init:.2f} → **{c_cur:.2f}** (`{c_cur - c_init:+.2f}`){pr_tag} • **{ms_b:.2f} €**"
             else:
-                c_hint = f" (1: `{c3_arr[0]:.2f}` • N: `{c3_arr[1]:.2f}` • 2: `{c3_arr[2]:.2f}`)" if isinstance(c3_arr, list) and len(c3_arr) == 3 and all(c3_arr) else ""
+                if isinstance(c3_arr, list) and len(c3_arr) == 3 and all(c3_arr):
+                    if has_p3:
+                        c_hint = f" (1: `{c3_arr[0]:.2f}` [{float(p3_arr[0]):.0f}%] • N: `{c3_arr[1]:.2f}` [{float(p3_arr[1]):.0f}%] • 2: `{c3_arr[2]:.2f}` [{float(p3_arr[2]):.0f}%])"
+                    else:
+                        c_hint = f" (1: `{c3_arr[0]:.2f}` • N: `{c3_arr[1]:.2f}` • 2: `{c3_arr[2]:.2f}`)"
+                else:
+                    c_hint = ""
                 pick_line = f"⚪ *{'Aucune issue validée' if fr else 'No outcome selected'}*{c_hint}"
             st.markdown(f"**{m_b}** `{badge}`\n\n{t_line}\n\n{pick_line}")
 
             if not has_pick and isinstance(c3_arr, list) and len(c3_arr) == 3 and all(c3_arr):
+                st.caption(f"🧠 {'Probabilités' if fr else 'Probabilities'} • **{mot_disp}**")
                 q1, qn, q2 = st.columns(3)
-                for ci, (qcol, qlbl) in enumerate(zip((q1, qn, q2), (f"1 ({c3_arr[0]:.2f})", f"N ({c3_arr[1]:.2f})", f"2 ({c3_arr[2]:.2f})"))):
+                for ci, (qcol, tag_o) in enumerate(zip((q1, qn, q2), ("1", "N", "2"))):
+                    p_sub = f"\n{float(p3_arr[ci]):.1f}%" if has_p3 else ""
+                    qlbl = f"{tag_o} ({c3_arr[ci]:.2f}){p_sub}"
                     if qcol.button(qlbl, key=f"pn_pick_{ci}_{skey}", use_container_width=True):
                         apply_panier_pick(paris[idx_b], ci, cap, r_cur, dd_m)
                         _save_paris(db, uid, u, paris)
