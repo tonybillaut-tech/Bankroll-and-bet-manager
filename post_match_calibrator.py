@@ -1,13 +1,18 @@
 import json
 from pathlib import Path
 import re
+import time
+from utils.telegram_alerter import envoyer_alerte_telegram
 
 _CALIB_FILE = Path("engine_calibration_stats.json")
 _HUMAN_LABELS = {"👤 Humain", "Humain", "human", "manuel", "manual"}
+_DRIFT_COOLDOWN: dict[str, float] = {}
+
 
 def is_human_engine(raw_name: str) -> bool:
     s = str(raw_name or "").strip().lower()
     return s in {h.lower() for h in _HUMAN_LABELS} or "humain" in s or "manuel" in s
+
 
 def _clean_engine_name(raw_name: str) -> str:
     s = str(raw_name or "Consensus").strip()
@@ -32,6 +37,7 @@ def _clean_engine_name(raw_name: str) -> str:
     cleaned = re.sub(r"^[^\w\s]+\s*", "", s).strip()
     return cleaned or "Consensus"
 
+
 def _load_calib_db() -> dict:
     try:
         if _CALIB_FILE.exists():
@@ -40,11 +46,35 @@ def _load_calib_db() -> dict:
         pass
     return {}
 
+
 def _save_calib_db(data: dict) -> None:
     try:
         _CALIB_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as e:
+        envoyer_alerte_telegram(
+            "Erreur Sauvegarde Calibration",
+            f"Impossible d'écrire `{_CALIB_FILE}` :\n`{e}`",
+            niveau="ERROR",
+        )
+
+
+def _check_model_drift(eng: str, bucket: str, entry: dict) -> None:
+    """Alerte sur Telegram (max 1 fois / 24h) si le Brier Score d'un moteur IA dérive (> 0.30)."""
+    if is_human_engine(eng) or entry.get("n", 0) < 15:
+        return
+    brier = float(entry["sum_brier"]) / float(entry["n"])
+    if brier > 0.30:
+        key = f"{bucket}_{eng}"
+        now = time.time()
+        if now - _DRIFT_COOLDOWN.get(key, 0.0) >= 86400:
+            _DRIFT_COOLDOWN[key] = now
+            bias = float(entry["sum_bias"]) / float(entry["n"])
+            envoyer_alerte_telegram(
+                "Dérive Modèle Détectée",
+                f"Moteur : *{eng}* (`{bucket}`)\nBrier Score : `{brier:.3f}` (seuil 0.30)\nBiais moyen : `{bias:+.3f}` sur `{int(entry['n'])}` paris.",
+                niveau="WARNING",
+            )
+
 
 def record_prediction_outcome(engine_name: str, league_code: str, prob_pred: float, won: bool) -> None:
     if not engine_name or not (0.01 <= float(prob_pred) <= 0.99):
@@ -67,8 +97,10 @@ def record_prediction_outcome(engine_name: str, league_code: str, prob_pred: flo
             entry["n"] += 1
             entry["sum_brier"] += brier_err
             entry["sum_bias"] += bias_err
+        _check_model_drift(eng, bucket, entry)
 
     _save_calib_db(db)
+
 
 def bootstrap_calibration_from_db(db: dict) -> int:
     """Initialise le Brier Score à partir de l'historique existant dans Supabase."""
@@ -97,7 +129,14 @@ def bootstrap_calibration_from_db(db: dict) -> int:
                 code_p = str(p.get("Code") or "GLOBAL").strip()
                 record_prediction_outcome(eng, code_p, prob_val, won=won)
                 count += 1
+    if count > 0:
+        envoyer_alerte_telegram(
+            "Bootstrap Calibration",
+            f"Base `engine_calibration_stats.json` reconstruite depuis Supabase ({count} paris analysés).",
+            niveau="INFO",
+        )
     return count
+
 
 def get_calibrated_probability(engine_name: str, league_code: str, raw_prob: float) -> tuple[float, dict]:
     p = max(0.02, min(0.98, float(raw_prob)))
@@ -124,6 +163,7 @@ def get_calibrated_probability(engine_name: str, league_code: str, raw_prob: flo
         "bias": round(bias, 4),
         "delta": round(-correction, 4),
     }
+
 
 def compute_engine_weights(engines: list[str], league_code: str = "GLOBAL") -> dict[str, float]:
     if not engines:
