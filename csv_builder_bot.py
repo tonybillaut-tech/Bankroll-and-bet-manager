@@ -1,3 +1,4 @@
+import time
 import unicodedata
 import pandas as pd
 from club_site_bot import fetch_clubs_official_df
@@ -8,6 +9,7 @@ from news_results_bot import fetch_news_results_df
 from news_results_parser import unify_team_aliases
 from persistent_df_cache import load_cached_df, save_cached_df
 from sportsdb_bot import auto_fetch_sportsdb_df
+from utils.telegram_alerter import envoyer_alerte_telegram
 from web_investigator_bot import investigate_web_results_df
 
 _SOURCE_PRIORITY = {
@@ -20,9 +22,21 @@ _SOURCE_PRIORITY = {
     "Presse RSS": 1,
 }
 
+# Anti-spam Telegram : mémorise l'heure de la dernière alerte par clé (max 1 alerte / 15 min)
+_ALERT_COOLDOWN: dict[str, float] = {}
+
+
+def _notify_throttled(key: str, titre: str, message: str, niveau: str = "WARNING", cooldown_sec: int = 900) -> None:
+    now = time.time()
+    if now - _ALERT_COOLDOWN.get(key, 0.0) >= cooldown_sec:
+        _ALERT_COOLDOWN[key] = now
+        envoyer_alerte_telegram(titre, message, niveau=niveau)
+
+
 def _norm_key(name: str) -> str:
     s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii")
     return "".join(ch for ch in s.lower() if ch.isalnum())
+
 
 def _clean_match_df(df: pd.DataFrame) -> pd.DataFrame:
     if not isinstance(df, pd.DataFrame) or df.empty:
@@ -57,6 +71,7 @@ def _clean_match_df(df: pd.DataFrame) -> pd.DataFrame:
         out = out.sort_values("Date")
     return out.reset_index(drop=True)
 
+
 def _count_team_appearances(df: pd.DataFrame, team_name: str) -> int:
     if df.empty or not team_name:
         return 0
@@ -66,6 +81,7 @@ def _count_team_appearances(df: pd.DataFrame, team_name: str) -> int:
     hk = df["HomeTeam"].map(_norm_key)
     ak = df["AwayTeam"].map(_norm_key)
     return int(((hk == tk) | (ak == tk) | hk.str.contains(tk, regex=False) | ak.str.contains(tk, regex=False)).sum())
+
 
 def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
     # 0. Lecture instantanée du cache persistant frais (< 12h)
@@ -162,6 +178,19 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
     # 4. Filet de sécurité : si toutes les sources externes échouent, sert le cache de secours (< 7 jours)
     stale_df, stale_lbl = load_cached_df(home_team, away_team, league_hint, max_age_hours=168.0)
     if not stale_df.empty:
+        _notify_throttled(
+            f"stale_{_norm_key(home_team)}_{_norm_key(away_team)}",
+            "Fallback Cache Secours",
+            f"Match : *{home_team} vs {away_team}*\nLigue : `{league_hint or 'N/A'}`\nSources live indisponibles, cache < 7j servi.",
+            niveau="WARNING",
+        )
         return stale_df, stale_lbl
 
-    return pd.DataFrame(), " | ".join(diags) if diags else "Aucune source fiable trouvée"
+    diag_str = " | ".join(diags) if diags else "Aucune source fiable trouvée"
+    _notify_throttled(
+        f"fail_{_norm_key(home_team)}_{_norm_key(away_team)}",
+        "Échec Collecte Multi-Source",
+        f"Match : *{home_team} vs {away_team}*\nLigue : `{league_hint or 'N/A'}`\nDétails :\n`{diag_str[:800]}`",
+        niveau="ERROR",
+    )
+    return pd.DataFrame(), diag_str
