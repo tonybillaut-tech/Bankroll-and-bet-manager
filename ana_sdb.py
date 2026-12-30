@@ -1,3 +1,6 @@
+import difflib
+import json
+from pathlib import Path
 import re
 import pandas as pd
 import streamlit as st
@@ -5,16 +8,134 @@ from moteur import CHAMPIONNATS, fetch_matches, get_v4_params
 from ana_core import pick_opt
 from csv_builder_bot import build_multi_source_csv
 
+_ALIAS_CACHE_FILE = Path("team_alias_memory.json")
+_RESERVE_RE = re.compile(r"\b(B|II|U21|U23)\b\s*$", re.I)
+
+def _load_alias_mem() -> dict:
+    try:
+        if _ALIAS_CACHE_FILE.exists():
+            return json.loads(_ALIAS_CACHE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {}
+
+def _save_alias_mem(raw_name: str, resolved_name: str) -> None:
+    if not raw_name or not resolved_name or raw_name.strip().lower() == resolved_name.strip().lower():
+        return
+    try:
+        mem = _load_alias_mem()
+        mem[raw_name.strip().lower()] = resolved_name.strip()
+        _ALIAS_CACHE_FILE.write_text(json.dumps(mem, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+def _generate_team_variants(raw_name: str) -> list[str]:
+    """Génère des variantes structurelles génériques (exonymes, sigles, équipes B/II)."""
+    s = re.sub(r"\s+", " ", str(raw_name or "")).strip()
+    if not s:
+        return []
+
+    variants = []
+    mem = _load_alias_mem()
+    if s.lower() in mem:
+        variants.append(mem[s.lower()])
+
+    variants.append(s)
+
+    m_res = _RESERVE_RE.search(s)
+    res_suffix = m_res.group(1).upper() if m_res else ""
+    base = _RESERVE_RE.sub("", s).strip() if res_suffix else s
+    tokens = base.split()
+
+    # Si nom composé (ex: "Sporting Lisbonne", "Benfica Lisbon", "Inter Milan", "Bayern Munich")
+    # -> tester le radical principal seul (sans la ville / exonyme)
+    if len(tokens) >= 2:
+        core = tokens[0] if len(tokens[0]) >= 4 else " ".join(tokens[:2])
+        if res_suffix:
+            variants.append(f"{core} {res_suffix}")
+            for tag in ("CP", "CF", "FC", "SC"):
+                variants.append(f"{core} {tag} {res_suffix}")
+        else:
+            variants.append(core)
+            variants.append(tokens[-1])
+
+    # Inversion standard des suffixes de réserve (B <-> II)
+    if res_suffix == "B":
+        variants.append(f"{base} II")
+    elif res_suffix == "II":
+        variants.append(f"{base} B")
+
+    # Déduplication en conservant l'ordre
+    seen, out = set(), []
+    for v in variants:
+        k = v.strip().lower()
+        if k and k not in seen:
+            seen.add(k)
+            out.append(v.strip())
+    return out
+
+def _align_team_in_df(raw_name: str, df_teams: list[str]) -> str:
+    """Fait correspondre le nom demandé avec le libellé exact présent dans le DataFrame validé."""
+    if not df_teams:
+        return raw_name
+    low_map = {t.lower(): t for t in df_teams}
+    for cand in _generate_team_variants(raw_name):
+        if cand.lower() in low_map:
+            return low_map[cand.lower()]
+    # Correspondance floue en dernier recours
+    m_res = _RESERVE_RE.search(raw_name)
+    pool = [t for t in df_teams if bool(_RESERVE_RE.search(t)) == bool(m_res)] or df_teams
+    best = difflib.get_close_matches(raw_name, pool, n=1, cutoff=0.55)
+    return best[0] if best else raw_name
+
 def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str, league_hint: str = "") -> bool:
-    df_csv, lg_csv = build_multi_source_csv(t1_raw, t2_raw, league_hint=league_hint)
-    q_score = int((df_csv.attrs or {}).get("quality_score", 0)) if isinstance(df_csv, pd.DataFrame) else 0
-    if isinstance(df_csv, pd.DataFrame) and len(df_csv) >= 6 and q_score >= 65:
-        st.session_state["custom_df"] = df_csv
-        st.session_state["_custom_df_label"] = str((df_csv.attrs or {}).get("source") or lg_csv or "CSV Officiel")
-        st.session_state["a_lig"], st.session_state["a_eq1"], st.session_state["a_eq2"] = c_lbl, t1_raw, t2_raw
-        st.session_state.pop("_sdb_last_diag", None)
-        return True
-    st.session_state["_sdb_last_diag"] = str(lg_csv or "Aucune source fiable (≥ 65/100)")
+    v1_list = _generate_team_variants(t1_raw)
+    v2_list = _generate_team_variants(t2_raw)
+
+    # Plan d'investigation progressif :
+    # 1. Noms initiaux avec indice de ligue
+    # 2. Noms initiaux SANS indice de ligue (évite le piège D1 vs D2)
+    # 3. Variantes structurelles sans indice de ligue
+    attempts = [(t1_raw, t2_raw, league_hint)]
+    if league_hint:
+        attempts.append((t1_raw, t2_raw, ""))
+
+    for cand1 in v1_list[:4]:
+        for cand2 in v2_list[:4]:
+            attempts.append((cand1, cand2, ""))
+
+    seen_att = set()
+    last_diag = "Aucune source fiable (≥ 65/100)"
+
+    for c1, c2, hint in attempts:
+        sig = (c1.lower(), c2.lower(), hint.lower())
+        if sig in seen_att:
+            continue
+        seen_att.add(sig)
+
+        df_csv, lg_csv = build_multi_source_csv(c1, c2, league_hint=hint)
+        q_score = int((df_csv.attrs or {}).get("quality_score", 0)) if isinstance(df_csv, pd.DataFrame) else 0
+
+        if isinstance(df_csv, pd.DataFrame) and len(df_csv) >= 6 and q_score >= 65:
+            df_teams = sorted(set(df_csv["HomeTeam"]).union(df_csv["AwayTeam"]))
+            real_t1 = _align_team_in_df(t1_raw, df_teams)
+            real_t2 = _align_team_in_df(t2_raw, df_teams)
+
+            _save_alias_mem(t1_raw, real_t1)
+            _save_alias_mem(t2_raw, real_t2)
+
+            st.session_state["custom_df"] = df_csv
+            st.session_state["_custom_df_label"] = str((df_csv.attrs or {}).get("source") or lg_csv or "CSV Officiel")
+            st.session_state["a_lig"] = c_lbl
+            st.session_state["a_eq1"] = real_t1
+            st.session_state["a_eq2"] = real_t2
+            st.session_state.pop("_sdb_last_diag", None)
+            return True
+
+        if lg_csv:
+            last_diag = str(lg_csv)
+
+    st.session_state["_sdb_last_diag"] = last_diag
     return False
 
 def load_league_and_bot_ui(db: dict, fr: bool):
