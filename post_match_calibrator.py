@@ -1,7 +1,15 @@
 import json
 from pathlib import Path
+import re
 
 _CALIB_FILE = Path("engine_calibration_stats.json")
+
+def _clean_engine_name(raw_name: str) -> str:
+    s = str(raw_name or "Consensus").strip()
+    m = re.search(r"\b(V\d+|Tony\s*\(?v?\d+\)?|Poisson|Dixon[^\)]*)\b", s, re.I)
+    if m:
+        return m.group(1).replace("(", "").replace(")", "").strip()
+    return s
 
 def _load_calib_db() -> dict:
     try:
@@ -26,21 +34,23 @@ def record_prediction_outcome(engine_name: str, league_code: str, prob_pred: flo
     bias_err = p - y
 
     db = _load_calib_db()
+    eng = _clean_engine_name(engine_name)
     lg = str(league_code or "GLOBAL").upper()
-    entry = db.setdefault(lg, {}).setdefault(engine_name, {"n": 0, "sum_brier": 0.0, "sum_bias": 0.0})
 
-    if entry["n"] >= 40:
-        entry["sum_brier"] = entry["sum_brier"] * 0.95 + brier_err * 2.0
-        entry["sum_bias"] = entry["sum_bias"] * 0.95 + bias_err * 2.0
-    else:
-        entry["n"] += 1
-        entry["sum_brier"] += brier_err
-        entry["sum_bias"] += bias_err
+    for bucket in dict.fromkeys([lg, "GLOBAL"]):
+        entry = db.setdefault(bucket, {}).setdefault(eng, {"n": 0, "sum_brier": 0.0, "sum_bias": 0.0})
+        if entry["n"] >= 40:
+            entry["sum_brier"] = entry["sum_brier"] * 0.95 + brier_err * 2.0
+            entry["sum_bias"] = entry["sum_bias"] * 0.95 + bias_err * 2.0
+        else:
+            entry["n"] += 1
+            entry["sum_brier"] += brier_err
+            entry["sum_bias"] += bias_err
 
     _save_calib_db(db)
 
 def bootstrap_calibration_from_db(db: dict) -> int:
-    """Initialise le Brier Score à partir de l'historique existant dans Supabase (exécuté une seule fois)."""
+    """Initialise le Brier Score à partir de l'historique existant dans Supabase."""
     if _CALIB_FILE.exists() or not isinstance(db, dict):
         return 0
     count = 0
@@ -71,8 +81,9 @@ def bootstrap_calibration_from_db(db: dict) -> int:
 def get_calibrated_probability(engine_name: str, league_code: str, raw_prob: float) -> tuple[float, dict]:
     p = max(0.02, min(0.98, float(raw_prob)))
     db = _load_calib_db()
+    eng = _clean_engine_name(engine_name)
     lg = str(league_code or "GLOBAL").upper()
-    stats = (db.get(lg) or {}).get(engine_name) or (db.get("GLOBAL") or {}).get(engine_name)
+    stats = (db.get(lg) or {}).get(eng) or (db.get("GLOBAL") or {}).get(eng)
 
     if not stats or stats.get("n", 0) < 12:
         return round(p, 4), {"calibrated": False, "n": stats.get("n", 0) if stats else 0, "brier": None, "bias": 0.0}
@@ -100,14 +111,15 @@ def compute_engine_weights(engines: list[str], league_code: str = "GLOBAL") -> d
     lg = str(league_code or "GLOBAL").upper()
     raw_scores = {}
 
-    for eng in engines:
+    for eng_raw in engines:
+        eng = _clean_engine_name(eng_raw)
         st_e = (db.get(lg) or {}).get(eng) or (db.get("GLOBAL") or {}).get(eng)
         if not st_e or st_e.get("n", 0) < 10:
-            raw_scores[eng] = 1.0
+            raw_scores[eng_raw] = 1.0
         else:
             brier = float(st_e["sum_brier"]) / float(st_e["n"])
             skill = max(0.35, min(2.2, (0.25 / max(0.08, brier)) ** 1.5))
-            raw_scores[eng] = skill
+            raw_scores[eng_raw] = skill
 
     tot = sum(raw_scores.values()) or 1.0
     return {k: round(v / tot, 4) for k, v in raw_scores.items()}
