@@ -1,7 +1,9 @@
 import pkgutil, importlib
+import pandas as pd
 import streamlit as st
 from database import load_db
 from i18n import get_lang
+from post_match_calibrator import _CALIB_FILE, _load_calib_db, bootstrap_calibration_from_db, compute_engine_weights
 
 SKIP_BATCH = {
     "auto_check", "app", "auto_train", "auto_train_league", "auto_train_helpers",
@@ -23,6 +25,42 @@ def _get_submods() -> tuple:
         except Exception:
             continue
     return fn_files, fn_eng, fn_dry, fn_api
+
+def _render_calibration_summary(db: dict, fr: bool):
+    st.divider()
+    st.markdown("#### 🎯 Calibration Post-Match (Brier Score & Biais)" if fr else "#### 🎯 Post-Match Calibration (Brier Score & Bias)")
+    cal_db = _load_calib_db()
+    rows = []
+    for lg, engines in cal_db.items():
+        if not isinstance(engines, dict):
+            continue
+        weights = compute_engine_weights(list(engines.keys()), lg)
+        for eng, st_e in engines.items():
+            n = int(st_e.get("n", 0))
+            if n <= 0:
+                continue
+            brier = float(st_e.get("sum_brier", 0.0)) / n
+            bias = float(st_e.get("sum_bias", 0.0)) / n
+            rows.append({
+                "Ligue": lg,
+                "Moteur": eng,
+                "Verdicts": n,
+                "Brier": round(brier, 4),
+                "Biais": f"{bias * 100:+.1f}%",
+                "Poids": f"{weights.get(eng, 0.0) * 100:.0f}%",
+            })
+    if rows:
+        df_cal = pd.DataFrame(rows).sort_values(["Ligue", "Brier"]).reset_index(drop=True)
+        st.dataframe(df_cal, use_container_width=True, hide_index=True)
+    else:
+        st.info("Aucun verdict enregistré pour le moment." if fr else "No settled verdicts recorded yet.")
+
+    if st.button("🔄 Recalculer depuis l'historique Supabase" if fr else "🔄 Rebuild from Supabase history", key="btn_rebuild_calib", use_container_width=True):
+        if _CALIB_FILE.exists():
+            _CALIB_FILE.unlink()
+        nb = bootstrap_calibration_from_db(db)
+        st.success(f"✅ {nb} verdicts analysés !" if fr else f"✅ {nb} verdicts analyzed!")
+        st.rerun()
 
 def render_autocheck_panel(user: str):
     fr = get_lang() == "fr"
@@ -54,3 +92,4 @@ def render_autocheck_panel(user: str):
     st.markdown(f"### {'✅' if ok_cnt == len(checks) else '⚠️'} Bilan : {ok_cnt}/{len(checks)} OK")
     for title, ok, detail in checks:
         (st.success if ok else st.error)(f"**{title}** — {detail}")
+    _render_calibration_summary(db, fr)
