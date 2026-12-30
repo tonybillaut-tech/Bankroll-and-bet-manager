@@ -34,7 +34,7 @@ def _search_duckduckgo_urls(query: str, max_urls: int = 5) -> list[str]:
     return urls
 
 def _extract_wiki_season_tables(league_hint: str, home_team: str, away_team: str) -> list[dict]:
-    """Explore les pages Wikipedia de la saison en cours (ex: 2025–26 Israeli Premier League)."""
+    """Explore les pages Wikipedia de la saison en cours (ex: 2026–27 Israeli Premier League)."""
     y = datetime.now().year
     queries = [
         f"{y}-{str(y+1)[2:]} {league_hint}" if league_hint else "",
