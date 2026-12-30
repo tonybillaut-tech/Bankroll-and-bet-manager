@@ -3,12 +3,14 @@ import pandas as pd
 from club_site_bot import fetch_clubs_official_df
 from data_quality_guard import audit_match_df
 from federation_bot import fetch_federation_official_df
+from fotmob_bot import fetch_fotmob_df
 from news_results_bot import fetch_news_results_df
 from news_results_parser import unify_team_aliases
 from sportsdb_bot import auto_fetch_sportsdb_df
 
 _SOURCE_PRIORITY = {
     "Fédération": 4,
+    "FotMob Global": 4,
     "Sites Clubs": 3,
     "OpenFootball/SDB": 3,
     "Fusion Datée": 2,
@@ -57,9 +59,9 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
     dated_dfs = []
     diags = []
 
-    # Ordre optimisé : sources rapides & structurées d'abord, scraping lent en repli
     sources = [
         ("Fédération", fetch_federation_official_df),
+        ("FotMob Global", fetch_fotmob_df),
         ("OpenFootball/SDB", auto_fetch_sportsdb_df),
         ("Sites Clubs", fetch_clubs_official_df),
         ("Presse RSS", fetch_news_results_df),
@@ -83,12 +85,11 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
 
             diags.append(f"{src_tag}: {rep['summary']}")
 
-            # On n'autorise la fusion ultérieure que si la source n'est pas corrompue
             if rep["score"] >= 45:
                 dated_dfs.append((src_tag, lg_lbl, clean_df))
 
             if rep["valid"]:
-                if src_tag in ("Fédération", "OpenFootball/SDB", "Sites Clubs") and rep["score"] >= 85 and len(clean_df) >= 15:
+                if src_tag in ("Fédération", "FotMob Global", "OpenFootball/SDB", "Sites Clubs") and rep["score"] >= 85 and len(clean_df) >= 15:
                     return clean_df, f"{lg_lbl} ({rep['summary']})"
                 prio = _SOURCE_PRIORITY.get(src_tag, 1)
                 candidates.append((prio, rep["score"], len(clean_df), clean_df, f"{lg_lbl} ({rep['summary']})"))
