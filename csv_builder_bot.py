@@ -57,6 +57,16 @@ def _clean_match_df(df: pd.DataFrame) -> pd.DataFrame:
         out = out.sort_values("Date")
     return out.reset_index(drop=True)
 
+def _count_team_appearances(df: pd.DataFrame, team_name: str) -> int:
+    if df.empty or not team_name:
+        return 0
+    tk = _norm_key(team_name)
+    if not tk:
+        return 0
+    hk = df["HomeTeam"].map(_norm_key)
+    ak = df["AwayTeam"].map(_norm_key)
+    return int(((hk == tk) | (ak == tk) | hk.str.contains(tk, regex=False) | ak.str.contains(tk, regex=False)).sum())
+
 def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
     # 0. Lecture instantanée du cache persistant frais (< 12h)
     cached_df, cached_lbl = load_cached_df(home_team, away_team, league_hint, max_age_hours=12.0)
@@ -85,6 +95,11 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
                     diags.append(f"{src_tag}: {lg_lbl}")
                 continue
 
+            # Unification des variantes de noms (ex: "Cardiff Met" -> "Cardiff Met University") AVANT l'audit
+            unified_df = unify_team_aliases(clean_df, home_team, away_team)
+            if isinstance(unified_df, pd.DataFrame) and not unified_df.empty:
+                clean_df = _clean_match_df(unified_df)
+
             rep = audit_match_df(clean_df, home_team=home_team, away_team=away_team, source_name=src_tag)
             clean_df.attrs["quality_score"] = rep["score"]
             clean_df.attrs["quality_summary"] = rep["summary"]
@@ -94,7 +109,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
 
             diags.append(f"{src_tag}: {rep['summary']}")
 
-            if rep["score"] >= 45:
+            if rep["score"] >= 35:
                 dated_dfs.append((src_tag, lg_lbl, clean_df))
 
             if rep["valid"]:
@@ -107,13 +122,31 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
         except Exception as e:
             diags.append(f"{src_tag}: err ({e})")
 
+    # Si une seule équipe a été trouvée dans les flux partiels, lancer une enquête dédiée sur l'équipe manquante
+    if dated_dfs and not candidates:
+        pool_partial = _clean_match_df(pd.concat([d[2] for d in dated_dfs], ignore_index=True))
+        n_h = _count_team_appearances(pool_partial, home_team)
+        n_a = _count_team_appearances(pool_partial, away_team)
+        missing_team = away_team if (n_h >= 4 and n_a < 3) else (home_team if (n_a >= 4 and n_h < 3) else "")
+        if missing_team:
+            for solo_tag, solo_fn in (("OpenFootball/SDB", auto_fetch_sportsdb_df), ("Enquête Web", investigate_web_results_df), ("Presse RSS", fetch_news_results_df)):
+                try:
+                    solo_raw, solo_lbl = solo_fn(missing_team, missing_team, league_hint=league_hint)
+                    solo_clean = _clean_match_df(solo_raw)
+                    if not solo_clean.empty:
+                        solo_u = unify_team_aliases(solo_clean, home_team, away_team)
+                        dated_dfs.append((f"{solo_tag}[{missing_team}]", solo_lbl, _clean_match_df(solo_u if not solo_u.empty else solo_clean)))
+                        break
+                except Exception:
+                    continue
+
     if len(dated_dfs) >= 2:
         merged_raw = pd.concat([d[2] for d in dated_dfs], ignore_index=True)
         merged_unified = unify_team_aliases(merged_raw, home_team, away_team)
         merged_df = _clean_match_df(merged_unified if not merged_unified.empty else merged_raw)
         rep_m = audit_match_df(merged_df, home_team=home_team, away_team=away_team, source_name="Fusion Datée")
         if rep_m["valid"]:
-            lbl_m = " + ".join(d[0] for d in dated_dfs)
+            lbl_m = " + ".join(dict.fromkeys(d[0] for d in dated_dfs))
             merged_df.attrs["quality_score"] = rep_m["score"]
             merged_df.attrs["quality_summary"] = rep_m["summary"]
             merged_df.attrs["source"] = f"{lbl_m} • {rep_m['summary']}"
