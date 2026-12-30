@@ -1,31 +1,24 @@
+from datetime import datetime, timedelta
 import difflib
 import requests
 import pandas as pd
 from espn_leagues_catalog import _ESPN_LEAGUES
 from federation_parse import norm_txt
 
-_HDRS = {"User-Agent": "SmartStake-OfficialFeed/1.4"}
-
+_HDRS = {"User-Agent": "SmartStake-OfficialFeed/1.5"}
 
 def _rank_candidate_leagues(blob: str) -> list[tuple[str, str]]:
-    """
-    Évalue toutes les ligues du catalogue par score de pertinence
-    (longueur et nombre de mots-clés correspondants) au lieu du premier match.
-    """
     scored = []
     for kws, (slug, label) in _ESPN_LEAGUES:
         score = 0
         for kw in kws:
             nkw = norm_txt(kw)
             if nkw and nkw in blob:
-                # Plus le mot-clé est long et précis, plus son poids est fort
                 score += len(nkw) * (2 if " " in nkw else 1)
         if score > 0:
             scored.append((score, slug, label))
-
     scored.sort(key=lambda x: x[0], reverse=True)
     return [(slug, label) for _, slug, label in scored]
-
 
 def _find_team_ids(base_url: str, home_team: str, away_team: str) -> list[str]:
     try:
@@ -62,7 +55,6 @@ def _find_team_ids(base_url: str, home_team: str, away_team: str) -> list[str]:
             matched_ids.append(best_id)
     return matched_ids
 
-
 def _parse_schedule_events(events: list, rows: list, seen: set) -> None:
     for ev in events:
         eid = str(ev.get("id") or "")
@@ -89,28 +81,7 @@ def _parse_schedule_events(events: list, rows: list, seen: set) -> None:
         if ht and at:
             if eid:
                 seen.add(eid)
-            rows.append({
-                "Date": dt_str,
-                "HomeTeam": ht,
-                "AwayTeam": at,
-                "FTHG": hg,
-                "FTAG": ag,
-                "FTR": "H" if hg > ag else ("A" if ag > hg else "D"),
-            })
-
-
-def _audit_espn_df(df: pd.DataFrame, max_age_days: int = 90) -> bool:
-    """Vérifie que le DataFrame ESPN contient des matchs récents et exploitables."""
-    if len(df) < 8:
-        return False
-    try:
-        last_date = pd.to_datetime(df["Date"]).max()
-        if (pd.Timestamp.now() - last_date).days > max_age_days:
-            return False
-    except Exception:
-        return False
-    return True
-
+            rows.append({"Date": dt_str, "HomeTeam": ht, "AwayTeam": at, "FTHG": hg, "FTAG": ag, "FTR": "H" if hg > ag else ("A" if ag > hg else "D")})
 
 def fetch_espn_league_df(league_hint: str, home_team: str, away_team: str) -> tuple[pd.DataFrame, str]:
     blob = norm_txt(f"{league_hint} {home_team} {away_team}")
@@ -119,18 +90,14 @@ def fetch_espn_league_df(league_hint: str, home_team: str, away_team: str) -> tu
         return pd.DataFrame(), ""
 
     host = "site.api." + "espn.com"
+    now = datetime.now()
+    dt_range = f"{(now - timedelta(days=120)).strftime('%Y%m%d')}-{now.strftime('%Y%m%d')}"
 
-    # Boucle d'esprit critique : teste les 3 meilleures ligues candidates
     for slug, label in candidates[:3]:
         base_url = f"https://{host}/apis/site/v2/sports/soccer/{slug}"
-        tids = _find_team_ids(base_url, home_team, away_team)
-
-        # Si les deux équipes ne sont pas reconnues dans cette ligue, on rejette l'hypothèse
-        if len(tids) < 2:
-            continue
-
         rows, seen = [], set()
-        for tid in tids:
+
+        for tid in _find_team_ids(base_url, home_team, away_team):
             try:
                 rs = requests.get(f"{base_url}/teams/{tid}/schedule", headers=_HDRS, timeout=8)
                 if rs.status_code == 200:
@@ -138,28 +105,17 @@ def fetch_espn_league_df(league_hint: str, home_team: str, away_team: str) -> tu
             except Exception:
                 continue
 
-        if len(rows) < 8:
+        # Repli direct sur le scoreboard sur 120 jours (fonctionne même si /teams est vide)
+        if len(rows) < 12:
             try:
-                rb = requests.get(f"{base_url}/scoreboard", params={"limit": 100}, headers=_HDRS, timeout=8)
+                rb = requests.get(f"{base_url}/scoreboard", params={"dates": dt_range, "limit": 200}, headers=_HDRS, timeout=10)
                 if rb.status_code == 200:
                     _parse_schedule_events((rb.json() or {}).get("events") or [], rows, seen)
             except Exception:
                 pass
 
-        if not rows:
-            continue
-
-        df = (
-            pd.DataFrame(rows)
-            .drop_duplicates(subset=["Date", "HomeTeam", "AwayTeam"])
-            .sort_values("Date")
-            .reset_index(drop=True)
-        )
-
-        # Validation finale de fraîcheur et volume
-        if _audit_espn_df(df):
-            df.attrs["source"] = f"ESPN ({label})"
-            df.attrs["last_date"] = str(df["Date"].iloc[-1])
+        if len(rows) >= 8:
+            df = pd.DataFrame(rows).drop_duplicates(subset=["Date", "HomeTeam", "AwayTeam"]).sort_values("Date").reset_index(drop=True)
             return df, label
 
     return pd.DataFrame(), ""
