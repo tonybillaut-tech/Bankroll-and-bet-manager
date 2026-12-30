@@ -7,8 +7,34 @@ import streamlit as st
 from federation_parse import parse_ics_matches, norm_txt
 
 _HDRS = {
-    "User-Agent": "SmartStakeBot/4.1 (https://github.com; contact@smartstake.app)",
+    "User-Agent": "SmartStakeBot/4.2 (https://github.com; contact@smartstake.app)",
     "Accept": "application/json, text/calendar, text/html, */*",
+}
+
+_WIKI_LEAGUE_ALIASES = {
+    "israel": "Israeli Premier League",
+    "ligat haal": "Israeli Premier League",
+    "hapoel": "Israeli Premier League",
+    "maccabi": "Israeli Premier League",
+    "botola": "Botola",
+    "maroc": "Botola",
+    "morocco": "Botola",
+    "wydad": "Botola",
+    "raja": "Botola",
+    "far rabat": "Botola",
+    "berkane": "Botola",
+    "a league": "A-League Men",
+    "austral": "A-League Men",
+    "saudi": "Saudi Pro League",
+    "arabie": "Saudi Pro League",
+    "al hilal": "Saudi Pro League",
+    "al nassr": "Saudi Pro League",
+    "chypre": "Cypriot First Division",
+    "cyprus": "Cypriot First Division",
+    "tunisie": "Tunisian Ligue Professionnelle 1",
+    "tunisia": "Tunisian Ligue Professionnelle 1",
+    "algerie": "Algerian Ligue Professionnelle 1",
+    "algeria": "Algerian Ligue Professionnelle 1",
 }
 
 def _wiki_api_url(lang: str = "en") -> str:
@@ -17,6 +43,12 @@ def _wiki_api_url(lang: str = "en") -> str:
 def _wiki_page_url(title: str, lang: str = "en") -> str:
     slug = title.strip().replace(" ", "_")
     return "".join(["ht", "tps:", "//", f"{lang}.wikipedia.org", "/wiki/", slug])
+
+def _resolve_wiki_league(blob: str, fallback: str) -> str:
+    for kw, wiki_title in _WIKI_LEAGUE_ALIASES.items():
+        if kw in blob:
+            return wiki_title
+    return fallback
 
 def _fetch_fixtur_es_ics(league_hint: str, home_team: str, away_team: str) -> list[dict]:
     base_fx = "".join(["ht", "tps:", "//", "fixtur.es", "/en/league/"])
@@ -49,9 +81,9 @@ def _fetch_fixtur_es_ics(league_hint: str, home_team: str, away_team: str) -> li
 def _extract_wiki_season_tables(league_hint: str, home_team: str, away_team: str) -> list[dict]:
     now = datetime.now()
     y = now.year
-    clean_hint = re.sub(r"[^a-zA-Z0-9\s\-]", " ", str(league_hint or "")).strip()
-    if "israel" in norm_txt(f"{league_hint} {home_team} {away_team}"):
-        clean_hint = "Israeli Premier League"
+    blob = norm_txt(f"{league_hint} {home_team} {away_team}")
+    raw_clean = re.sub(r"[^a-zA-Z0-9\s\-]", " ", str(league_hint or "")).strip()
+    clean_hint = _resolve_wiki_league(blob, raw_clean)
 
     queries = [
         f"{y}-{str(y+1)[2:]} {clean_hint}" if clean_hint else "",
@@ -88,7 +120,6 @@ def _extract_wiki_season_tables(league_hint: str, home_team: str, away_team: str
                     if tbl.shape[0] < 6 or tbl.shape[1] < 6:
                         continue
                     teams_col = [re.sub(r"\[.*?\]", "", str(x)).strip() for x in tbl.iloc[:, 0]]
-                    # Vérifie que le tableau est une grille carrée (N équipes x N colonnes)
                     if len(teams_col) < 6 or tbl.shape[1] < len(teams_col):
                         continue
 
@@ -109,11 +140,9 @@ def _extract_wiki_season_tables(league_hint: str, home_team: str, away_team: str
                             if not m:
                                 continue
                             hg, ag = int(m.group(1)), int(m.group(2))
-                            # Rejette toute année ou score aberrant (> 15 buts)
                             if hg > 15 or ag > 15:
                                 continue
 
-                            # Attribue une date espacée d'au moins 4 jours par club (zéro doublon le même jour)
                             next_day = max(club_last_day.get(h_name, 0), club_last_day.get(a_name, 0)) + 4
                             club_last_day[h_name] = next_day
                             club_last_day[a_name] = next_day
