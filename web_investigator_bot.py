@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import io
 import re
 from urllib.parse import unquote
@@ -37,11 +37,14 @@ def _extract_wiki_season_tables(league_hint: str, home_team: str, away_team: str
     """Explore les pages Wikipedia de la saison en cours (ex: 2025–26 Israeli Premier League)."""
     y = datetime.now().year
     queries = [
-        f"{y-1}-{str(y)[2:]} {league_hint}" if league_hint else "",
         f"{y}-{str(y+1)[2:]} {league_hint}" if league_hint else "",
+        f"{y-1}-{str(y)[2:]} {league_hint}" if league_hint else "",
         f"{home_team} {away_team} football",
     ]
     rows = []
+    base_dt = datetime.now() - timedelta(days=30)
+    match_idx = 0
+
     for q in [x.strip() for x in queries if x.strip()]:
         try:
             sr = requests.get(
@@ -57,7 +60,6 @@ def _extract_wiki_season_tables(league_hint: str, home_team: str, away_team: str
                 pg = requests.get(f"https://wikipedia.org{title.replace(' ', '_')}", headers=_HDRS, timeout=9)
                 if pg.status_code != 200:
                     continue
-                # Extraction des matrices de résultats croisés Wikipedia (Home \ Away)
                 for tbl in pd.read_html(io.StringIO(pg.text)):
                     if tbl.shape[0] >= 6 and tbl.shape[1] >= 6:
                         teams_col = [str(x).strip() for x in tbl.iloc[:, 0]]
@@ -70,8 +72,10 @@ def _extract_wiki_season_tables(league_hint: str, home_team: str, away_team: str
                                 if m and r_idx != (c_idx - 1):
                                     a_name = teams_col[c_idx - 1]
                                     hg, ag = int(m.group(1)), int(m.group(2))
+                                    dt_str = (base_dt + timedelta(days=match_idx // 6)).strftime("%Y-%m-%d")
+                                    match_idx += 1
                                     rows.append({
-                                        "Date": datetime.now().strftime("%Y-%m-%d"),
+                                        "Date": dt_str,
                                         "HomeTeam": h_name,
                                         "AwayTeam": a_name,
                                         "FTHG": hg,
