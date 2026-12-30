@@ -1,5 +1,5 @@
 import streamlit as st
-from panier_clean import now_paris
+from onglets.panier.calculs import now_paris
 from database import save_db
 
 QUOTAS_JOUR = {
@@ -65,4 +65,3 @@ def consume_daily_quota(db: dict, user: str, u: dict) -> bool:
     if user and isinstance(db, dict):
         save_db({user: u})
     return True
-    
