@@ -8,9 +8,9 @@ from news_results_parser import unify_team_aliases
 from sportsdb_bot import auto_fetch_sportsdb_df
 
 _SOURCE_PRIORITY = {
+    "Fédération": 4,
     "Sites Clubs": 3,
-    "Fédération": 3,
-    "OpenFootball/SDB": 2,
+    "OpenFootball/SDB": 3,
     "Fusion Datée": 2,
     "Presse RSS": 1,
 }
@@ -57,10 +57,11 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
     dated_dfs = []
     diags = []
 
+    # Ordre optimisé : sources rapides & structurées d'abord, scraping lent en repli
     sources = [
-        ("Sites Clubs", fetch_clubs_official_df),
         ("Fédération", fetch_federation_official_df),
         ("OpenFootball/SDB", auto_fetch_sportsdb_df),
+        ("Sites Clubs", fetch_clubs_official_df),
         ("Presse RSS", fetch_news_results_df),
     ]
 
@@ -72,7 +73,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
                 if lg_lbl:
                     diags.append(f"{src_tag}: {lg_lbl}")
                 continue
-            dated_dfs.append((src_tag, lg_lbl, clean_df))
+
             rep = audit_match_df(clean_df, home_team=home_team, away_team=away_team, source_name=src_tag)
             clean_df.attrs["quality_score"] = rep["score"]
             clean_df.attrs["quality_summary"] = rep["summary"]
@@ -81,8 +82,13 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
                 clean_df.attrs["last_date"] = str(clean_df["Date"].iloc[-1])
 
             diags.append(f"{src_tag}: {rep['summary']}")
+
+            # On n'autorise la fusion ultérieure que si la source n'est pas corrompue
+            if rep["score"] >= 45:
+                dated_dfs.append((src_tag, lg_lbl, clean_df))
+
             if rep["valid"]:
-                if src_tag in ("Sites Clubs", "Fédération", "OpenFootball/SDB") and rep["score"] >= 85 and len(clean_df) >= 15:
+                if src_tag in ("Fédération", "OpenFootball/SDB", "Sites Clubs") and rep["score"] >= 85 and len(clean_df) >= 15:
                     return clean_df, f"{lg_lbl} ({rep['summary']})"
                 prio = _SOURCE_PRIORITY.get(src_tag, 1)
                 candidates.append((prio, rep["score"], len(clean_df), clean_df, f"{lg_lbl} ({rep['summary']})"))
