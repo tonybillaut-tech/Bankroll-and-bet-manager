@@ -1,8 +1,12 @@
-import difflib, io, unicodedata, urllib3
+import difflib
+import io
+import unicodedata
+import urllib3
 from datetime import datetime
 import pandas as pd
 import streamlit as st
 from database import HTTP_SESS
+from data_quality_guard import audit_match_df
 
 urllib3.disable_warnings()
 FD_TOKEN = str(st.secrets.get("FD_TOKEN", "")).strip()
@@ -11,9 +15,28 @@ _HDRS = {
     "Accept": "text/csv,text/plain,*/*",
     "Referer": "".join(["ht", "tps:", "//", "football-data.co.uk"]),
 }
-_TIER1_FD = {"FL1", "PL", "ELC", "PD", "SA", "BL1", "DED", "PPL", "BSA", "CL", "WC", "EC"}
+_DEFAULT_TIER1_FD = {"FL1", "PL", "ELC", "PD", "SA", "BL1", "DED", "PPL", "BSA", "CL", "WC", "EC"}
 
-def _saisons_auto():
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_available_fd_competitions() -> dict[str, str]:
+    """Découvre dynamiquement les compétitions accessibles avec le FD_TOKEN actif."""
+    if not FD_TOKEN:
+        return {}
+    url = "".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions"])
+    try:
+        r = HTTP_SESS.get(url, headers={"X-Auth-Token": FD_TOKEN}, timeout=10, verify=False)
+        if r.status_code == 200:
+            comps = r.json().get("competitions") or []
+            return {
+                str(c["code"]): f"{c.get('area', {}).get('name', '')} - {c.get('name', '')}".strip(" -")
+                for c in comps
+                if c.get("code") and c.get("plan") == "TIER_ONE"
+            }
+    except Exception:
+        pass
+    return {code: code for code in _DEFAULT_TIER1_FD}
+
+def _saisons_auto() -> tuple[str, str]:
     now = datetime.now()
     y = now.year % 100 if now.month >= 8 else (now.year - 1) % 100
     return (f"{y:02d}{y+1:02d}", f"{y-1:02d}{y:02d}")
@@ -53,32 +76,52 @@ def _parse_csv_df(txt: str) -> pd.DataFrame:
     df["AwayTeam"] = df["AwayTeam"].map(_fix_txt)
     return df.reset_index(drop=True)
 
-def fetch_csv_tier(csv_code: str) -> pd.DataFrame:
+def fetch_csv_tier(csv_code: str, home_team: str = "", away_team: str = "") -> pd.DataFrame:
     base_csv = "".join(["ht", "tps:", "//", "www.football-data.co.uk/"])
+    df_out = pd.DataFrame()
+
     if str(csv_code).startswith("NEW:"):
         cc = csv_code.split(":", 1)[1]
         rc = HTTP_SESS.get(f"{base_csv}new/{cc}.csv", headers=_HDRS, timeout=12, verify=False)
-        return _parse_csv_df(rc.content.decode("utf-8", errors="replace")).tail(380).reset_index(drop=True) if rc.status_code == 200 else pd.DataFrame()
-    if csv_code and csv_code not in ("CL", "WC"):
+        if rc.status_code == 200:
+            df_out = _parse_csv_df(rc.content.decode("utf-8", errors="replace")).tail(380).reset_index(drop=True)
+    elif csv_code and csv_code not in ("CL", "WC"):
         s_cur, s_prev = _saisons_auto()
         rc = HTTP_SESS.get(f"{base_csv}mmz4281/{s_cur}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
         df_cur = _parse_csv_df(rc.content.decode("cp1252", errors="replace")) if rc.status_code == 200 else pd.DataFrame()
         if len(df_cur) >= 120:
-            return df_cur.tail(380).reset_index(drop=True)
-        rp = HTTP_SESS.get(f"{base_csv}mmz4281/{s_prev}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
-        df_prev = _parse_csv_df(rp.content.decode("cp1252", errors="replace")) if rp.status_code == 200 else pd.DataFrame()
-        dfs = [d for d in (df_prev, df_cur) if not d.empty]
-        if dfs:
-            return pd.concat(dfs, ignore_index=True).tail(380).reset_index(drop=True)
-    return pd.DataFrame()
+            df_out = df_cur.tail(380).reset_index(drop=True)
+        else:
+            rp = HTTP_SESS.get(f"{base_csv}mmz4281/{s_prev}/{csv_code}.csv", headers=_HDRS, timeout=12, verify=False)
+            df_prev = _parse_csv_df(rp.content.decode("cp1252", errors="replace")) if rp.status_code == 200 else pd.DataFrame()
+            dfs = [d for d in (df_prev, df_cur) if not d.empty]
+            if dfs:
+                df_out = pd.concat(dfs, ignore_index=True).tail(380).reset_index(drop=True)
 
-def fetch_fd_live(fd_code: str) -> tuple[pd.DataFrame, str]:
+    if df_out.empty:
+        return pd.DataFrame()
+
+    verdict = audit_match_df(df_out, home_team=home_team, away_team=away_team, source_name=f"CSV ({csv_code})")
+    if not verdict["valid"]:
+        return pd.DataFrame()
+
+    df_out.attrs["source"] = f"Football-Data CSV ({csv_code}) — {verdict['summary']}"
+    df_out.attrs["quality_score"] = verdict["score"]
+    return df_out
+
+def fetch_fd_live(fd_code: str, home_team: str = "", away_team: str = "") -> tuple[pd.DataFrame, str]:
     if not FD_TOKEN:
         return pd.DataFrame(), "FD_TOKEN manquant"
+
+    available = get_available_fd_competitions()
+    if available and fd_code not in available:
+        return pd.DataFrame(), f"Code {fd_code} hors plan API actif"
+
     base_fd = "".join(["ht", "tps:", "//", "api.football-data.org/v4/competitions/"])
     r = HTTP_SESS.get(f"{base_fd}{fd_code}/matches?status=FINISHED", headers={"X-Auth-Token": FD_TOKEN}, timeout=12, verify=False)
     if r.status_code != 200:
         return pd.DataFrame(), f"HTTP {r.status_code}"
+
     rows = []
     for m in r.json().get("matches", []):
         ft = m.get("score", {}).get("fullTime", {})
@@ -95,7 +138,15 @@ def fetch_fd_live(fd_code: str) -> tuple[pd.DataFrame, str]:
             "FTAG": a,
             "FTR": "H" if h > a else ("A" if a > h else "D"),
         })
-    return (pd.DataFrame(rows), "")
+
+    df_live = pd.DataFrame(rows)
+    verdict = audit_match_df(df_live, home_team=home_team, away_team=away_team, source_name=f"FD-Live ({fd_code})")
+    if not verdict["valid"]:
+        return pd.DataFrame(), verdict["summary"]
+
+    df_live.attrs["source"] = f"Football-Data Live ({fd_code}) — {verdict['summary']}"
+    df_live.attrs["quality_score"] = verdict["score"]
+    return df_live, ""
 
 def attach_csv_odds(df_live: pd.DataFrame, df_csv: pd.DataFrame) -> pd.DataFrame:
     if df_csv.empty or not {"B365H", "B365D", "B365A"}.issubset(df_csv.columns):
@@ -105,19 +156,19 @@ def attach_csv_odds(df_live: pd.DataFrame, df_csv: pd.DataFrame) -> pd.DataFrame
     for _, r in df_csv.iterrows():
         kh, ka = _norm_team_key(r["HomeTeam"]), _norm_team_key(r["AwayTeam"])
         triple = (r["B365H"], r["B365D"], r["B365A"])
-        exact_map[(kh[:6], ka[:6])] = triple
+        exact_map[(kh, ka)] = triple
         norm_entries.append((kh, ka, triple))
 
     od = []
     for _, r in df_live.iterrows():
         kh, ka = _norm_team_key(r["HomeTeam"]), _norm_team_key(r["AwayTeam"])
-        hit = exact_map.get((kh[:6], ka[:6]))
+        hit = exact_map.get((kh, ka))
         if hit is None:
             best_sc, best_tr = 0.0, (None, None, None)
             for ch, ca, tr in norm_entries:
                 sc_h = difflib.SequenceMatcher(None, kh, ch).ratio()
                 sc_a = difflib.SequenceMatcher(None, ka, ca).ratio()
-                if sc_h >= 0.65 and sc_a >= 0.65 and (sc_h + sc_a) > best_sc:
+                if sc_h >= 0.72 and sc_a >= 0.72 and (sc_h + sc_a) > best_sc:
                     best_sc, best_tr = (sc_h + sc_a), tr
             hit = best_tr
         od.append(hit)
