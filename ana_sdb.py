@@ -8,7 +8,7 @@ from csv_builder_bot import build_multi_source_csv
 def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str, league_hint: str = "") -> bool:
     df_csv, lg_csv = build_multi_source_csv(t1_raw, t2_raw, league_hint=league_hint)
     q_score = int((df_csv.attrs or {}).get("quality_score", 0)) if isinstance(df_csv, pd.DataFrame) else 0
-    if isinstance(df_csv, pd.DataFrame) and len(df_csv) >= 8 and q_score >= 65:
+    if isinstance(df_csv, pd.DataFrame) and len(df_csv) >= 6 and q_score >= 65:
         st.session_state["custom_df"] = df_csv
         st.session_state["_custom_df_label"] = str((df_csv.attrs or {}).get("source") or lg_csv or "CSV Officiel")
         st.session_state["a_lig"], st.session_state["a_eq1"], st.session_state["a_eq2"] = c_lbl, t1_raw, t2_raw
@@ -19,7 +19,7 @@ def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str, league_hint: str
 
 def load_league_and_bot_ui(db: dict, fr: bool):
     cdf, c_lbl = st.session_state.get("custom_df"), ("📂 Ligue Perso (CSV)" if fr else "📂 Custom League (CSV)")
-    opts = ([c_lbl] if isinstance(cdf, pd.DataFrame) and len(cdf) >= 8 else []) + list(CHAMPIONNATS.keys())
+    opts = ([c_lbl] if isinstance(cdf, pd.DataFrame) and len(cdf) >= 6 else []) + list(CHAMPIONNATS.keys())
     ligue = pick_opt("🏟️ Compétition" if fr else "🏟️ Competition", opts, "a_lig")
     if ligue.startswith("📂"):
         df, v4c, code_fd = cdf.copy(), get_v4_params(db, "CUSTOM_CSV"), "CUSTOM"
