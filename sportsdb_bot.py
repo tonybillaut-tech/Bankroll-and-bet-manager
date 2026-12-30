@@ -1,7 +1,6 @@
 import requests
 import pandas as pd
 import streamlit as st
-from autonomous_critic import validate_candidate_df
 from openfootball_bot import fetch_openfootball_df
 from sportsdb_catalog import resolve_alias, rank_league_hints
 from sportsdb_lookup import SDB_BASE, HDRS, is_women_team, align_team_label, search_league_by_country, search_team_info
@@ -21,19 +20,19 @@ def _fetch_sdb_events(endpoint: str, **params) -> list[dict]:
 def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
     q_home, q_away = resolve_alias(home_team), resolve_alias(away_team)
 
-    # 1. OpenFootball avec validation critique
+    # 1. Tentative OpenFootball
     try:
         df_of, lg_of = fetch_openfootball_df(league_hint)
         if isinstance(df_of, pd.DataFrame) and len(df_of) >= 5:
             df_of = df_of.copy()
             if align_team_label(df_of, home_team, q_home) and align_team_label(df_of, away_team, q_away):
-                ok_of, valid_of = validate_candidate_df(df_of, home_team, away_team, "OpenFootball", lg_of)
-                if ok_of:
-                    return valid_of, lg_of
+                df_of.attrs["source"] = f"OpenFootball ({lg_of})"
+                df_of.attrs["last_date"] = str(df_of["Date"].iloc[-1])
+                return df_of, lg_of
     except Exception:
         pass
 
-    # 2. Classement des ligues candidates & recherche d'équipes
+    # 2. Classement des ligues candidates & recherche des équipes sur TheSportsDB
     hint_low = f"{league_hint} {home_team} {away_team}".strip().lower()
     ranked = rank_league_hints(hint_low)
     lid_c, lname_c = ranked[0] if ranked else search_league_by_country(league_hint)
@@ -57,7 +56,7 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
         if tm and tm.get("idTeam"):
             raw_events.extend(_fetch_sdb_events("eventslast.php", id=tm["idTeam"]))
 
-    if len(raw_events) < 15:
+    if len(raw_events) < 20:
         for q_ev in dict.fromkeys([q_home, home_team, q_away, away_team]):
             if not q_ev:
                 continue
@@ -87,15 +86,26 @@ def auto_fetch_sportsdb_df(home_team: str, away_team: str, league_hint: str = ""
             hg_i, ag_i = int(hg), int(ag)
         except Exception:
             continue
-        rows.append({"Date": dt_str, "HomeTeam": ht, "AwayTeam": at, "FTHG": hg_i, "FTAG": ag_i, "FTR": "H" if hg_i > ag_i else ("A" if ag_i > hg_i else "D")})
+        rows.append({
+            "Date": dt_str,
+            "HomeTeam": ht,
+            "AwayTeam": at,
+            "FTHG": hg_i,
+            "FTAG": ag_i,
+            "FTR": "H" if hg_i > ag_i else ("A" if ag_i > hg_i else "D"),
+        })
 
     if not rows:
         return pd.DataFrame(), league_name
 
-    df = pd.DataFrame(rows)
-    align_team_label(df, home_team, (t1 or {}).get("strTeam", q_home))
-    align_team_label(df, away_team, (t2 or {}).get("strTeam", q_away))
-
-    # 3. Audit critique final avant validation
-    ok_sdb, valid_sdb = validate_candidate_df(df, home_team, away_team, "TheSportsDB", league_name)
-    return (valid_sdb, league_name) if ok_sdb else (pd.DataFrame(), league_name)
+    df_clean = (
+        pd.DataFrame(rows)
+        .drop_duplicates(subset=["Date", "HomeTeam", "AwayTeam"])
+        .sort_values("Date")
+        .reset_index(drop=True)
+    )
+    align_team_label(df_clean, home_team, (t1 or {}).get("strTeam", q_home))
+    align_team_label(df_clean, away_team, (t2 or {}).get("strTeam", q_away))
+    df_clean.attrs["source"] = f"TheSportsDB ({league_name})"
+    df_clean.attrs["last_date"] = str(df_clean["Date"].iloc[-1])
+    return df_clean, league_name
