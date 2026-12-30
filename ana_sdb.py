@@ -37,7 +37,7 @@ def _save_alias_mem(raw_name: str, resolved_name: str) -> None:
         pass
 
 def _generate_team_variants(raw_name: str) -> list[str]:
-    """Génère des variantes structurelles génériques sans jamais isoler un mot générique."""
+    """Génère des variantes structurelles génériques en préservant les noms de clubs composés."""
     s = re.sub(r"\s+", " ", str(raw_name or "")).strip()
     if not s:
         return []
@@ -59,9 +59,12 @@ def _generate_team_variants(raw_name: str) -> list[str]:
         prefix2 = " ".join(tokens[:2])
         variants.append(f"{prefix2} {res_suffix}".strip())
 
-    # Si nom composé >= 2 mots (ex: "Sporting Lisbonne B", "Barry Town", "Inter Milan")
+    # Si nom composé >= 2 mots :
+    # Ne tronquer au 1er mot que si le 2e mot n'est PAS un suffixe officiel de club ("Town", "United", "City"...)
+    # Ex: "Sporting Lisbonne B" -> "Sporting B", mais "Barry Town" reste "Barry Town" !
     if len(tokens) >= 2:
-        core = tokens[0] if len(tokens[0]) >= 4 else " ".join(tokens[:2])
+        second_is_club_suffix = tokens[1].lower() in _GENERIC_CLUB_SUFFIXES
+        core = tokens[0] if (len(tokens[0]) >= 4 and not second_is_club_suffix) else " ".join(tokens[:2])
         if core.lower() not in _GENERIC_CLUB_SUFFIXES:
             if res_suffix:
                 variants.append(f"{core} {res_suffix}")
@@ -70,7 +73,7 @@ def _generate_team_variants(raw_name: str) -> list[str]:
             else:
                 variants.append(core)
 
-        # Ne garder le dernier mot que s'il n'est PAS un suffixe générique ("Town", "University", "United"...)
+        # Ne garder le dernier mot seul que s'il n'est PAS un suffixe générique
         last_tok = tokens[-1]
         if not res_suffix and len(last_tok) >= 5 and last_tok.lower() not in _GENERIC_CLUB_SUFFIXES:
             variants.append(last_tok)
@@ -110,8 +113,8 @@ def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str, league_hint: str
     if league_hint:
         attempts.append((t1_raw, t2_raw, ""))
 
-    for cand1 in v1_list[:4]:
-        for cand2 in v2_list[:4]:
+    for cand1 in v1_list[:3]:
+        for cand2 in v2_list[:3]:
             attempts.append((cand1, cand2, ""))
 
     seen_att = set()
