@@ -11,7 +11,7 @@ from ana_view_helpers import (
     apply_post_match_calib,
     render_panier_shortcut,
 )
-from panier_clean import now_paris
+from onglets.panier.calculs import now_paris
 from tony_view import render_tony_v1_box
 from sizing import calc_weighted_kelly, check_signal_rules
 from i18n import get_lang
