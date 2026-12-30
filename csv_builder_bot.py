@@ -6,6 +6,7 @@ from federation_bot import fetch_federation_official_df
 from fotmob_bot import fetch_fotmob_df
 from news_results_bot import fetch_news_results_df
 from news_results_parser import unify_team_aliases
+from persistent_df_cache import load_cached_df, save_cached_df
 from sportsdb_bot import auto_fetch_sportsdb_df
 from web_investigator_bot import investigate_web_results_df
 
@@ -57,6 +58,11 @@ def _clean_match_df(df: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
+    # 0. Lecture instantanée du cache persistant frais (< 12h)
+    cached_df, cached_lbl = load_cached_df(home_team, away_team, league_hint, max_age_hours=12.0)
+    if not cached_df.empty:
+        return cached_df, cached_lbl
+
     candidates = []
     dated_dfs = []
     diags = []
@@ -93,7 +99,9 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
 
             if rep["valid"]:
                 if src_tag in ("Fédération", "FotMob Global", "OpenFootball/SDB", "Sites Clubs") and rep["score"] >= 85 and len(clean_df) >= 15:
-                    return clean_df, f"{lg_lbl} ({rep['summary']})"
+                    best_lbl = f"{lg_lbl} ({rep['summary']})"
+                    save_cached_df(clean_df, home_team, away_team, league_hint, best_lbl)
+                    return clean_df, best_lbl
                 prio = _SOURCE_PRIORITY.get(src_tag, 1)
                 candidates.append((prio, rep["score"], len(clean_df), clean_df, f"{lg_lbl} ({rep['summary']})"))
         except Exception as e:
@@ -115,6 +123,12 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
     if candidates:
         candidates.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
         _, _, _, best_df, best_lbl = candidates[0]
+        save_cached_df(best_df, home_team, away_team, league_hint, best_lbl)
         return best_df, best_lbl
+
+    # 4. Filet de sécurité : si toutes les sources externes échouent, sert le cache de secours (< 7 jours)
+    stale_df, stale_lbl = load_cached_df(home_team, away_team, league_hint, max_age_hours=168.0)
+    if not stale_df.empty:
+        return stale_df, stale_lbl
 
     return pd.DataFrame(), " | ".join(diags) if diags else "Aucune source fiable trouvée"
