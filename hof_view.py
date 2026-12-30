@@ -2,12 +2,8 @@ import re
 import streamlit as st
 import pandas as pd
 from datetime import datetime, timedelta
+from onglets.panier.calculs import now_paris
 from stats_perso import _source_kind
-
-try:
-    from onglets.panier_clean import now_paris
-except ImportError:
-    from panier_clean import now_paris
 
 _HOF_CSS = """
 <style>
