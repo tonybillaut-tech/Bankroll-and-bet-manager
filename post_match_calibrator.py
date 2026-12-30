@@ -3,13 +3,34 @@ from pathlib import Path
 import re
 
 _CALIB_FILE = Path("engine_calibration_stats.json")
+_HUMAN_LABELS = {"👤 Humain", "Humain", "human", "manuel", "manual"}
+
+def is_human_engine(raw_name: str) -> bool:
+    s = str(raw_name or "").strip().lower()
+    return s in {h.lower() for h in _HUMAN_LABELS} or "humain" in s or "manuel" in s
 
 def _clean_engine_name(raw_name: str) -> str:
     s = str(raw_name or "Consensus").strip()
+    low = s.lower()
+
+    # 1. Priorité aux méta-modèles / compromis (avant de matcher V7, Amy, etc.)
+    if "compromis" in low or s.startswith("🤝"):
+        return "🤝 Compromis"
+
+    # 2. Benchmark humain pur
+    if is_human_engine(s):
+        return "👤 Humain"
+
+    # 3. Moteurs individuels connus
+    if "amy" in low:
+        return "Amy"
     m = re.search(r"\b(V\d+|Tony\s*\(?v?\d+\)?|Poisson|Dixon[^\)]*)\b", s, re.I)
     if m:
         return m.group(1).replace("(", "").replace(")", "").strip()
-    return s
+
+    # Nettoyage des emojis en préfixe éventuel
+    cleaned = re.sub(r"^[^\w\s]+\s*", "", s).strip()
+    return cleaned or "Consensus"
 
 def _load_calib_db() -> dict:
     try:
@@ -112,6 +133,8 @@ def compute_engine_weights(engines: list[str], league_code: str = "GLOBAL") -> d
     raw_scores = {}
 
     for eng_raw in engines:
+        if is_human_engine(eng_raw):
+            continue
         eng = _clean_engine_name(eng_raw)
         st_e = (db.get(lg) or {}).get(eng) or (db.get("GLOBAL") or {}).get(eng)
         if not st_e or st_e.get("n", 0) < 10:
@@ -122,4 +145,4 @@ def compute_engine_weights(engines: list[str], league_code: str = "GLOBAL") -> d
             raw_scores[eng_raw] = skill
 
     tot = sum(raw_scores.values()) or 1.0
-    return {k: round(v / tot, 4) for k, v in raw_scores.items()}
+    return {k: (0.0 if is_human_engine(k) else round(raw_scores[k] / tot, 4)) for k in engines}
