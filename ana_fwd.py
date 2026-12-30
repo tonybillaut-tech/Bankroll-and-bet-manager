@@ -2,7 +2,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 import streamlit as st
 from forward_tracker import log_forward_pick
-from panier_clean import now_paris
+from onglets.panier.calculs import now_paris
 
 def ko_to_utc_and_date(ko_str: str) -> tuple[str, str]:
     s = str(ko_str or "").strip()
