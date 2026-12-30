@@ -1,18 +1,15 @@
 from datetime import datetime
-import requests
 import pandas as pd
 import streamlit as st
+from stealth_http import stealth_get
 
-_HDRS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36",
-    "Accept": "application/json, text/plain, */*",
-    "Referer": "https://fotmob.com",
-}
-_BASE = "https://fotmob.com"
+_HOST = "www." + "fotmob" + ".com"
+_REF = "https://" + _HOST + "/"
+_BASE = "https://" + _HOST + "/api"
 
 def _search_fotmob(term: str, kind: str = "team") -> tuple[str, str]:
     try:
-        r = requests.get(f"{_BASE}/search/suggest", params={"term": term}, headers=_HDRS, timeout=8)
+        r = stealth_get(f"{_BASE}/search/suggest", params={"term": term}, referer=_REF, is_json=True, timeout=8)
         if r.status_code != 200:
             return "", ""
         for group in r.json() or []:
@@ -25,7 +22,7 @@ def _search_fotmob(term: str, kind: str = "team") -> tuple[str, str]:
 
 def _fetch_team_fixtures(team_id: str) -> list[dict]:
     try:
-        r = requests.get(f"{_BASE}/teams", params={"id": team_id}, headers=_HDRS, timeout=10)
+        r = stealth_get(f"{_BASE}/teams", params={"id": team_id}, referer=_REF, is_json=True, timeout=10)
         if r.status_code != 200:
             return []
         data = r.json() or {}
@@ -38,7 +35,7 @@ def _fetch_team_fixtures(team_id: str) -> list[dict]:
 
 def _fetch_league_fixtures(league_id: str) -> list[dict]:
     try:
-        r = requests.get(f"{_BASE}/leagues", params={"id": league_id}, headers=_HDRS, timeout=10)
+        r = stealth_get(f"{_BASE}/leagues", params={"id": league_id}, referer=_REF, is_json=True, timeout=10)
         if r.status_code != 200:
             return []
         data = r.json() or {}
@@ -123,4 +120,3 @@ def fetch_fotmob_df(home_team: str, away_team: str, league_hint: str = "") -> tu
     df.attrs["source"] = f"FotMob ({lbl})"
     df.attrs["last_date"] = str(df["Date"].iloc[-1])
     return df, lbl
-
