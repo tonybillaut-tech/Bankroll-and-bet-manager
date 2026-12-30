@@ -1,5 +1,6 @@
 import math
 from moteur import CHAMPIONNATS, fetch_matches
+from post_match_calibrator import record_prediction_outcome
 
 _CODE_TO_PAIR = {v[0]: v for v in CHAMPIONNATS.values() if isinstance(v, (tuple, list))}
 
@@ -22,15 +23,25 @@ def poisson_score(l1, l2, g1, g2):
     prob = max(0.001, p1 * p2)
     return round(1.0 / prob, 2), round(prob * 100, 1)
 
+def _extract_prob(p: dict) -> float:
+    raw = p.get("Prob") or p.get("Prob (%)") or p.get("prob")
+    if raw is not None:
+        val = float(str(raw).replace("%", "").strip())
+        return val / 100.0 if val > 1.0 else val
+    cote = float(p.get("Cote") or 0.0)
+    return (1.0 / cote) if cote > 1.0 else 0.0
+
 def check_results(paris):
     if not isinstance(paris, list):
         return []
     codes = {p.get("Code") for p in paris if p.get("Statut") == "⏳ En cours" and p.get("Code")}
     cache = {}
     for c in codes:
-        df, _ = fetch_matches(_CODE_TO_PAIR.get(c, (c, "")))
-        if not df.empty:
-            cache[c] = df.tail(40)
+        if c in _CODE_TO_PAIR:
+            df, _ = fetch_matches(_CODE_TO_PAIR[c])
+            if not df.empty:
+                cache[c] = df.tail(40)
+
     for p in paris:
         if p.get("Statut") != "⏳ En cours":
             continue
@@ -41,15 +52,20 @@ def check_results(paris):
             eq1, eq2 = [x.strip() for x in match_str.split("-", 1)]
         else:
             continue
-        df = cache.get(p.get("Code"))
+
+        code_p = str(p.get("Code") or "")
+        df = cache.get(code_p)
+        if df is None:
+            df_ext, _ = fetch_matches(("", ""), home_team=eq1, away_team=eq2)
+            df = df_ext.tail(40) if not df_ext.empty else None
         if df is None:
             continue
+
         m = df[(df["HomeTeam"] == eq1) & (df["AwayTeam"] == eq2)].tail(1)
         if m.empty:
             continue
-        hg = int(m["FTHG"].values.item())
-        ag = int(m["FTAG"].values.item())
-        ftr = str(m["FTR"].values.item())
+
+        hg, ag, ftr = int(m["FTHG"].values.item()), int(m["FTAG"].values.item()), str(m["FTR"].values.item())
         ch = str(p.get("Pronostic") or p.get("Choix") or "")
         if ch.startswith("Score "):
             p["Statut"] = "✅ Gagné" if ch == f"Score {hg}-{ag}" else "❌ Perdu"
@@ -59,5 +75,11 @@ def check_results(paris):
             p["Statut"] = "✅ Gagné" if ((eq1 in ch and ftr == "H") or (eq2 in ch and ftr == "A")) else ("🔄 Remboursé" if ftr == "D" else "❌ Perdu")
         else:
             p["Statut"] = "✅ Gagné" if ((eq1 in ch and ftr == "H") or (eq2 in ch and ftr == "A")) else "❌ Perdu"
+
+        if p["Statut"] in ("✅ Gagné", "❌ Perdu"):
+            eng = str(p.get("Moteur") or p.get("Algo") or "Consensus").strip()
+            prob_val = _extract_prob(p)
+            if 0.01 <= prob_val <= 0.99:
+                record_prediction_outcome(eng, code_p or "GLOBAL", prob_val, won=(p["Statut"] == "✅ Gagné"))
+
     return paris
-    
