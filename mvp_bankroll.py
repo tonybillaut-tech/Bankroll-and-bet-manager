@@ -14,6 +14,7 @@ from onglets.analyse import render_analyse
 from onglets.backtest import render_backtest
 from onglets.panier import render_panier
 from onglets.studio import render_studio
+from post_match_calibrator import bootstrap_calibration_from_db
 from state_sync import restore_user_workspace, sync_url_params
 from ui_shell import apply_theme, play_confirm_sound, render_auth, render_footer, render_user_bar
 
@@ -116,6 +117,8 @@ render_lang_selector()
 st.title("⚽ SmartStake")
 
 db = load_db()
+bootstrap_calibration_from_db(db)
+
 qp_u, qp_tok = st.query_params.get("u", ""), st.query_params.get("tok", "")
 if qp_u and qp_u in db and hmac.compare_digest(qp_tok, _auth_sig(qp_u)):
     for k_auth in ("user", "auth_user", "logged_user", "username"):
@@ -188,4 +191,3 @@ if str(user).lower() == "frexitony":
 
 sync_url_params()
 render_footer()
-
