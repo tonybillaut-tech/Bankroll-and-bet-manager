@@ -1,8 +1,9 @@
 import streamlit as st
-import pandas as pd
 from database import load_db, save_db
 from quotas import get_daily_quota_status, sync_tier_in_essai
 from i18n import get_lang
+from vip_pitch import render_value_proposition
+from vip_admin import render_vip_admin
 
 ADMIN_UID = "FrexiTony"
 
@@ -18,25 +19,6 @@ def _get_uid(db):
                     return vu[f"user_{s}"]
     return str(st.session_state.get("user_id") or "").strip()
 
-def _admin_set_tier(target_u: str, new_tier: str, fr: bool):
-    fresh_db = load_db() or {}
-    u_t = dict(fresh_db.get(target_u) or {"capital_depart": 20.0, "paris": []})
-    u_t["is_pro"] = (new_tier != "Gratuit")
-    u_t["vip_tier"] = new_tier
-    sync_tier_in_essai(u_t)
-    ok = save_db({target_u: u_t})
-    if isinstance(st.session_state.get("db"), dict):
-        st.session_state["db"][target_u] = u_t
-    try:
-        st.cache_data.clear()
-    except Exception:
-        pass
-    if ok:
-        st.session_state["vip_admin_msg"] = ("ok", f"✅ {target_u} → VIP {new_tier} !" if new_tier != "Gratuit" else f"✅ {target_u} → Gratuit (2/j) !")
-    else:
-        err = st.session_state.get("last_db_err", "")
-        st.session_state["vip_admin_msg"] = ("err", f"⚠️ Échec Supabase : {err}")
-
 def render_vip(*args):
     fr = (get_lang() == "fr")
     db = load_db()
@@ -50,29 +32,15 @@ def render_vip(*args):
     q_txt = ("Illimité" if limit >= 999999 else f"{rem}/{limit} restantes aujourd'hui") if fr else ("Unlimited" if limit >= 999999 else f"{rem}/{limit} left today")
     st.info(f"📊 **Ton offre actuelle : {tier}** • Analyses : **{q_txt}**" if fr else f"📊 **Your current plan: {tier}** • Analyses: **{q_txt}**")
 
+    render_value_proposition(fr)
+
     with st.container(border=True):
         st.markdown("### 🆓 Offre Découverte — **0,00 €**" if fr else "### 🆓 Starter Plan — **€0.00**")
-        st.markdown(
-            "• **2 analyses complètes / jour** *(renouvelées chaque minuit)*\n"
-            "• **Accès à tous les moteurs IA** (`V2` à `V9 Genesis` + `📐 Tony v2`)\n"
-            "• **Scan OCR Bookmaker**, **Panier Chrono** & gestion de **Bankroll**"
-            if fr else
-            "• **2 full analyses / day** *(reset daily at midnight)*\n"
-            "• **Access to all AI engines** (`V2` to `V9 Genesis` + `📐 Tony v2`)\n"
-            "• **Bookmaker OCR Scan**, **Chrono Bet Slip** & **Bankroll** tracker"
-        )
+        st.markdown("• **2 analyses / jour** • Tous les moteurs IA (`V2` à `V9`) • **Scan OCR**, **Panier** & **Bankroll**" if fr else "• **2 analyses / day** • All AI engines (`V2` to `V9`) • **OCR Scan**, **Bet Slip** & **Bankroll**")
 
     with st.container(border=True):
         st.markdown("### 👑 VIP Pro — **4,89 € / mois** • ou **29,99 € / an** *(-49 %)*" if fr else "### 👑 VIP Pro — **€4.89 / mo** • or **€29.99 / yr** *(-49%)*")
-        st.markdown(
-            "• **15 analyses complètes / jour** *(idéal pour couvrir tout le week-end)*\n"
-            "• **Tous les moteurs IA** + **🎯 Affinage Top 3 IA & Anti-Contradiction**\n"
-            "• **Mode Coupe**, **Import CSV perso**, **⚔️ Duel IA** & **🏟️ Tournoi en Arène**"
-            if fr else
-            "• **15 full analyses / day** *(ideal to cover the whole weekend)*\n"
-            "• **All AI engines** + **🎯 Top 3 AI Refine & Anti-Contradiction**\n"
-            "• **Cup Mode**, **Custom CSV**, **⚔️ AI Duel** & **🏟️ Arena Tournament**"
-        )
+        st.markdown("• **15 analyses / jour** • **Affinage Top 3 IA** • **Mode Coupe**, **Import CSV**, **⚔️ Duel** & **🏟️ Arène**" if fr else "• **15 analyses / day** • **Top 3 AI Refine** • **Cup Mode**, **Custom CSV**, **⚔️ Duel** & **🏟️ Arena**")
         if is_android:
             c1, c2 = st.columns(2)
             c1.link_button("👑 Mensuel (4,89 €/mois)" if fr else "👑 Monthly (€4.89/mo)", "smartstake://subscribe?sku=vip_pro_monthly", use_container_width=True)
@@ -80,22 +48,14 @@ def render_vip(*args):
 
     with st.container(border=True):
         st.markdown("### 🌌 VIP Oracle+ — **9,99 € / mois** • ou **59,99 € / an** *(-50 %)*" if fr else "### 🌌 VIP Oracle+ — **€9.99 / mo** • or **€59.99 / yr** *(-50%)*")
-        st.markdown(
-            "• **Analyses illimitées 24h/24** *(aucun plafond quotidien)*\n"
-            "• **Tous les moteurs IA** + **Affinage Top 3** + **Banc d'essai Historique**\n"
-            "• **Backtest Multi-Ligues Portefeuille EU (Top 8 ligues)** & accès prioritaire"
-            if fr else
-            "• **Unlimited analyses 24/7** *(no daily cap)*\n"
-            "• **All AI engines** + **Top 3 Refine** + **History Replay Benchmark**\n"
-            "• **EU Portfolio Multi-League Backtest (Top 8 leagues)** & priority access"
-        )
+        st.markdown("• **Analyses illimitées 24h/24** • **Banc d'essai Historique** • **Backtest Multi-Ligues EU**" if fr else "• **Unlimited analyses 24/7** • **History Replay** • **EU Multi-League Backtest**")
         if is_android:
             c1, c2 = st.columns(2)
             c1.link_button("🌌 Mensuel (9,99 €/mois)" if fr else "🌌 Monthly (€9.99/mo)", "smartstake://subscribe?sku=vip_oracle_monthly", use_container_width=True)
             c2.link_button("🎁 Annuel (59,99 €/an)" if fr else "🎁 Yearly (€59.99/yr)", "smartstake://subscribe?sku=vip_oracle_yearly", type="primary", use_container_width=True)
 
     if not is_android and not is_pro:
-        st.info("📱 **Les abonnements VIP Pro (15 analyses/jour) et VIP Oracle+ (Illimité) se souscrivent directement depuis l'application Android SmartStake via Google Play.**" if fr else "📱 **VIP Pro (15 analyses/day) and VIP Oracle+ (Unlimited) subscriptions are available directly inside the SmartStake Android app via Google Play.**")
+        st.info("📱 **Les abonnements VIP Pro et Oracle+ se souscrivent depuis l'application Android SmartStake via Google Play.**" if fr else "📱 **VIP Pro and Oracle+ subscriptions are available inside the SmartStake Android app via Google Play.**")
 
     st.divider()
     with st.expander("🔑 Activer un code promo / testeur VIP" if fr else "🔑 Activate a VIP promo / tester code", expanded=not is_pro):
@@ -108,10 +68,9 @@ def render_vip(*args):
             if code_in not in valid_codes:
                 st.error("❌ Code invalide ou expiré." if fr else "❌ Invalid or expired code.")
             elif not uid:
-                st.warning("⚠️ Connecte-toi d'abord à ton compte avant d'activer le code." if fr else "⚠️ Please log in to your account before redeeming the code.")
+                st.warning("⚠️ Connecte-toi d'abord à ton compte." if fr else "⚠️ Please log in first.")
             else:
-                if not isinstance(u, dict):
-                    u = {"capital_depart": 20.0, "paris": []}
+                u = dict(u) if isinstance(u, dict) else {"capital_depart": 20.0, "paris": []}
                 u["is_pro"], u["vip_tier"] = True, valid_codes[code_in]
                 sync_tier_in_essai(u)
                 db[uid] = u
@@ -120,43 +79,12 @@ def render_vip(*args):
                     st.cache_data.clear()
                 except Exception:
                     pass
-                st.success(f"🎉 **Code accepté !** Ton compte **{uid}** est maintenant **VIP {valid_codes[code_in]}**." if fr else f"🎉 **Code accepted!** Your account **{uid}** is now **VIP {valid_codes[code_in]}**.")
+                st.success(f"🎉 Ton compte **{uid}** est maintenant **VIP {valid_codes[code_in]}**." if fr else f"🎉 Your account **{uid}** is now **VIP {valid_codes[code_in]}**.")
                 st.rerun()
 
     if uid.lower() == ADMIN_UID.lower() and isinstance(db, dict):
-        st.divider()
-        with st.expander("🛡️ Administration des accès VIP (Admin)" if fr else "🛡️ VIP Access Management (Admin)", expanded=True):
-            adm_msg = st.session_state.pop("vip_admin_msg", None)
-            if isinstance(adm_msg, tuple):
-                (st.success if adm_msg[0] == "ok" else st.error)(adm_msg[1])
-
-            users_list = sorted([k for k in db.keys() if k != "_v4_meta" and isinstance(db.get(k), dict)])
-            if users_list:
-                rows_u = []
-                for k in users_list:
-                    uk_data = db.get(k, {})
-                    t_u, u_used, u_lim, _ = get_daily_quota_status(uk_data)
-                    rows_u.append({
-                        "Utilisateur": k,
-                        "Statut": "🌌 VIP Oracle+" if t_u == "Oracle+" else ("👑 VIP Pro" if t_u == "Pro" else "🆓 Gratuit"),
-                        "Quota jour": f"{u_used}/∞" if u_lim >= 999999 else f"{u_used}/{u_lim}",
-                        "Paris": len(uk_data.get("paris") or []),
-                    })
-                st.dataframe(pd.DataFrame(rows_u), use_container_width=True, hide_index=True)
-
-            target_u = st.radio("Sélectionner un compte" if fr else "Select account", users_list, key="adm_vip_sel") if users_list else ""
-            if target_u:
-                u_t = dict(db.get(target_u, {"capital_depart": 20.0, "paris": []}))
-                t_cur, _, _, _ = get_daily_quota_status(u_t)
-                st.caption(f"Compte sélectionné : **`{target_u}`** • Statut actuel : **{t_cur}**")
-                c1, c2, c3 = st.columns(3)
-                c1.button("👑 VIP Pro (15/j)", key="adm_set_pro", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Pro", fr))
-                c2.button("🌌 VIP Oracle+ (∞)", key="adm_set_ora", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Oracle+", fr))
-                c3.button("🔓 Gratuit (2/j)", key="adm_set_free", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Gratuit", fr))
+        render_vip_admin(db, fr)
 
 def selftest(db: dict, user: str, fr: bool):
     uid = _get_uid(db) or user
-    valid_codes = {"SMARTSTAKE2026": "Pro", "VIPPRO2026": "Pro", "ORACLE2026": "Oracle+", "GENESIS2026": "Oracle+"}
-    ok = bool(uid) and ("SMARTSTAKE2026" in valid_codes)
-    return ("👑 SelfTest VIP & Quotas" if fr else "👑 VIP & Quotas SelfTest", ok, f"UID: {uid or 'KO'} • Quotas 2/15/∞ OK")
-    
+    return ("👑 SelfTest VIP & Quotas" if fr else "👑 VIP & Quotas SelfTest", bool(uid), f"UID: {uid or 'KO'} • Quotas 2/15/∞ OK")
