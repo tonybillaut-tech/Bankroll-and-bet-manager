@@ -3,17 +3,15 @@ from database import load_db, save_db
 from i18n import get_lang
 from moteur import get_cap
 from onglets.panier.calculs import is_kickoff_expired, kickoff_sort_key, now_paris
+from onglets.panier.combo import render_combo_section
 from onglets.panier.composants import render_panier_best, render_panier_card
 from onglets.panier_actions import clear_all_panier, dd_factor, get_uid, is_p
-from onglets.panier_combo import render_combo_section
-
 
 def _save_paris(db: dict, uid: str, u: dict, paris: list):
     u["paris"] = paris
     if uid:
         db[uid] = u
         save_db(db)
-
 
 def render_panier(*args):
     fr = get_lang() == "fr"
