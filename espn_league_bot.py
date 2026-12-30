@@ -5,7 +5,7 @@ import pandas as pd
 from espn_leagues_catalog import _ESPN_LEAGUES
 from federation_parse import norm_txt
 
-_HDRS = {"User-Agent": "SmartStake-OfficialFeed/1.5"}
+_HDRS = {"User-Agent": "SmartStake-OfficialFeed/1.6"}
 
 def _rank_candidate_leagues(blob: str) -> list[tuple[str, str]]:
     scored = []
@@ -91,7 +91,11 @@ def fetch_espn_league_df(league_hint: str, home_team: str, away_team: str) -> tu
 
     host = "site.api." + "espn.com"
     now = datetime.now()
-    dt_range = f"{(now - timedelta(days=120)).strftime('%Y%m%d')}-{now.strftime('%Y%m%d')}"
+    windows = [
+        f"{(now - timedelta(days=45)).strftime('%Y%m%d')}-{now.strftime('%Y%m%d')}",
+        f"{(now - timedelta(days=90)).strftime('%Y%m%d')}-{(now - timedelta(days=46)).strftime('%Y%m%d')}",
+        f"{(now - timedelta(days=135)).strftime('%Y%m%d')}-{(now - timedelta(days=91)).strftime('%Y%m%d')}",
+    ]
 
     for slug, label in candidates[:3]:
         base_url = f"https://{host}/apis/site/v2/sports/soccer/{slug}"
@@ -105,14 +109,16 @@ def fetch_espn_league_df(league_hint: str, home_team: str, away_team: str) -> tu
             except Exception:
                 continue
 
-        # Repli direct sur le scoreboard sur 120 jours (fonctionne même si /teams est vide)
-        if len(rows) < 12:
-            try:
-                rb = requests.get(f"{base_url}/scoreboard", params={"dates": dt_range, "limit": 200}, headers=_HDRS, timeout=10)
-                if rb.status_code == 200:
-                    _parse_schedule_events((rb.json() or {}).get("events") or [], rows, seen)
-            except Exception:
-                pass
+        if len(rows) < 20:
+            for dt_range in windows:
+                try:
+                    rb = requests.get(f"{base_url}/scoreboard", params={"dates": dt_range, "limit": 200}, headers=_HDRS, timeout=9)
+                    if rb.status_code == 200:
+                        _parse_schedule_events((rb.json() or {}).get("events") or [], rows, seen)
+                    if len(rows) >= 40:
+                        break
+                except Exception:
+                    continue
 
         if len(rows) >= 8:
             df = pd.DataFrame(rows).drop_duplicates(subset=["Date", "HomeTeam", "AwayTeam"]).sort_values("Date").reset_index(drop=True)
