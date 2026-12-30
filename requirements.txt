@@ -8,3 +8,5 @@ scikit-learn
 rapidocr-onnxruntime
 opencv-python-headless
 matplotlib
+curl_cffi
+lxml
