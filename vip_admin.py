@@ -1,0 +1,53 @@
+import pandas as pd
+import streamlit as st
+from database import load_db, save_db
+from quotas import get_daily_quota_status, sync_tier_in_essai
+
+def _admin_set_tier(target_u: str, new_tier: str):
+    fresh_db = load_db() or {}
+    u_t = dict(fresh_db.get(target_u) or {"capital_depart": 20.0, "paris": []})
+    u_t["is_pro"] = (new_tier != "Gratuit")
+    u_t["vip_tier"] = new_tier
+    sync_tier_in_essai(u_t)
+    ok = save_db({target_u: u_t})
+    if isinstance(st.session_state.get("db"), dict):
+        st.session_state["db"][target_u] = u_t
+    try:
+        st.cache_data.clear()
+    except Exception:
+        pass
+    if ok:
+        st.session_state["vip_admin_msg"] = ("ok", f"✅ {target_u} → VIP {new_tier} !" if new_tier != "Gratuit" else f"✅ {target_u} → Gratuit (2/j) !")
+    else:
+        st.session_state["vip_admin_msg"] = ("err", f"⚠️ Échec Supabase : {st.session_state.get('last_db_err', '')}")
+
+def render_vip_admin(db: dict, fr: bool):
+    st.divider()
+    with st.expander("🛡️ Administration des accès VIP (Admin)" if fr else "🛡️ VIP Access Management (Admin)", expanded=True):
+        adm_msg = st.session_state.pop("vip_admin_msg", None)
+        if isinstance(adm_msg, tuple):
+            (st.success if adm_msg[0] == "ok" else st.error)(adm_msg[1])
+
+        users_list = sorted([k for k in db.keys() if k != "_v4_meta" and isinstance(db.get(k), dict)])
+        if users_list:
+            rows_u = []
+            for k in users_list:
+                uk_data = db.get(k, {})
+                t_u, u_used, u_lim, _ = get_daily_quota_status(uk_data)
+                rows_u.append({
+                    "Utilisateur": k,
+                    "Statut": "🌌 VIP Oracle+" if t_u == "Oracle+" else ("👑 VIP Pro" if t_u == "Pro" else "🆓 Gratuit"),
+                    "Quota jour": f"{u_used}/∞" if u_lim >= 999999 else f"{u_used}/{u_lim}",
+                    "Paris": len(uk_data.get("paris") or []),
+                })
+            st.dataframe(pd.DataFrame(rows_u), use_container_width=True, hide_index=True)
+
+        target_u = st.radio("Sélectionner un compte" if fr else "Select account", users_list, key="adm_vip_sel") if users_list else ""
+        if target_u:
+            u_t = dict(db.get(target_u, {"capital_depart": 20.0, "paris": []}))
+            t_cur, _, _, _ = get_daily_quota_status(u_t)
+            st.caption(f"Compte sélectionné : **`{target_u}`** • Statut actuel : **{t_cur}**")
+            c1, c2, c3 = st.columns(3)
+            c1.button("👑 VIP Pro (15/j)", key="adm_set_pro", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Pro"))
+            c2.button("🌌 VIP Oracle+ (∞)", key="adm_set_ora", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Oracle+"))
+            c3.button("🔓 Gratuit (2/j)", key="adm_set_free", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Gratuit"))
