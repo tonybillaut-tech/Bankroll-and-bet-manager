@@ -7,12 +7,14 @@ from fotmob_bot import fetch_fotmob_df
 from news_results_bot import fetch_news_results_df
 from news_results_parser import unify_team_aliases
 from sportsdb_bot import auto_fetch_sportsdb_df
+from web_investigator_bot import investigate_web_results_df
 
 _SOURCE_PRIORITY = {
     "Fédération": 4,
     "FotMob Global": 4,
     "Sites Clubs": 3,
     "OpenFootball/SDB": 3,
+    "Enquête Web": 2,
     "Fusion Datée": 2,
     "Presse RSS": 1,
 }
@@ -64,6 +66,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
         ("FotMob Global", fetch_fotmob_df),
         ("OpenFootball/SDB", auto_fetch_sportsdb_df),
         ("Sites Clubs", fetch_clubs_official_df),
+        ("Enquête Web", investigate_web_results_df),
         ("Presse RSS", fetch_news_results_df),
     ]
 
