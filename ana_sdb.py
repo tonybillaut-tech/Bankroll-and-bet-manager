@@ -110,11 +110,10 @@ def try_sportsdb_fallback(t1_raw: str, t2_raw: str, c_lbl: str, league_hint: str
     v2_list = _generate_team_variants(t2_raw)
 
     attempts = [(t1_raw, t2_raw, league_hint)]
-    if league_hint:
-        attempts.append((t1_raw, t2_raw, ""))
-
     for cand1 in v1_list[:3]:
         for cand2 in v2_list[:3]:
+            if league_hint:
+                attempts.append((cand1, cand2, league_hint))
             attempts.append((cand1, cand2, ""))
 
     seen_att = set()
