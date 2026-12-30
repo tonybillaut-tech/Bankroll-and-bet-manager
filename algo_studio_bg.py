@@ -53,20 +53,33 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
         jobs[jkey] = job
 
     keys_a = list(st.session_state.get("st_sample_a_keys") or [])
+    is_csv_a = bool(st.session_state.get("st_eval_is_csv_a"))
     preloaded_df, bench_dfs, bench_label, dfs_a, lbl_a = None, {}, lig_test, {}, ""
     try:
         if use_sample_a or job_type in ("sa_init", "sa_val"):
-            dfs_a, lbl_a = load_benchmark_leagues(4, fixed_keys=keys_a if keys_a else None)
-            if not dfs_a:
-                raise ValueError("Impossible de charger l'Échantillon A." if fr else "Could not load Sample A.")
-            keys_a = list(dfs_a.keys())
-            st.session_state["st_sample_a_keys"] = keys_a
+            if is_csv_a:
+                df_a_norm = normalize_custom_csv(st.session_state.get("st_sample_a_csv_df"))
+                csv_a_nm = str(st.session_state.get("st_sample_a_csv_name") or "CSV_A").strip()
+                if df_a_norm is None or df_a_norm.empty:
+                    raise ValueError("Fichier CSV (A) vide ou invalide." if fr else "CSV file (A) empty or invalid.")
+                dfs_a, lbl_a, keys_a = {csv_a_nm: df_a_norm}, f"📄 {csv_a_nm}", [csv_a_nm]
+                st.session_state["st_sample_a_keys"] = keys_a
+            else:
+                dfs_a, lbl_a = load_benchmark_leagues(4, fixed_keys=keys_a if keys_a else None)
+                if not dfs_a:
+                    raise ValueError("Impossible de charger l'Échantillon A." if fr else "Could not load Sample A.")
+                keys_a = list(dfs_a.keys())
+                st.session_state["st_sample_a_keys"] = keys_a
+
         if job_type == "opt" and CHAMPIONNATS.get(lig_test):
             preloaded_df, _ = fetch_matches(CHAMPIONNATS[lig_test])
         elif job_type == "opt_csv":
+            csv_b_nm = str(st.session_state.get("st_custom_csv_name") or "CSV").strip()
+            if use_sample_a and is_csv_a and csv_b_nm == str(st.session_state.get("st_sample_a_csv_name") or "").strip():
+                raise ValueError("Anti-surapprentissage : l'Échantillon B doit être différent du CSV utilisé pour A." if fr else "Anti-overfitting: Sample B must differ from Sample A CSV.")
             preloaded_df = normalize_custom_csv(st.session_state.get("st_custom_csv_df"))
         elif job_type == "opt_bench":
-            bench_dfs, bench_label = load_benchmark_leagues(4, exclude=keys_a if use_sample_a else None)
+            bench_dfs, bench_label = load_benchmark_leagues(4, exclude=keys_a if (use_sample_a and not is_csv_a) else None)
             if not bench_dfs:
                 raise ValueError("Impossible de charger l'Échantillon B." if fr else "Could not load Sample B.")
     except Exception as e:
