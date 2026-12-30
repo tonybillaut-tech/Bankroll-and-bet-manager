@@ -4,6 +4,26 @@ from ocr_vision import shrink_image, format_kickoff, call_gemini_ocr
 from ocr_leagues import has_external_country, resolve_by_country_or_club, match_league, match_teams_in_league
 
 _CUP_RE = re.compile(r"\b(champions|europa|conference|coupe|cup|pokal|copa|coppa|taça|taca)\b", re.I)
+_RESERVE_TEAM_RE = re.compile(r"(?:\b(?:B|II|U21|U23)\b|\(B\)|\(II\))\s*$", re.I)
+_TOP_TIER_NAMES = {
+    "primeira liga", "la liga", "laliga", "ligue 1", "bundesliga",
+    "premier league", "serie a", "eredivisie", "jupiler pro league",
+}
+
+def _is_reserve_fixture(home_raw: str, away_raw: str) -> bool:
+    return bool(_RESERVE_TEAM_RE.search(home_raw.strip()) or _RESERVE_TEAM_RE.search(away_raw.strip()))
+
+def _infer_reserve_league(lig_full: str, home_raw: str, away_raw: str) -> str:
+    txt = f"{lig_full} {home_raw} {away_raw}".lower()
+    if any(k in txt for k in ("portug", "benfica", "sporting", "porto", "braga", "guimaraes", "farense", "maritimo")):
+        return "Liga Portugal 2"
+    if any(k in txt for k in ("espag", "spain", "barcelona", "real madrid", "real sociedad", "athletic", "villarreal", "celta", "betis")):
+        return "Primera Federación"
+    if any(k in txt for k in ("pays-bas", "netherlands", "holland", "ajax", "psv", "az", "utrecht", "jong ")):
+        return "Eerste Divisie"
+    if any(k in txt for k in ("allemagne", "germany", "bayern", "dortmund", "stuttgart", "hannover", "freiburg")):
+        return "3. Liga"
+    return ""
 
 def _clear_stale_custom_csv():
     """Efface l'ancien CSV personnalisé en mémoire lors d'une nouvelle capture OCR."""
@@ -41,18 +61,24 @@ def scan_bookmaker_image(img_bytes: bytes, mime_type: str = "image/jpeg", nonce:
     if not (0.98 <= inv_sum <= 1.25):
         return {"err": f"Cotes 1N2 incohérentes ({c1}/{cn}/{c2}) — vérifie qu'il s'agit bien du marché 1N2."}
 
+    is_cup = bool(data.get("is_cup")) or bool(_CUP_RE.search(lig_raw))
+    is_reserve = not is_cup and _is_reserve_fixture(home_raw, away_raw)
+
     ext_country = has_external_country(f"{lig_full} {home_raw} {away_raw}")
-    lig_match = None if ext_country else (
+    lig_match = None if (ext_country or is_reserve) else (
         resolve_by_country_or_club(lig_full, home_raw, away_raw)
         or match_league(lig_raw, cutoff=0.68)
         or match_league(data.get("ligue"), cutoff=0.68)
     )
+    if lig_match and is_reserve and any(t in lig_match.lower() for t in _TOP_TIER_NAMES):
+        lig_match = None
+
     home_lig = resolve_by_country_or_club(str(data.get("home_ligue") or ""), home_raw, "") or match_league(data.get("home_ligue"), cutoff=0.68)
     away_lig = resolve_by_country_or_club(str(data.get("away_ligue") or ""), away_raw, "") or match_league(data.get("away_ligue"), cutoff=0.68)
-    is_cup = bool(data.get("is_cup")) or bool(_CUP_RE.search(lig_raw))
 
     if not lig_match and not (is_cup and home_lig and away_lig):
-        lbl_ext = lig_raw if (lig_raw and lig_raw.lower() != "null") else "TheSportsDB"
+        res_hint = _infer_reserve_league(lig_full, home_raw, away_raw) if is_reserve else ""
+        lbl_ext = res_hint or (lig_raw if (lig_raw and lig_raw.lower() != "null") else "TheSportsDB")
         return {
             "ligue": f"🌐 {lbl_ext}",
             "use_sportsdb": True,
