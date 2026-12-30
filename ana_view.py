@@ -5,7 +5,12 @@ from ana_refine import render_refine, get_refine_factor
 from ana_blocks import _do_add_bet, manual_box, score_exact_box
 from ana_fwd import auto_log_forward
 from ana_ui import render_match_banner
-from ana_view_helpers import sync_lambdas, format_data_freshness, apply_post_match_calib, render_panier_shortcut
+from ana_view_helpers import (
+    sync_lambdas as _sync_lambdas,
+    format_data_freshness,
+    apply_post_match_calib,
+    render_panier_shortcut,
+)
 from panier_clean import now_paris
 from tony_view import render_tony_v1_box
 from sizing import calc_weighted_kelly, check_signal_rules
@@ -26,7 +31,7 @@ def render_ana_result(db, user, u, cap, is_pro, r_pct, dd_m, df, v4c, code_fd, r
     cross_league = bool(cup_cfg and cup_cfg.get("l1") and cup_cfg.get("l2") and cup_cfg.get("l1") != cup_cfg.get("l2"))
     c3 = [round(float(res["c1"]), 2), round(float(res["cn"]), 2), round(float(res["c2"]), 2)]
     t1, tn, t2, c1_b, cn_b, c2_b, dnb = res["t1"], res["tn"], res["t2"], res["c1"], res["cn"], res["c2"], res["dnb"]
-    l1, l2 = sync_lambdas(t1, t2, res["l1"], res["l2"])
+    l1, l2 = _sync_lambdas(t1, t2, res["l1"], res["l2"])
 
     render_match_banner(lig_lbl, eq1, eq2, cotes=c3, kickoff=ko, moteur=mot_lbl)
 
