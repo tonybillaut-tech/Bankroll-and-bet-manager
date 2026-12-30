@@ -85,7 +85,7 @@ def bootstrap_calibration_from_db(db: dict) -> int:
             if "✅" not in st_p and "Gagné" not in st_p and "❌" not in st_p and "Perdu" not in st_p:
                 continue
             won = ("✅" in st_p or "Gagné" in st_p)
-            raw_pr = p.get("Proba") or p.get("Prob") or p.get("Prob (%)")
+            raw_pr = p.get("Proba") or p.get("Prob") or p.get("Prob (%)") or p.get("prob")
             if raw_pr is not None:
                 val = float(str(raw_pr).replace("%", "").strip())
                 prob_val = val / 100.0 if val > 1.0 else val
