@@ -26,6 +26,51 @@ def _get_submods() -> tuple:
             continue
     return fn_files, fn_eng, fn_dry, fn_api
 
+def _render_calibration_commentary(cal_db: dict, fr: bool):
+    glob = cal_db.get("GLOBAL") if isinstance(cal_db, dict) else None
+    if not isinstance(glob, dict) or not glob:
+        return
+
+    summary = []
+    for eng, st_e in glob.items():
+        n = int(st_e.get("n", 0))
+        if n > 0:
+            summary.append({
+                "eng": eng,
+                "n": n,
+                "brier": float(st_e.get("sum_brier", 0.0)) / n,
+                "bias": float(st_e.get("sum_bias", 0.0)) / n,
+            })
+    if not summary:
+        return
+
+    best = min(summary, key=lambda x: (x["brier"], -x["n"]))
+    active_cnt = sum(1 for x in summary if x["n"] >= 12)
+    top_n = max(summary, key=lambda x: x["n"])
+
+    lines = []
+    if fr:
+        lines.append(f"🏆 **Plus précis (GLOBAL)** : **{best['eng']}** avec un Brier Score de **{best['brier']:.3f}** (*{best['n']} verdict{'s' if best['n'] > 1 else ''}*).")
+        if best["brier"] < 0.20:
+            lines.append("🟢 **Qualité prédictive solide** : score inférieur à `0.200` (nettement meilleur que le hasard `0.250`).")
+        elif best["brier"] > 0.28:
+            lines.append("🟠 **Prudence requise** : Brier élevé sur cet échantillon encore court (effet de variance sur quelques pertes).")
+
+        if active_cnt > 0:
+            lines.append(f"🎯 **Auto-correction active** sur **{active_cnt} moteur(s)** (seuil ≥ 12 verdicts atteint).")
+        else:
+            rem = max(1, 12 - top_n["n"])
+            lines.append(f"🛡️ **Bouclier anti-surapprentissage en veille** : encore **{rem} verdict(s)** sur **{top_n['eng']}** (*{top_n['n']}/12*) avant d'activer l'ajustement automatique des probabilités.")
+    else:
+        lines.append(f"🏆 **Most accurate (GLOBAL)**: **{best['eng']}** with a Brier Score of **{best['brier']:.3f}** (*{best['n']} verdict{'s' if best['n'] > 1 else ''}*).")
+        if active_cnt > 0:
+            lines.append(f"🎯 **Auto-calibration active** on **{active_cnt} engine(s)** (≥ 12 verdicts threshold reached).")
+        else:
+            rem = max(1, 12 - top_n["n"])
+            lines.append(f"🛡️ **Anti-overfitting guard standing by**: **{rem} more verdict(s)** needed on **{top_n['eng']}** (*{top_n['n']}/12*) before probability adjustment activates.")
+
+    st.info("\n\n".join(lines))
+
 def _render_calibration_summary(db: dict, fr: bool):
     st.divider()
     st.markdown("#### 🎯 Calibration Post-Match (Brier Score & Biais)" if fr else "#### 🎯 Post-Match Calibration (Brier Score & Bias)")
@@ -52,6 +97,7 @@ def _render_calibration_summary(db: dict, fr: bool):
     if rows:
         df_cal = pd.DataFrame(rows).sort_values(["Ligue", "Brier"]).reset_index(drop=True)
         st.dataframe(df_cal, use_container_width=True, hide_index=True)
+        _render_calibration_commentary(cal_db, fr)
     else:
         st.info("Aucun verdict enregistré pour le moment." if fr else "No settled verdicts recorded yet.")
 
