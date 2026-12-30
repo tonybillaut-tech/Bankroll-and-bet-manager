@@ -1,12 +1,8 @@
 import re, math
 import streamlit as st
 from database import save_db
+from onglets.panier.calculs import now_paris
 from sizing import calc_weighted_kelly, check_signal_rules
-
-try:
-    from onglets.panier_clean import now_paris
-except ImportError:
-    from panier_clean import now_paris
 
 def apply_panier_pick(pb: dict, choice_idx: int, cap: float, r_cur: float, dd_m: float):
     pts = re.sub(r"\s*\([^)]*\)\s*$", "", str(pb.get("Match") or "")).strip().split(" vs ", 1)
