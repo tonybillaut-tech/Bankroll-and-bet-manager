@@ -1,7 +1,16 @@
 import pandas as pd
 import streamlit as st
 from database import load_db, save_db, SUPABASE_URL, _sb_headers, HTTP_SESS
-from moteur_fetch import _TIER1_FD, fetch_csv_tier, fetch_fd_live, attach_csv_odds
+from data_quality_guard import audit_match_df
+from federation_bot import fetch_federation_official_df
+from moteur_fetch import (
+    _DEFAULT_TIER1_FD,
+    get_available_fd_competitions,
+    fetch_csv_tier,
+    fetch_fd_live,
+    attach_csv_odds,
+)
+from sportsdb_bot import auto_fetch_sportsdb_df
 
 CHAMPIONNATS = {
     "🇫🇷 Ligue 1": ("FL1", "F1"), "🇫🇷 Ligue 2": ("FL2", "F2"),
@@ -15,6 +24,7 @@ CHAMPIONNATS = {
     "🇧🇪 Jupiler Pro League": ("BJL", "B1"), "🇹🇷 Süper Lig": ("TSL", "T1"),
     "🏴󠁧󠁢󠁳󠁣󠁴󠁿 Scottish Premiership": ("SPL", "SC0"), "🏴󠁧󠁢󠁳󠁣󠁴󠁿 Scottish Championship": ("SC1", "SC1"),
     "🇬🇷 Super League": ("GSL", "G1"),
+    "🇮🇱 Israeli Premier League": ("ILH", "ESPN:isr.1"),
     "🇦🇷 Argentine Primera": ("ASL", "NEW:ARG"), "🇦🇹 Autriche Bundesliga": ("ABL", "NEW:AUT"),
     "🇧🇷 Brasileirão": ("BSA", "NEW:BRA"), "🇨🇳 Chine Super League": ("CSL", "NEW:CHN"),
     "🇩🇰 Danemark Superliga": ("DSU", "NEW:DNK"), "🇫🇮 Finlande Veikkausliiga": ("VEI", "NEW:FIN"),
@@ -69,35 +79,72 @@ def save_v4_params(db: dict, league_code, C_val: float, alpha_val: float, roi_bt
     except Exception as e:
         st.error(f"Erreur réseau Supabase : {e}")
 
-@st.cache_data(ttl=1800, max_entries=16, show_spinner=False)
-def fetch_matches(codes):
-    fd_code, csv_code = codes
+@st.cache_data(ttl=1800, max_entries=24, show_spinner=False)
+def fetch_matches(codes, home_team: str = "", away_team: str = "", league_hint: str = ""):
+    fd_code, csv_code = codes if isinstance(codes, (tuple, list)) and len(codes) == 2 else ("", "")
     err_api, df_csv = "", pd.DataFrame()
-    try:
-        df_csv = fetch_csv_tier(csv_code)
-    except Exception as e:
-        err_api = str(e)
-    if fd_code in _TIER1_FD:
+    candidates: list[tuple[int, pd.DataFrame]] = []
+
+    # 1. Source CSV Football-Data
+    if csv_code and not str(csv_code).startswith("ESPN:"):
         try:
-            df_live, err_fd = fetch_fd_live(fd_code)
+            df_csv = fetch_csv_tier(csv_code, home_team=home_team, away_team=away_team)
+            if not df_csv.empty and len(df_csv) >= 15:
+                v_csv = audit_match_df(df_csv, home_team=home_team, away_team=away_team, source_name="CSV Football-Data")
+                if v_csv["valid"]:
+                    df_csv.attrs.setdefault("source", f"CSV Football-Data — {v_csv['summary']}")
+                    df_csv.attrs["last_date"] = str(df_csv["Date"].iloc[-1]) if "Date" in df_csv.columns else ""
+                    candidates.append((v_csv["score"], df_csv))
+        except Exception as e:
+            err_api = str(e)
+
+    # 2. Source Live Football-Data API (vérification dynamique des droits du token)
+    active_fd = set(get_available_fd_competitions().keys()) or _DEFAULT_TIER1_FD
+    if fd_code and fd_code in active_fd:
+        try:
+            df_live, err_fd = fetch_fd_live(fd_code, home_team=home_team, away_team=away_team)
             if len(df_live) >= 15:
                 df_live = attach_csv_odds(df_live, df_csv)
-                df_live.attrs["source"] = "Live FD API"
-                df_live.attrs["last_date"] = str(df_live["Date"].iloc[-1]) if "Date" in df_live.columns else ""
-                return df_live.tail(380).reset_index(drop=True), ""
-            if err_fd:
+                v_live = audit_match_df(df_live, home_team=home_team, away_team=away_team, source_name="Live FD API")
+                if v_live["valid"]:
+                    df_live.attrs["source"] = f"Live FD API — {v_live['summary']}"
+                    df_live.attrs["last_date"] = str(df_live["Date"].iloc[-1]) if "Date" in df_live.columns else ""
+                    # Bonus +5 pour privilégier le flux temps réel à qualité égale
+                    candidates.append((v_live["score"] + 5, df_live.tail(380).reset_index(drop=True)))
+            elif err_fd:
                 err_api = err_fd
         except Exception as e:
             err_api = str(e)
-    if not df_csv.empty and len(df_csv) >= 20:
-        df_csv.attrs["source"] = "CSV Football-Data"
-        df_csv.attrs["last_date"] = str(df_csv["Date"].iloc[-1]) if "Date" in df_csv.columns else ""
-        return df_csv, ""
-    return pd.DataFrame(), err_api
+
+    # 3. Relais autonome (ESPN + Portails Officiels + TheSportsDB) si absent ou invalide
+    if not candidates and (home_team and away_team or league_hint):
+        effective_hint = league_hint or ("Israeli Premier League" if fd_code == "ILH" else str(fd_code))
+        try:
+            df_fed, _ = fetch_federation_official_df(home_team, away_team, league_hint=effective_hint)
+            if not df_fed.empty:
+                sc_fed = int(df_fed.attrs.get("quality_score", 75))
+                candidates.append((sc_fed, df_fed.tail(380).reset_index(drop=True)))
+        except Exception as e:
+            err_api = str(e)
+
+        if not candidates:
+            try:
+                df_sdb, _ = auto_fetch_sportsdb_df(home_team, away_team, league_hint=effective_hint)
+                if not df_sdb.empty:
+                    sc_sdb = int(df_sdb.attrs.get("quality_score", 70))
+                    candidates.append((sc_sdb, df_sdb.tail(380).reset_index(drop=True)))
+            except Exception as e:
+                err_api = str(e)
+
+    # 4. Arbitrage critique : sélection de la source ayant le plus haut score de fiabilité
+    if candidates:
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        return candidates[0][1], ""
+
+    return pd.DataFrame(), err_api or "Aucune source fiable trouvée après audit qualité"
 
 from algo_v2 import calc_v2
 from algo_v3 import calc_v3_dixon_coles
 from algo_v4 import calc_v4_meta
 from algo_v5 import calc_v5_darwin
 from tracker import poisson_score, check_results
-
