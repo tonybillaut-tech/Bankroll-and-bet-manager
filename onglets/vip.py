@@ -2,8 +2,8 @@ import streamlit as st
 from database import load_db, save_db
 from quotas import get_daily_quota_status, sync_tier_in_essai
 from i18n import get_lang
-from vip_pitch import render_value_proposition
-from vip_admin import render_vip_admin
+from vip_pitch import render_value_proposition as _show_value_proposition
+from vip_admin import render_vip_admin as _show_vip_admin
 
 ADMIN_UID = "FrexiTony"
 
@@ -32,7 +32,7 @@ def render_vip(*args):
     q_txt = ("Illimité" if limit >= 999999 else f"{rem}/{limit} restantes aujourd'hui") if fr else ("Unlimited" if limit >= 999999 else f"{rem}/{limit} left today")
     st.info(f"📊 **Ton offre actuelle : {tier}** • Analyses : **{q_txt}**" if fr else f"📊 **Your current plan: {tier}** • Analyses: **{q_txt}**")
 
-    render_value_proposition(fr)
+    _show_value_proposition(fr)
 
     with st.container(border=True):
         st.markdown("### 🆓 Offre Découverte — **0,00 €**" if fr else "### 🆓 Starter Plan — **€0.00**")
@@ -83,7 +83,7 @@ def render_vip(*args):
                 st.rerun()
 
     if uid.lower() == ADMIN_UID.lower() and isinstance(db, dict):
-        render_vip_admin(db, fr)
+        _show_vip_admin(db, fr)
 
 def selftest(db: dict, user: str, fr: bool):
     uid = _get_uid(db) or user
