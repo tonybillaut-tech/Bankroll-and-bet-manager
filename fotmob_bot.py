@@ -57,7 +57,6 @@ def fetch_fotmob_df(home_team: str, away_team: str, league_hint: str = "") -> tu
     if id2:
         raw_matches.extend(_fetch_team_fixtures(id2))
 
-    # Initiative : si une équipe manque, cherche directement toute la ligue sur FotMob
     if (not id1 or not id2) and league_hint:
         lid, _ = _search_fotmob(league_hint, "league")
         if lid:
@@ -124,3 +123,4 @@ def fetch_fotmob_df(home_team: str, away_team: str, league_hint: str = "") -> tu
     df.attrs["source"] = f"FotMob ({lbl})"
     df.attrs["last_date"] = str(df["Date"].iloc[-1])
     return df, lbl
+
