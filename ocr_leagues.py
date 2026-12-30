@@ -36,8 +36,9 @@ _UNSUPPORTED_DIV_HINTS = (
 )
 
 _EXTERNAL_COUNTRY_TOKENS = (
-    "pays de galles", "wales", "welsh premier", "cymru premier", "🏴󠁧󠁢󠁷󠁬󠁳󠁿",
-    "irlande du nord", "northern ireland", "nifl",
+    "pays de galles", "galles", "wales", "welsh", "welsh premier", "cymru", "cymru premier", "🏴󠁧󠁢󠁷󠁬󠁳󠁿",
+    "cardiff met", "barry town", "new saints", "connah", "bala town", "caernarfon", "penybont", "newtown", "haverfordwest", "aberystwyth",
+    "irlande du nord", "northern ireland", "nifl", "linfield", "glentoran", "crusaders", "larne", "cliftonville",
     "israel", "israël", "ligat haal", "ligat ha al", "hapoel", "maccabi", "beitar", "🇮🇱",
     "eau", "uae", "emirats arabes", "uae pro", "arabian gulf", "adnoc",
     "saudi", "arabie", "roshn", "qatar", "stars league",
@@ -118,4 +119,3 @@ def match_teams_in_league(home_raw: str, away_raw: str, eqs: list):
         rem = [e for e in eqs if e != h]
         a = _best_match(away_raw, rem, 0.62)
     return h, a
-
