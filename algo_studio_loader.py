@@ -2,7 +2,6 @@ import json, os
 from pathlib import Path
 import pandas as pd
 import streamlit as st
-from csv_builder_bot import build_multi_source_csv
 from db_io import HTTP_SESS, SUPABASE_ID, SUPABASE_URL, sb_headers
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -63,9 +62,9 @@ def load_dataset_df(path: str) -> pd.DataFrame:
 def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "st_custom_csv") -> bool:
     local_ds = list_local_datasets()
     if local_ds and not disabled:
-        none_lbl = "— Aucun historique serveur —" if fr else "— No server dataset —"
+        none_lbl = "— Choisir un historique généré —" if fr else "— Select a generated dataset —"
         omap = dict(local_ds)
-        sel = pick_fn("🗂️ Historiques serveur / Cloud" if fr else "🗂️ Server / Cloud datasets", [none_lbl] + list(omap), f"{prefix}_srv", disabled=disabled)
+        sel = pick_fn("🗂️ Historiques générés (Serveur / Cloud)" if fr else "🗂️ Generated datasets (Server / Cloud)", [none_lbl] + list(omap), f"{prefix}_srv", disabled=disabled)
         if sel != none_lbl and st.session_state.get(f"{prefix}_loaded") != sel:
             try:
                 df_s = load_dataset_df(omap[sel])
@@ -76,7 +75,7 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
             except Exception as e:
                 st.error(f"Erreur lecture : {e}")
 
-    up = st.file_uploader("Importer (.csv)" if fr else "Upload (.csv)", type=["csv"], key=f"{prefix}_up", disabled=disabled)
+    up = st.file_uploader("Ou importer un fichier (.csv)" if fr else "Or upload a file (.csv)", type=["csv"], key=f"{prefix}_up", disabled=disabled)
     if up is not None:
         try:
             df_c = pd.read_csv(up, sep=None, engine="python")
@@ -86,22 +85,9 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
         except Exception as e:
             st.error(f"Erreur CSV : {e}"); return False
 
-    if not disabled:
-        c1, c2 = st.columns(2)
-        t1 = c1.text_input("Équipe 1" if fr else "Team 1", placeholder="Al Ittihad Kalba", key=f"{prefix}_t1")
-        t2 = c2.text_input("Équipe 2" if fr else "Team 2", placeholder="Bani Yas", key=f"{prefix}_t2")
-        if st.button("🔎 Collecter (6 sources)" if fr else "🔎 Auto-fetch (6 sources)", key=f"{prefix}_btn", disabled=(not t1 and not t2), use_container_width=True):
-            with st.spinner("Collecte en cours..." if fr else "Fetching..."):
-                df_b, lg_b = build_multi_source_csv(t1 or t2, t2 or t1)
-                if not df_b.empty:
-                    st.session_state[f"{prefix}_df"], st.session_state[f"{prefix}_name"] = df_b, f"Bot_{lg_b}.csv"
-                    st.session_state.pop(f"{prefix}_loaded", None)
-                    _fetch_sb_cache_index.clear()
-                    st.rerun()
-                st.warning(f"Aucun historique trouvé ({lg_b})." if fr else f"No history found ({lg_b}).")
-
     cur_df, cur_nm = st.session_state.get(f"{prefix}_df"), st.session_state.get(f"{prefix}_name", "")
     if isinstance(cur_df, pd.DataFrame) and not cur_df.empty:
-        st.caption(f"✅ **{cur_nm}** prêt ({len(cur_df)} matchs)")
+        st.caption(f"✅ **{cur_nm}** sélectionné ({len(cur_df)} matchs)")
         return True
     return False
+
