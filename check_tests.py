@@ -56,8 +56,10 @@ def render_autocheck_panel(user: str):
             except Exception as e: checks.append((f"⚠️ {label_err}", False, f"{type(e).__name__}: {e}"))
         if fn_qual:
             try:
-                q_title, q_ok, q_det, qual_rows = fn_qual(fr)
-                checks.append((q_title, q_ok, q_det))
+                q_res = fn_qual(fr)
+                checks.append((q_res[0], q_res[1], q_res[2]))
+                if len(q_res) > 3 and isinstance(q_res[3], list):
+                    qual_rows = q_res[3]
             except Exception as e:
                 checks.append(("⚠️ Qualité Datasets", False, f"{type(e).__name__}: {e}"))
 
