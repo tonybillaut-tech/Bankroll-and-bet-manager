@@ -10,6 +10,7 @@ from moteur_fetch import (
     fetch_fd_live,
     attach_csv_odds,
 )
+from persistent_df_cache import save_cached_df
 from sportsdb_bot import auto_fetch_sportsdb_df
 
 CHAMPIONNATS = {
@@ -139,7 +140,10 @@ def fetch_matches(codes, home_team: str = "", away_team: str = "", league_hint: 
     # 4. Arbitrage critique : sélection de la source ayant le plus haut score de fiabilité
     if candidates:
         candidates.sort(key=lambda x: x[0], reverse=True)
-        return candidates[0][1], ""
+        best_df = candidates[0][1]
+        lbl_ds = league_hint or (f"{home_team} vs {away_team}".strip(" vs") if (home_team or away_team) else f"Ligue {fd_code or csv_code}")
+        save_cached_df(best_df, home_team or str(fd_code), away_team or str(csv_code), league_hint or str(fd_code), lbl_ds)
+        return best_df, ""
 
     return pd.DataFrame(), err_api or "Aucune source fiable trouvée après audit qualité"
 
