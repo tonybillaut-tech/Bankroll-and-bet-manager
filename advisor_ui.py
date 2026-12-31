@@ -2,18 +2,36 @@ import html
 import re
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 from advisor_context import build_advisor_context
+
+
+def _blur_mobile_keyboard():
+    """Force la fermeture du clavier virtuel sur mobile après soumission."""
+    components.html(
+        """
+        <script>
+        try {
+            const pDoc = window.parent.document;
+            if (pDoc.activeElement) {
+                pDoc.activeElement.blur();
+            }
+            pDoc.querySelectorAll('input, textarea').forEach(el => el.blur());
+        } catch (e) {}
+        </script>
+        """,
+        height=0,
+        width=0,
+    )
 
 
 def _render_advisor_html_box(text: str) -> str:
     """Convertit le texte du conseiller en HTML propre sans aucun parseur KaTeX/LaTeX."""
     if not text:
         return ""
-    # 1. Échappement HTML strict (neutralise tout script ou balise accidentelle)
     safe = html.escape(text.strip())
-    # 2. Restaure le gras Markdown (**texte**) en <strong>
     safe = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
-    # 3. Formate les puces (* ou -) en liste HTML lisible
+
     lines = safe.splitlines()
     out_lines = []
     in_list = False
@@ -42,6 +60,9 @@ def _render_advisor_html_box(text: str) -> str:
         "border-radius: 0.5rem; "
         "padding: 0.9rem 1rem; "
         "margin-bottom: 2.2rem; "
+        "max-height: 320px; "
+        "overflow-y: auto; "
+        "-webkit-overflow-scrolling: touch; "
         "color: inherit; "
         "font-size: 0.94rem; "
         "line-height: 1.5; "
@@ -147,6 +168,7 @@ def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool
         pending_q = st.session_state.pop("_adv_pending_q", "")
         final_q = clicked_q or pending_q
         if final_q:
+            _blur_mobile_keyboard()
             with st.spinner("🧠 Analyse de tes données..." if fr else "🧠 Analyzing your data..."):
                 ctx_txt = build_advisor_context(ud, cap_actuel, active_tab, fr)
                 ans = _ask_gemini_advisor(final_q, ctx_txt, fr)
