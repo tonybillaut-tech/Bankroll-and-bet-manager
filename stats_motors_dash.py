@@ -2,7 +2,6 @@ from datetime import datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-
 def filter_paris_period(plist: list, fr: bool, key: str = "stats_period") -> list:
     if not plist:
         return plist
@@ -22,7 +21,6 @@ def filter_paris_period(plist: list, fr: bool, key: str = "stats_period") -> lis
         cutoff = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
         return [p for p in plist if str(p.get("Date") or p.get("Kickoff") or "9999")[:10] >= cutoff]
     return plist
-
 
 def render_motors_dashboard(plist: list, par_moteur: dict, fr: bool):
     settled = []
@@ -52,20 +50,30 @@ def render_motors_dashboard(plist: list, par_moteur: dict, fr: bool):
                 if fr else
                 f"🏆 **Top Engine: {best_mot}** → ROI **{best_roi:+.1f}%** (`{best_prof:+.2f} €` over {best_n} bets • {best_wr:.0f}% win rate)"
             )
-        if len(ranked) > 1 and worst_n >= 5 and worst_roi <= -10.0:
-            w_clvs = par_moteur.get(worst_mot, {}).get("CLV") or []
-            w_clv_moy = (sum(w_clvs) / len(w_clvs)) if w_clvs else None
-            if w_clv_moy is not None and w_clv_moy > 0:
-                st.info(
-                    f"🛡️ **Variance négative sur {worst_mot}** (`{worst_roi:+.1f}%` ROI, mais **CLV {w_clv_moy:+.2f}% > 0**) — le modèle bat toujours Betclic à la clôture, inutile de réentraîner."
-                    if fr else
-                    f"🛡️ **Negative variance on {worst_mot}** (`{worst_roi:+.1f}%` ROI, but **CLV {w_clv_moy:+.2f}% > 0**) — still beating closing odds, hold retraining."
+
+        # Règle Unique harmonisée : >= 15 paris avec CLV mesuré, ROI <= -8.0% ET CLV moyen <= -1.0%
+        if len(ranked) > 1 and worst_n >= 15 and worst_roi <= -8.0:
+            w_clvs = (par_moteur.get(worst_mot, {}).get("CLV") or [])[-25:]
+            n_clv = len(w_clvs)
+            w_clv_moy = (sum(w_clvs) / n_clv) if n_clv > 0 else None
+
+            if n_clv >= 15 and w_clv_moy is not None and w_clv_moy <= -1.0:
+                is_custom = not any(f"V{d}" in worst_mot.upper() for d in ("4", "5", "6", "7", "8", "9"))
+                action_txt = (
+                    ("recalibre-le dans le **Labo IA**." if fr else "retrain it in **AI Lab**.")
+                    if is_custom else
+                    ("recalibrage automatique Cloud activé cette nuit." if fr else "Cloud auto-retraining triggered tonight.")
                 )
-            else:
                 st.warning(
-                    f"⚠️ **Moteur à réentraîner : {worst_mot}** (`{worst_roi:+.1f}%` ROI • `{worst_prof:+.2f} €` sur {worst_n} paris) — lance un cycle dans le **Labo IA**."
+                    f"🚨 **Règle Unique ({worst_mot})** : ROI **`{worst_roi:+.1f}%`** & CLV **`{w_clv_moy:+.2f}%`** (`{worst_prof:+.2f} €` sur {n_clv}p) — {action_txt}"
                     if fr else
-                    f"⚠️ **Engine needs retraining: {worst_mot}** (`{worst_roi:+.1f}%` ROI • `{worst_prof:+.2f} €` over {worst_n} bets) — run a cycle in **AI Lab**."
+                    f"🚨 **Unique Rule ({worst_mot})**: ROI **`{worst_roi:+.1f}%`** & CLV **`{w_clv_moy:+.2f}%`** (`{worst_prof:+.2f} €` over {n_clv}b) — {action_txt}"
+                )
+            elif w_clv_moy is not None and w_clv_moy > -1.0:
+                st.info(
+                    f"🛡️ **Variance probable sur {worst_mot}** (`{worst_roi:+.1f}%` ROI, mais **CLV {w_clv_moy:+.2f}% > -1%**) — maintien du modèle en cours."
+                    if fr else
+                    f"🛡️ **Probable variance on {worst_mot}** (`{worst_roi:+.1f}%` ROI, but **CLV {w_clv_moy:+.2f}% > -1%**) — keeping model active."
                 )
 
     motors = [m for _, _, _, _, m in ranked]
