@@ -4,24 +4,25 @@ import pandas as pd
 import streamlit as st
 from db_io import HTTP_SESS, SUPABASE_ID, SUPABASE_URL, sb_headers
 
-@st.cache_data(ttl=120, show_spinner=False)
-def _fetch_sb_cache_index() -> list[tuple[str, str, str]]:
+@st.cache_data(ttl=60, show_spinner=False)
+def _fetch_sb_cache_index() -> tuple[list[tuple[str, str, str]], str]:
     out = []
     try:
         url = f"{SUPABASE_URL}/rest/v1/{SUPABASE_ID}?user_id=like._cache_*&select=user_id,v4_meta"
         r = HTTP_SESS.get(url, headers=sb_headers(), timeout=8)
-        if r.status_code == 200:
-            for row in r.json() or []:
-                meta = row.get("v4_meta") if isinstance(row, dict) else None
-                if isinstance(meta, dict) and len(meta.get("records") or []) >= 6:
-                    lbl = f"☁️ {meta.get('label', row.get('user_id'))} ({len(meta['records'])}m)"
-                    out.append((lbl, f"sb:{row['user_id']}", str(meta.get("saved_at") or "")))
-    except Exception:
-        pass
+        if r.status_code != 200:
+            return [], f"SB HTTP {r.status_code}"
+        for row in r.json() or []:
+            meta = row.get("v4_meta") if isinstance(row, dict) else None
+            if isinstance(meta, dict) and len(meta.get("records") or []) >= 6:
+                lbl = f"☁️ {meta.get('label', row.get('user_id'))} ({len(meta['records'])}m)"
+                out.append((lbl, f"sb:{row['user_id']}", str(meta.get("saved_at") or "")))
+    except Exception as e:
+        return [], str(e)
     out.sort(key=lambda x: x[2], reverse=True)
-    return [(l, p) for l, p, _ in out]
+    return [(l, p) for l, p, _ in out], ""
 
-def list_local_datasets() -> list[tuple[str, str]]:
+def list_local_datasets() -> tuple[list[tuple[str, str]], str]:
     found, seen_lbl = [], set()
     if Path(".cache_matches").is_dir():
         for fp in sorted(Path(".cache_matches").glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
@@ -34,7 +35,8 @@ def list_local_datasets() -> list[tuple[str, str]]:
                     found.append((f"🗄️ {raw_l} ({len(recs)}m)", str(fp)))
             except Exception:
                 pass
-    for lbl, sb_ref in _fetch_sb_cache_index():
+    sb_items, sb_err = _fetch_sb_cache_index()
+    for lbl, sb_ref in sb_items:
         raw_l = lbl.split(" ", 1)[-1].rsplit(" (", 1)[0]
         if raw_l not in seen_lbl:
             found.append((lbl, sb_ref))
@@ -44,7 +46,7 @@ def list_local_datasets() -> list[tuple[str, str]]:
                 full = os.path.join(d, fn)
                 if fn.lower().endswith(".csv") and os.path.isfile(full) and os.path.getsize(full) > 20:
                     found.append((f"📄 {fn if d == '.' else d + '/' + fn}", full))
-    return found
+    return found, sb_err
 
 def load_dataset_df(path: str) -> pd.DataFrame:
     if path.startswith("sb:"):
@@ -60,7 +62,14 @@ def load_dataset_df(path: str) -> pd.DataFrame:
     return pd.read_csv(path, sep=None, engine="python")
 
 def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "st_custom_csv") -> bool:
-    local_ds = list_local_datasets()
+    local_ds, sb_err = list_local_datasets()
+    if not disabled:
+        c_lbl, c_ref = st.columns([4, 1], vertical_alignment="center")
+        c_lbl.caption(f"📚 **{len(local_ds)}** fichier(s) détecté(s)" + (f" • ⚠️ {sb_err}" if sb_err else ""))
+        if c_ref.button("🔄", key=f"{prefix}_refresh", help="Actualiser la liste", use_container_width=True):
+            _fetch_sb_cache_index.clear()
+            st.rerun()
+
     if local_ds and not disabled:
         none_lbl = "— Choisir un historique généré —" if fr else "— Select a generated dataset —"
         omap = dict(local_ds)
@@ -90,4 +99,3 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
         st.caption(f"✅ **{cur_nm}** sélectionné ({len(cur_df)} matchs)")
         return True
     return False
-
