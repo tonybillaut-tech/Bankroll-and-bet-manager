@@ -68,10 +68,12 @@ def eval_sample_a(dfs_map: dict, genes: dict, label_a: str) -> dict:
     """Évalue un jeu de gènes sur l'Échantillon A (sans entraînement) au format compatible Avant/Après."""
     tot_p, tot_g, tot_m, tot_gain, tot_matches = 0, 0, 0.0, 0.0, 0
     curve = [20.0]
+    is_single_csv = len(dfs_map or {}) == 1 and str(label_a).startswith("📄")
     for df in (dfs_map or {}).values():
-        if not isinstance(df, pd.DataFrame) or len(df) < 65:
+        if not isinstance(df, pd.DataFrame) or len(df) < 30:
             continue
-        sub = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).tail(120).reset_index(drop=True)
+        clean = df.dropna(subset=["HomeTeam", "AwayTeam", "FTR"]).reset_index(drop=True)
+        sub = clean if is_single_csv else clean.tail(120).reset_index(drop=True)
         tot_matches += max(1, len(sub) - 20)
         r = backtest_custom_algo(sub, genes)
         p = int(r.get("paris", 0))
