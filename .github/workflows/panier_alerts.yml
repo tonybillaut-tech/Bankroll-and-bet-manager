@@ -1,11 +1,11 @@
-name: SmartStake Telegram Value Alerts
+name: SmartStake Telegram Value Alerts & CLV
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 jobs:
-  scan-panier:
+  scan-panier-and-clv:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,10 +22,16 @@ jobs:
           SUPABASE_KEY = "${{ secrets.SUPABASE_KEY }}"
           TELEGRAM_BOT_TOKEN = "${{ secrets.TELEGRAM_BOT_TOKEN }}"
           TELEGRAM_CHAT_ID = "${{ secrets.TELEGRAM_CHAT_ID }}"
+          ODDS_API_KEY = "${{ secrets.ODDS_API_KEY }}"
+          API_FOOTBALL_KEY = "${{ secrets.API_FOOTBALL_KEY }}"
           EOF
       - env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python cron_panier_alert.py
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: |
+          python cron_panier_alert.py
+          python cron_clv_updater.py
