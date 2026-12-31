@@ -4,6 +4,7 @@ import streamlit as st
 from i18n import t
 from onglets.panier.calculs import eval_panier_item
 from onglets.panier.combo import apply_panier_pick
+from telegram_alerter import send_panier_top_telegram
 
 def render_panier_best(items: list, fr: bool):
     scored = [eval_panier_item(pb, fr) for _, pb in items]
@@ -41,6 +42,10 @@ def render_panier_best(items: list, fr: bool):
             for i, s in enumerate(scored, 1)
         ]
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+        if best["score"] > 0 and st.button("📲 Envoyer ce classement sur Telegram" if fr else "📲 Send Top Picks to Telegram", key="pn_tg_send", use_container_width=True):
+            ok_tg, msg_tg = send_panier_top_telegram(scored, fr=fr, force=True)
+            st.toast(f"✅ {msg_tg}" if ok_tg else f"⚠️ {msg_tg}")
 
 def render_panier_card(idx_b: int, pb: dict, paris: list, db: dict, uid: str, u: dict, cap: float, r_cur: float, dd_m: float, total_items: int, fr: bool, save_fn) -> tuple | None:
     m_b, pr_b = pb.get("Match", "Match"), str(pb.get("Pronostic") or "").strip()
@@ -111,4 +116,3 @@ def render_panier_card(idx_b: int, pb: dict, paris: list, db: dict, uid: str, u:
             st.rerun()
 
     return selected_for_combo
-
