@@ -1,0 +1,74 @@
+import requests
+import streamlit as st
+from advisor_context import build_advisor_context
+
+def _ask_gemini_advisor(question: str, context_txt: str, fr: bool) -> str:
+    api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip().strip('"').strip("'")
+    if not api_key:
+        return "⚠️ Clé `GEMINI_API_KEY` manquante dans Streamlit Secrets."
+
+    sys_prompt = (
+        "Tu es le Conseiller Quantitatif officiel de l'application SmartStake. "
+        "Ton rôle est de guider l'utilisateur au mieux de ses intérêts financiers et méthodologiques : "
+        "gestion stricte de bankroll (1% à 3% par pari), exigence d'un Edge positif (≥ +5%), "
+        "priorité au CLV (Closing Line Value) plutôt qu'aux résultats court terme, "
+        "et application de la Règle Unique (recalibrer un moteur uniquement si ≥ 15 paris avec CLV, ROI ≤ -8% ET CLV ≤ -1%). "
+        "Sois direct, bienveillant, chiffré et concis (maximum 150 mots, listes à puces courtes). "
+        f"Réponds en {'français' if fr else 'anglais'}.\n\n"
+        f"DONNÉES TEMPS RÉEL DE L'UTILISATEUR :\n{context_txt}"
+    )
+
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": f"{sys_prompt}\n\nQUESTION UTILISATEUR : {question}"}]}],
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 600},
+    }
+    ep = "https://googleapis.com"
+    for mod in ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash"):
+        try:
+            r = requests.post(f"{ep}/{mod}:generateContent?key={api_key}", json=payload, timeout=(6, 20))
+            if r.status_code == 200:
+                parts = r.json()["candidates"][0]["content"]["parts"]
+                txt = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+                if txt:
+                    return txt
+        except Exception:
+            continue
+    return "⚠️ Le conseiller est temporairement indisponible. Réessaie dans quelques secondes."
+
+def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool):
+    if not isinstance(ud, dict):
+        return
+    lbl_exp = "🤖 Conseiller IA SmartStake • Aide & Audit en direct" if fr else "🤖 SmartStake AI Advisor • Live Audit & Help"
+    with st.expander(lbl_exp, expanded=False):
+        c1, c2, c3 = st.columns(3)
+        q_panier = "Audite mon panier actuel : les paris sont-ils rentables (Edge ≥ 5%) et cohérents avec ma bankroll ?"
+        q_moteurs = "Analyse mes moteurs IA et mon CLV : quel moteur privilégier et faut-il recalibrer un modèle ?"
+        q_capital = "Quelle mise maximale me conseilles-tu pour mon prochain pari selon mon capital actuel et mon risque ?"
+
+        clicked_q = ""
+        if c1.button("🔍 Auditer Panier" if fr else "🔍 Audit Slip", key="adv_btn_panier", use_container_width=True):
+            clicked_q = q_panier
+        if c2.button("📊 Bilan Moteurs" if fr else "📊 Engines Audit", key="adv_btn_mot", use_container_width=True):
+            clicked_q = q_moteurs
+        if c3.button("🛡️ Gestion Mise" if fr else "🛡️ Stake Sizing", key="adv_btn_cap", use_container_width=True):
+            clicked_q = q_capital
+
+        with st.form("advisor_chat_form", clear_on_submit=True):
+            user_q = st.text_input(
+                "Pose ta question" if fr else "Ask your question",
+                placeholder="Ex: Dois-je valider ce pari sur Betclic ?" if fr else "Ex: Should I place this bet?",
+                label_visibility="collapsed",
+            )
+            sub_q = st.form_submit_button("💬 Demander au Conseiller" if fr else "💬 Ask Advisor", use_container_width=True)
+
+        final_q = clicked_q or (user_q.strip() if sub_q and user_q.strip() else "")
+        if final_q:
+            with st.spinner("🧠 Analyse de tes données..." if fr else "🧠 Analyzing your data..."):
+                ctx_txt = build_advisor_context(ud, cap_actuel, active_tab, fr)
+                ans = _ask_gemini_advisor(final_q, ctx_txt, fr)
+                st.session_state["_advisor_last_q"] = final_q
+                st.session_state["_advisor_last_a"] = ans
+
+        if st.session_state.get("_advisor_last_a"):
+            st.caption(f"**Q :** {st.session_state.get('_advisor_last_q', '')}")
+            st.info(st.session_state["_advisor_last_a"])
