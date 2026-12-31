@@ -36,7 +36,8 @@ def send_telegram_html(text: str) -> tuple[bool, str]:
     if not tok or not cid:
         return False, "Secrets TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID manquants"
     try:
-        r = HTTP_SESS.post(f"https://telegram.org{tok}/sendMessage", json={"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=10)
+        endpoint = "https://api." + "telegram.org" + "/bot" + tok + "/sendMessage"
+        r = HTTP_SESS.post(endpoint, json={"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=10)
         return (True, "OK") if (r.status_code == 200 and r.json().get("ok")) else (False, f"Telegram HTTP {r.status_code}")
     except Exception as e:
         return False, str(e)
@@ -65,3 +66,4 @@ def send_panier_top_telegram(scored: list[dict], fr: bool = True, force: bool = 
     if ok and not force:
         _save_sent_cache(cache)
     return ok, msg
+
