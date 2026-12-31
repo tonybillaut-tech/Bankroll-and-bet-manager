@@ -44,7 +44,6 @@ def check_dataset_quality_benchmark(fr: bool) -> tuple:
     r_bot = _metrics_row(lbl_bot, df_bot)
     r_ext = _metrics_row(lbl_ext, df_ext)
     sc_bot = int(r_bot["Score Qualité"].split("/")[0])
-    sc_ext = int(r_ext["Score Qualité"].split("/")[0])
     ok = sc_bot >= 65
     detail = f"{r_bot['Source']} : {r_bot['Score Qualité']} (cotes {r_bot['Cotes 1N2']}) vs {r_ext['Source']} : {r_ext['Score Qualité']} (cotes {r_ext['Cotes 1N2']})"
-    return ("🔬 Qualité Datasets (Bot vs Tiers)" if fr else "🔬 Dataset Quality (Bot vs External)", ok, detail)
+    return ("🔬 Qualité Datasets (Bot vs Tiers)" if fr else "🔬 Dataset Quality (Bot vs External)", ok, detail, [r_bot, r_ext])
