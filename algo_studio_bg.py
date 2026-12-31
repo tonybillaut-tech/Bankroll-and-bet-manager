@@ -3,6 +3,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from moteur import CHAMPIONNATS, fetch_matches
 from algo_studio_csv import normalize_custom_csv, load_benchmark_leagues
+from algo_studio_loader import load_dataset_df
 from algo_studio_res import apply_genes_to_state
 from algo_studio_worker import run_studio_worker
 
@@ -38,6 +39,18 @@ def is_studio_job_running(ukey: str = "") -> bool:
     cur = _get_my_job(ukey)
     return bool(cur and cur.get("run"))
 
+def _resolve_prefix_df(prefix: str):
+    df = st.session_state.get(f"{prefix}_df")
+    if df is not None and len(df) > 0:
+        return df
+    path = str(st.session_state.get(f"{prefix}_path") or "")
+    if path:
+        df_reloaded = load_dataset_df(path)
+        if not df_reloaded.empty:
+            st.session_state[f"{prefix}_df"] = df_reloaded
+            return df_reloaded
+    return None
+
 def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo_name: str, genes_cur: dict, fr: bool, use_sample_a: bool = True, ukey: str = ""):
     jobs = _studio_jobs()
     jkey = _job_key(ukey)
@@ -58,10 +71,11 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
     try:
         if use_sample_a or job_type in ("sa_init", "sa_val"):
             if is_csv_a:
-                df_a_norm = normalize_custom_csv(st.session_state.get("st_sample_a_csv_df"))
+                raw_a = _resolve_prefix_df("st_sample_a_csv")
+                df_a_norm = normalize_custom_csv(raw_a)
                 csv_a_nm = str(st.session_state.get("st_sample_a_csv_name") or "CSV_A").strip()
                 if df_a_norm is None or df_a_norm.empty:
-                    raise ValueError("Fichier CSV (A) vide ou invalide." if fr else "CSV file (A) empty or invalid.")
+                    raise ValueError("Fichier CSV (A) introuvable : reviens à l'Étape 1 pour le re-sélectionner." if fr else "CSV file (A) missing: go back to Step 1 to re-select it.")
                 dfs_a, lbl_a, keys_a = {csv_a_nm: df_a_norm}, f"📄 {csv_a_nm}", [csv_a_nm]
                 st.session_state["st_sample_a_keys"] = keys_a
             else:
@@ -77,7 +91,7 @@ def launch_studio_job(job_type: str, db: dict, u_data: dict, lig_test: str, algo
             csv_b_nm = str(st.session_state.get("st_custom_csv_name") or "CSV").strip()
             if use_sample_a and is_csv_a and csv_b_nm == str(st.session_state.get("st_sample_a_csv_name") or "").strip():
                 raise ValueError("Anti-surapprentissage : l'Échantillon B doit être différent du CSV utilisé pour A." if fr else "Anti-overfitting: Sample B must differ from Sample A CSV.")
-            preloaded_df = normalize_custom_csv(st.session_state.get("st_custom_csv_df"))
+            preloaded_df = normalize_custom_csv(_resolve_prefix_df("st_custom_csv"))
         elif job_type == "opt_bench":
             bench_dfs, bench_label = load_benchmark_leagues(4, exclude=keys_a if (use_sample_a and not is_csv_a) else None)
             if not bench_dfs:
@@ -119,9 +133,10 @@ def finalize_studio_job_if_done(fr: bool, ukey: str = ""):
         jtype = cur.get("type")
 
     if err:
-        st.error(f"⚠️ {'Erreur' if fr else 'Error'} : {err}")
+        st.session_state["_st_err"] = str(err)
 
     if isinstance(res, dict):
+        st.session_state.pop("_st_err", None)
         if jtype in ("opt", "opt_bk", "opt_csv", "opt_bench"):
             if isinstance(res.get("auto_base"), dict) and res["auto_base"].get("valid_matches", 0) > 0:
                 st.session_state["st_bk_baseline"] = res["auto_base"]
@@ -171,6 +186,8 @@ def _sync_progress_dom(fr: bool, ukey: str = ""):
     components.html(f"""<script>try{{const d=window.parent.document,t=d.getElementById("ss-bg-txt"),b=d.getElementById("ss-bg-bar");if(t)t.innerHTML="🔒 <b>{pct}%</b> • "+{safe_msg};if(b)b.style.width="{pct}%";}}catch(e){{}}</script>""", height=0, width=0)
 
 def poll_studio_job(fr: bool, ukey: str = ""):
+    if st.session_state.get("_st_err"):
+        st.error(f"⚠️ {st.session_state.pop('_st_err')}")
     cur = _get_my_job(ukey)
     if not isinstance(cur, dict) or not cur.get("run"):
         finalize_studio_job_if_done(fr, ukey)
