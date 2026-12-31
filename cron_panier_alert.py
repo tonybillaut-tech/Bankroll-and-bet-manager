@@ -1,5 +1,6 @@
 from database import load_db
 from onglets.panier.calculs import eval_panier_item, is_kickoff_expired, now_paris
+from onglets.panier_actions import is_p
 from telegram_alerter import send_panier_top_telegram
 
 def run_auto_panier_alerts(min_edge: float = 5.0) -> tuple[bool, str]:
@@ -12,7 +13,7 @@ def run_auto_panier_alerts(min_edge: float = 5.0) -> tuple[bool, str]:
         if str(uid).startswith("_") or not isinstance(u, dict):
             continue
         for p in (u.get("paris") or []):
-            if isinstance(p, dict) and str(p.get("Statut", "")) == "🛒 Panier" and not is_kickoff_expired(p, now):
+            if is_p(p) and not is_kickoff_expired(p, now):
                 scored.append(eval_panier_item(p, fr=True))
     if not scored:
         return True, "Aucun match actif dans le panier"
