@@ -12,7 +12,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install requests pandas pytz streamlit
+          cache: "pip"
+      - run: pip install -r requirements.txt
       - name: Prepare Streamlit secrets
         run: |
           mkdir -p .streamlit
@@ -28,4 +29,3 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python cron_panier_alert.py
-
