@@ -1,8 +1,54 @@
 from datetime import datetime, timedelta
 import html
+import re
 import streamlit as st
+from database import load_db
 
 _PALETTE = ("#10b981", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#f97316", "#84cc16")
+_OFFICIAL_TOKENS = ("v4", "v5", "v6", "v7", "v8", "v9", "compromis", "ia", "ai", "darwin", "symbolic", "genesis", "quant", "poisson")
+
+
+def _clean_motor_label(raw: str) -> str:
+    s = re.sub(r"\s+", " ", str(raw or "")).strip()
+    low = s.lower()
+    if "v7" in low:
+        return "👑 V7 Symbolic"
+    if "v9" in low:
+        return "🧬 V9 Genesis"
+    if "v6" in low:
+        return "⚛️ V6 Quant"
+    if "v5" in low:
+        return "🦎 V5 Darwin"
+    if "v4" in low:
+        return "🔮 V4 Meta"
+    return s
+
+
+def _get_active_custom_names() -> set[str]:
+    names = set()
+    try:
+        db = load_db() or {}
+        raw_u = str(st.session_state.get("user") or st.session_state.get("user_id") or "").strip().lower()
+        uid = next((k for k in db if k != "_v4_meta" and k.lower() == raw_u), "")
+        u = db.get(uid) if uid else {}
+        ca = u.get("custom_algos") if isinstance(u, dict) else {}
+        if isinstance(ca, dict):
+            names.update(str(k).strip().lower() for k in ca.keys() if not str(k).startswith("__"))
+        loc = st.session_state.get("_local_custom_algos")
+        if isinstance(loc, dict):
+            names.update(str(k).strip().lower() for k in loc.keys() if not str(k).startswith("__"))
+    except Exception:
+        pass
+    return names
+
+
+def _is_active_motor(label: str, active_customs: set[str]) -> bool:
+    clean_no_emoji = re.sub(r"^[^\w]+", "", label).strip().lower()
+    if any(tok in clean_no_emoji for tok in _OFFICIAL_TOKENS):
+        return True
+    if not active_customs:
+        return True
+    return clean_no_emoji in active_customs or any(c in clean_no_emoji for c in active_customs)
 
 
 def filter_paris_period(plist: list, fr: bool, key: str = "stats_period") -> list:
@@ -64,7 +110,7 @@ def _render_motors_svg_chart(rows: list[dict], motors: list[str], fr: bool):
 
     title = "📈 Évolution du Profit Net (€) par Moteur IA" if fr else "📈 Net Profit (€) Curve by AI Engine"
     svg_html = f"""
-    <div style="display:block;width:100%;box-sizing:border-box;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.18);border-radius:10px;padding:10px 10px 10px 10px;margin:8px 0 18px 0;clear:both;">
+    <div style="display:block;width:100%;box-sizing:border-box;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.18);border-radius:10px;padding:10px;margin:8px 0 18px 0;clear:both;">
       <div style="font-size:12px;font-weight:600;color:#cbd5e1;margin-bottom:6px;">{title}</div>
       <svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;max-height:165px;display:block;overflow:hidden;">
         <line x1="{pad_l}" y1="{y_zero}" x2="{w - pad_r}" y2="{y_zero}" stroke="rgba(148,163,184,0.55)" stroke-width="1.2" stroke-dasharray="4,4"/>
@@ -92,26 +138,40 @@ def render_motors_dashboard(plist: list, par_moteur: dict, fr: bool):
     if not settled:
         return
 
+    active_customs = _get_active_custom_names()
+    merged_moteur: dict[str, dict] = {}
+    for raw_mot, d in par_moteur.items():
+        clean_m = _clean_motor_label(raw_mot)
+        if not _is_active_motor(clean_m, active_customs):
+            continue
+        acc = merged_moteur.setdefault(clean_m, {"P": 0, "G": 0, "B": 0.0, "M": 0.0, "CLV": []})
+        acc["P"] += d.get("P", 0)
+        acc["G"] += d.get("G", 0)
+        acc["B"] += d.get("B", 0.0)
+        acc["M"] += d.get("M", 0.0)
+        acc["CLV"].extend(d.get("CLV") or [])
+
     ranked = []
-    for mot, d in par_moteur.items():
-        if d.get("P", 0) > 0 and d.get("M", 0) > 0:
+    for mot, d in merged_moteur.items():
+        if d["P"] > 0 and d["M"] > 0:
             roi = (d["B"] / d["M"]) * 100.0
             wr = (d["G"] / d["P"]) * 100.0
             ranked.append((roi, d["B"], d["P"], wr, mot))
     ranked.sort(key=lambda x: (x[0], x[1]), reverse=True)
 
     if ranked:
-        best_roi, best_prof, best_n, best_wr, best_mot = ranked[0]
-        worst_roi, worst_prof, worst_n, _, worst_mot = ranked[-1]
-        if best_roi > 0:
+        leaders = [r for r in ranked if r[2] >= 3 and r[0] > 0]
+        if leaders:
+            best_roi, best_prof, best_n, best_wr, best_mot = leaders[0]
             st.success(
                 f"🏆 **Moteur Leader : {best_mot}** → ROI **{best_roi:+.1f}%** (`{best_prof:+.2f} €` sur {best_n} paris • {best_wr:.0f}% réussite)"
                 if fr else
                 f"🏆 **Top Engine: {best_mot}** → ROI **{best_roi:+.1f}%** (`{best_prof:+.2f} €` over {best_n} bets • {best_wr:.0f}% win rate)"
             )
 
+        worst_roi, worst_prof, worst_n, _, worst_mot = ranked[-1]
         if len(ranked) > 1 and worst_n >= 15 and worst_roi <= -8.0:
-            w_clvs = (par_moteur.get(worst_mot, {}).get("CLV") or [])[-25:]
+            w_clvs = (merged_moteur.get(worst_mot, {}).get("CLV") or [])[-25:]
             n_clv = len(w_clvs)
             w_clv_moy = (sum(w_clvs) / n_clv) if n_clv > 0 else None
 
@@ -141,11 +201,11 @@ def render_motors_dashboard(plist: list, par_moteur: dict, fr: bool):
         for p in settled:
             st_p = str(p.get("Statut", ""))
             mise, cote = float(p.get("Mise (€)", p.get("Mise", 0.0)) or 0.0), float(p.get("Cote", 1.0) or 1.0)
-            mot = str(p.get("Moteur") or p.get("Algo") or ("🤖 IA" if fr else "🤖 AI"))
-            if mot in ("—", "-", "None", "nan", ""):
-                mot = "🤖 IA" if fr else "🤖 AI"
+            raw_m = str(p.get("Moteur") or p.get("Algo") or ("🤖 IA" if fr else "🤖 AI"))
+            if raw_m in ("—", "-", "None", "nan", ""):
+                raw_m = "🤖 IA" if fr else "🤖 AI"
+            mot = _clean_motor_label(raw_m)
             if mot in cum:
                 cum[mot] = round(cum[mot] + (mise * (cote - 1.0) if ("✅" in st_p or "Gagné" in st_p) else -mise), 2)
                 rows.append(dict(cum))
         _render_motors_svg_chart(rows, motors, fr)
-
