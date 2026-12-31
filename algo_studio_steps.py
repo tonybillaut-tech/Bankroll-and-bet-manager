@@ -17,6 +17,19 @@ def pick_no_kb(titre: str, opts: list, key: str, disabled: bool = False) -> str:
                 st.rerun()
     return st.session_state[key]
 
+def _get_b_options_and_excl(eval_rnd: str, eval_bk: str, eval_csv: str, opt_bench: str, opt_bk: str, opt_csv: str) -> tuple:
+    em = st.session_state.get("st_eval_mode", eval_rnd)
+    used_ligs = set(st.session_state.get("st_sample_a_keys") or []) if em == eval_rnd else set()
+    opts = [opt_bench]
+    if em != eval_bk:
+        opts.append(opt_bk)
+    opts += [k for k in CHAMPIONNATS.keys() if k not in used_ligs] + [opt_csv]
+    excl_csv = None
+    if em == eval_csv:
+        up_a = st.session_state.get("st_sample_a_csv_up")
+        excl_csv = up_a.name if up_a is not None else st.session_state.get("st_sample_a_csv_bot_sel")
+    return opts, excl_csv
+
 def render_active_step_box(step: int, is_running: bool, fr: bool) -> dict:
     eval_rnd = "🎲 Échantillon Aléatoire A (4 ligues)" if fr else "🎲 Random Sample A (4 leagues)"
     eval_bk = "📋 Ma Bankroll réelle" if fr else "📋 My Real Bankroll"
@@ -49,9 +62,10 @@ def render_active_step_box(step: int, is_running: bool, fr: bool) -> dict:
 
         elif step == 2:
             st.markdown(f"**2️⃣ {'Étape 2/3 • Optimisation IA (Échantillon B)' if fr else 'Step 2/3 • AI Optimization (Sample B)'}**")
-            lig_test = pick_no_kb("🎯 Terrain d'entraînement (B)" if fr else "🎯 Training ground (B)", [opt_bench, opt_bk] + list(CHAMPIONNATS.keys()) + [opt_csv], "st_test_lig", disabled=(is_running or has_s2))
+            b_opts, excl_csv = _get_b_options_and_excl(eval_rnd, eval_bk, eval_csv, opt_bench, opt_bk, opt_csv)
+            lig_test = pick_no_kb("🎯 Terrain d'entraînement (B)" if fr else "🎯 Training ground (B)", b_opts, "st_test_lig", disabled=(is_running or has_s2))
             res["lig_test"] = lig_test
-            ok_b = render_csv_and_bot_loader((is_running or has_s2), fr, pick_no_kb, prefix="st_custom_csv") if lig_test == opt_csv else True
+            ok_b = render_csv_and_bot_loader((is_running or has_s2), fr, pick_no_kb, prefix="st_custom_csv", exclude_item=excl_csv) if lig_test == opt_csv else True
             lbl2 = ("✅ Étape 2 terminée" if fr else "✅ Step 2 completed") if has_s2 else ("✨ Lancer l'optimisation sur B" if fr else "✨ Optimize on B")
             res["sub_opt"] = st.button(lbl2, key="btn_st_opt", type="secondary" if has_s2 else "primary", disabled=(is_running or has_s2 or not ok_b), use_container_width=True)
 
