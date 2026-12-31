@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 from database import HTTP_SESS
 from data_quality_guard import audit_match_df
+from persistent_df_cache import save_cached_df
 
 urllib3.disable_warnings()
 FD_TOKEN = str(st.secrets.get("FD_TOKEN", "")).strip()
@@ -107,6 +108,7 @@ def fetch_csv_tier(csv_code: str, home_team: str = "", away_team: str = "") -> p
 
     df_out.attrs["source"] = f"Football-Data CSV ({csv_code}) — {verdict['summary']}"
     df_out.attrs["quality_score"] = verdict["score"]
+    save_cached_df(df_out, f"LEAGUE_{csv_code}", "ALL", str(csv_code), f"CSV {csv_code}")
     return df_out
 
 def fetch_fd_live(fd_code: str, home_team: str = "", away_team: str = "") -> tuple[pd.DataFrame, str]:
@@ -146,6 +148,7 @@ def fetch_fd_live(fd_code: str, home_team: str = "", away_team: str = "") -> tup
 
     df_live.attrs["source"] = f"Football-Data Live ({fd_code}) — {verdict['summary']}"
     df_live.attrs["quality_score"] = verdict["score"]
+    save_cached_df(df_live, f"LEAGUE_{fd_code}", "ALL", str(fd_code), f"Live {fd_code}")
     return df_live, ""
 
 def attach_csv_odds(df_live: pd.DataFrame, df_csv: pd.DataFrame) -> pd.DataFrame:
