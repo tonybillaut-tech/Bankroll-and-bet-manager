@@ -63,6 +63,8 @@ def list_local_datasets() -> tuple[list[tuple[str, str]], str]:
     return found, sb_err
 
 def load_dataset_df(path: str) -> pd.DataFrame:
+    if not path:
+        return pd.DataFrame()
     if path.startswith("sb:"):
         uid = path[3:]
         url = f"{SUPABASE_URL}/rest/v1/{_SB_TABLE}?user_id=eq.{uid}&select=v4_meta"
@@ -94,7 +96,9 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
             try:
                 df_s = load_dataset_df(omap[sel])
                 if not df_s.empty:
-                    st.session_state[f"{prefix}_df"], st.session_state[f"{prefix}_name"] = df_s, sel.split(" ", 1)[-1]
+                    st.session_state[f"{prefix}_df"] = df_s
+                    st.session_state[f"{prefix}_name"] = sel.split(" ", 1)[-1]
+                    st.session_state[f"{prefix}_path"] = omap[sel]
                     st.session_state[f"{prefix}_loaded"] = sel
                     st.rerun()
             except Exception as e:
@@ -105,6 +109,7 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
         try:
             df_c = pd.read_csv(up, sep=None, engine="python")
             st.session_state[f"{prefix}_df"], st.session_state[f"{prefix}_name"] = df_c, up.name
+            st.session_state.pop(f"{prefix}_path", None)
             st.session_state.pop(f"{prefix}_loaded", None)
             return not df_c.empty
         except Exception as e:
