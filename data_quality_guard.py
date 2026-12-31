@@ -167,6 +167,30 @@ def audit_match_df(df: pd.DataFrame, home_team: str = "", away_team: str = "", s
             score -= 30
             reasons.append(f"couverture asymétrique ({home_team}:{n_h} vs {away_team}:{n_a})")
 
+    # 6. Couverture des cotes bookmaker & fragmentation des noms de clubs
+    if {"B365H", "B365D", "B365A"}.issubset(sub.columns):
+        oh = pd.to_numeric(sub["B365H"], errors="coerce")
+        od = pd.to_numeric(sub["B365D"], errors="coerce")
+        oa = pd.to_numeric(sub["B365A"], errors="coerce")
+        valid_odds = (oh > 1.01) & (od > 1.01) & (oa > 1.01)
+        odds_cov = float(valid_odds.mean())
+        if odds_cov < 0.20:
+            score -= 15
+            reasons.append(f"cotes quasi absentes ({int(odds_cov * 100)}%)")
+        elif odds_cov < 0.80:
+            score -= 8
+            reasons.append(f"cotes partielles ({int(odds_cov * 100)}%)")
+    else:
+        score -= 15
+        reasons.append("colonnes cotes absentes")
+
+    if not is_targeted and len(sub) >= 60 and len(all_clubs) >= 10:
+        tot_app = h_cnt.add(a_cnt, fill_value=0)
+        ghost_clubs = int((tot_app <= 2).sum())
+        if ghost_clubs >= 3:
+            score -= 12
+            reasons.append(f"{ghost_clubs} alias/clubs isolés suspects")
+
     final_score = max(0, min(100, score))
     is_valid = (not hard_reject) and (final_score >= 65)
     summary = f"Fiabilité {final_score}/100" + (f" ({', '.join(reasons)})" if reasons else " (OK)")
