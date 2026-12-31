@@ -1,4 +1,5 @@
 import streamlit as st
+from cron_panier_alert import run_auto_panier_alerts
 from database import load_db, save_db
 from i18n import get_lang
 from moteur import get_cap
@@ -9,6 +10,7 @@ from onglets.panier_actions import clear_all_panier, dd_factor, get_uid, is_p
 
 def _save_paris(db: dict, uid: str, u: dict, paris: list):
     u["paris"] = paris
+    st.session_state.pop("_tg_auto_checked", None)
     if uid:
         db[uid] = u
         save_db(db)
@@ -40,6 +42,10 @@ def render_panier(*args):
     c1.caption(f"💰 Capital : **{cap:.2f} €** • Risque max : **{r_cur:.1f} %** • **{len(items)}** sélection(s)" if fr else f"💰 Bankroll: **{cap:.2f} €** • Max risk: **{r_cur:.1f}%** • **{len(items)}** selection(s)")
     c2.button("🧹 Vider" if fr else "🧹 Clear", key="pn_clear_all", on_click=clear_all_panier, args=(uid, fr), use_container_width=True)
     render_panier_best(items, fr)
+
+    if not st.session_state.get("_tg_auto_checked"):
+        st.session_state["_tg_auto_checked"] = True
+        run_auto_panier_alerts(min_edge=5.0)
 
     sel_cb = []
     for idx_b, pb in items:
