@@ -3,16 +3,33 @@ from database import HTTP_SESS, SUPABASE_URL, _sb_headers
 
 _SB_ALERT_UID = "_telegram_sent_alerts"
 
+def _find_secret(keys: tuple[str, ...]) -> str:
+    for k in keys:
+        val = os.environ.get(k, "")
+        if val:
+            return str(val).strip()
+    try:
+        import streamlit as st
+        for k in keys:
+            val = st.secrets.get(k, "")
+            if val:
+                return str(val).strip()
+        sec_tg = st.secrets.get("telegram")
+        if isinstance(sec_tg, dict):
+            for k in keys:
+                val = sec_tg.get(k) or sec_tg.get(k.lower())
+                if val:
+                    return str(val).strip()
+    except Exception:
+        pass
+    return ""
+
 def _get_tg_creds() -> tuple[str, str]:
-    tok, cid = os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
-    if not tok or not cid:
-        try:
-            import streamlit as st
-            tok = tok or str(st.secrets.get("TELEGRAM_BOT_TOKEN", ""))
-            cid = cid or str(st.secrets.get("TELEGRAM_CHAT_ID", ""))
-        except Exception:
-            pass
-    return tok.strip(), cid.strip()
+    tok = _find_secret(("TELEGRAM_BOT_TOKEN", "TG_TOKEN", "BOT_TOKEN", "TELEGRAM_TOKEN", "tg_token", "bot_token"))
+    cid = _find_secret(("TELEGRAM_CHAT_ID", "TG_CHAT_ID", "CHAT_ID", "tg_chat_id", "chat_id"))
+    if tok.lower().startswith("bot"):
+        tok = tok[3:].strip()
+    return tok, cid
 
 def _load_sent_cache() -> dict:
     try:
@@ -34,7 +51,7 @@ def _save_sent_cache(cache: dict):
 def send_telegram_html(text: str) -> tuple[bool, str]:
     tok, cid = _get_tg_creds()
     if not tok or not cid:
-        return False, "Secrets TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID manquants"
+        return False, "Secrets Telegram introuvables"
     try:
         endpoint = "https://api." + "telegram.org" + "/bot" + tok + "/sendMessage"
         r = HTTP_SESS.post(endpoint, json={"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=10)
@@ -66,4 +83,3 @@ def send_panier_top_telegram(scored: list[dict], fr: bool = True, force: bool = 
     if ok and not force:
         _save_sent_cache(cache)
     return ok, msg
-
