@@ -1,6 +1,19 @@
+import re
 import requests
 import streamlit as st
 from advisor_context import build_advisor_context
+
+
+def _sanitize_advisor_md(text: str) -> str:
+    """Empêche Streamlit d'interpréter les symboles $ comme du LaTeX et nettoie le texte."""
+    if not text:
+        return ""
+    # Échappe tout symbole dollar pour bloquer le rendu KaTeX/LaTeX de Streamlit
+    cleaned = text.replace("\\$", "$").replace("$", "\\$")
+    # Normalise les espaces multiples sans casser les retours à la ligne Markdown
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    return cleaned.strip()
+
 
 def _ask_gemini_advisor(question: str, context_txt: str, fr: bool) -> str:
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip().strip('"').strip("'")
@@ -13,14 +26,16 @@ def _ask_gemini_advisor(question: str, context_txt: str, fr: bool) -> str:
         "gestion stricte de bankroll (1% à 3% par pari), exigence d'un Edge positif (≥ +5%), "
         "priorité au CLV (Closing Line Value) plutôt qu'aux résultats court terme, "
         "et application de la Règle Unique (recalibrer un moteur uniquement si ≥ 15 paris avec CLV, ROI ≤ -8% ET CLV ≤ -1%). "
-        "Sois direct, bienveillant, chiffré et concis (maximum 150 mots, listes à puces courtes). "
+        "RÈGLE DE FORMATAGE STRICTE : N'utilise JAMAIS le symbole dollar ($) ni aucune balise LaTeX. "
+        "Exprime tous les montants uniquement avec le symbole € ou EUR (ex: 0.09 € à 0.27 €). "
+        "Sois direct, bienveillant, chiffré et concis (maximum 150 mots, listes à puces courtes, phrases complètes). "
         f"Réponds en {'français' if fr else 'anglais'}.\n\n"
         f"DONNÉES TEMPS RÉEL DE L'UTILISATEUR :\n{context_txt}"
     )
 
     payload = {
         "contents": [{"role": "user", "parts": [{"text": f"{sys_prompt}\n\nQUESTION UTILISATEUR : {question}"}]}],
-        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 600},
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 800},
     }
     host_gl = "generativelanguage." + "googleapis.com"
     ep = f"https://{host_gl}/v1beta/models"
@@ -40,10 +55,11 @@ def _ask_gemini_advisor(question: str, context_txt: str, fr: bool) -> str:
                     or "".join(p.get("text", "") for p in parts).strip()
                 )
                 if txt:
-                    return txt
+                    return _sanitize_advisor_md(txt)
         except Exception:
             continue
     return "⚠️ Le conseiller est temporairement indisponible. Réessaie dans quelques secondes."
+
 
 def _submit_advisor_text():
     q = str(st.session_state.get("_adv_input_txt") or "").strip()
@@ -51,12 +67,22 @@ def _submit_advisor_text():
         st.session_state["_adv_pending_q"] = q
         st.session_state["_adv_input_txt"] = ""
 
+
 def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool):
     if not isinstance(ud, dict):
         return
 
     st.markdown(
-        "<style>[data-testid='InputInstructions']{display:none!important;}</style>",
+        """
+        <style>
+        [data-testid='InputInstructions'] { display: none !important; }
+        [data-testid='stExpander'] [data-testid='stAlert'] {
+            overflow-wrap: break-word !important;
+            word-break: break-word !important;
+            margin-bottom: 2.2rem !important;
+        }
+        </style>
+        """,
         unsafe_allow_html=True,
     )
 
@@ -82,7 +108,12 @@ def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool
             label_visibility="collapsed",
             on_change=_submit_advisor_text,
         )
-        sub_q = st.button("💬 Demander au Conseiller" if fr else "💬 Ask Advisor", key="adv_btn_send", type="primary", use_container_width=True)
+        sub_q = st.button(
+            "💬 Demander au Conseiller" if fr else "💬 Ask Advisor",
+            key="adv_btn_send",
+            type="primary",
+            use_container_width=True,
+        )
         if sub_q:
             _submit_advisor_text()
 
@@ -97,5 +128,4 @@ def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool
 
         if st.session_state.get("_advisor_last_a"):
             st.caption(f"**Q :** {st.session_state.get('_advisor_last_q', '')}")
-            st.info(st.session_state["_advisor_last_a"])
-
+            st.info(_sanitize_advisor_md(st.session_state["_advisor_last_a"]))
