@@ -7,6 +7,13 @@ from algo_studio_model_box import render_model_selector_and_confirm
 from algo_studio_res import apply_genes_to_state, clamp_val, render_step_summary_and_save
 from algo_studio_steps import render_active_step_box
 
+def _reset_wizard_cycle(db: dict, ukey: str, genes_cur: dict, to_step: int = 1):
+    for k in ("st_bk_baseline", "st_last_bt", "st_last_bk", "_st_engine_bench_res", "_st_err", "_st_flash"):
+        st.session_state.pop(k, None)
+    st.session_state["st_wizard_step"] = to_step
+    st.session_state["st_model_confirmed"] = (to_step > 0)
+    save_studio_draft(db, ukey, genes_cur)
+
 def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     st.markdown("### 🧬 Laboratoire IA" if fr else "### 🧬 AI Lab")
     restore_studio_draft_if_needed(u_data, apply_genes_to_state, ukey=ukey)
@@ -18,35 +25,44 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
     had_flash = bool(st.session_state.get("_st_flash"))
     if had_flash:
         st.success(st.session_state.pop("_st_flash"))
+    if st.session_state.get("_st_err"):
+        st.error(f"⚠️ {st.session_state.pop('_st_err')}")
 
     finalize_studio_job_if_done(fr, ukey=ukey)
     is_running = is_studio_job_running(ukey=ukey)
     if is_running:
         poll_studio_job(fr, ukey=ukey)
 
-    # Restauration automatique du modèle et de l'étape après reconnexion mobile
-    if is_running or had_flash or st.session_state.get("_st_need_draft_save"):
+    if is_running or had_flash:
         if str(st.session_state.get("st_algo_name") or "").strip():
             st.session_state["st_model_confirmed"] = True
-        cur_step = int(st.session_state.get("st_wizard_step", 0))
-        if st.session_state.get("_st_need_draft_save") and cur_step < 3:
-            if st.session_state.get("st_bk_baseline") is not None and cur_step >= 2:
-                st.session_state["st_wizard_step"] = 3
-            elif cur_step == 0:
-                st.session_state["st_wizard_step"] = 3 if st.session_state.get("st_bk_baseline") is not None else 2
 
     step = int(st.session_state.get("st_wizard_step", 0))
     if step > 0 and not st.session_state.get("st_model_confirmed"):
         step = 0
         st.session_state["st_wizard_step"] = 0
 
+    f_cur = st.session_state.get("st_formula", "hybrid")
+    genes_cur = {
+        "formula": f_cur if f_cur in FORMULA_LABELS else "hybrid",
+        "window": int(clamp_val(st.session_state.get("st_win"), 5, 16, 10)),
+        "vnd_weight": round(clamp_val(st.session_state.get("st_vnd"), 0, 100, 60) / 100.0, 2),
+        "home_boost": round(clamp_val(st.session_state.get("st_home"), 0.80, 1.50, 1.15), 2),
+        "draw_sens": round(clamp_val(st.session_state.get("st_draw"), 0.70, 1.35, 1.00), 2),
+        "decay": round(clamp_val(st.session_state.get("st_dec"), 0.85, 1.00, 0.94), 2),
+        "min_prob": round(clamp_val(st.session_state.get("st_minp"), 45.0, 65.0, 50.0), 1),
+    }
+
     if step > 0:
-        c_back, c_prog = st.columns([1, 3], vertical_alignment="center")
+        c_back, c_rst, c_prog = st.columns([1, 1.2, 2.3], vertical_alignment="center")
         if c_back.button("← Retour" if fr else "← Back", key="btn_wiz_back", disabled=is_running, use_container_width=True):
             st.session_state["st_wizard_step"] = step - 1
-            st.session_state["_st_need_draft_save"] = True
+            save_studio_draft(db, ukey, genes_cur)
             st.rerun()
-        c_prog.progress(step / 3.0, text=f"Modèle : **{st.session_state.get('st_algo_name', '')}** • Étape **{step}/3**")
+        if c_rst.button("🔄 Nouveau cycle" if fr else "🔄 New cycle", key="btn_wiz_reset", disabled=is_running, use_container_width=True):
+            _reset_wizard_cycle(db, ukey, genes_cur, to_step=1)
+            st.rerun()
+        c_prog.progress(step / 3.0, text=f"**{st.session_state.get('st_algo_name', '')}** • **{step}/3**")
 
     opt_new = "✨ Nouveau modèle vierge" if fr else "✨ New blank model"
     algo_name = str(st.session_state.get("st_algo_name") or "").strip()
@@ -67,17 +83,6 @@ def render_algo_studio(db: dict, ukey: str, u_data: dict, fr: bool):
         if st.session_state.pop("_st_need_draft_save", False):
             save_studio_draft(db, ukey, genes_cur)
         return
-
-    f_cur = st.session_state.get("st_formula", "hybrid")
-    genes_cur = {
-        "formula": f_cur if f_cur in FORMULA_LABELS else "hybrid",
-        "window": int(clamp_val(st.session_state.get("st_win"), 5, 16, 10)),
-        "vnd_weight": round(clamp_val(st.session_state.get("st_vnd"), 0, 100, 60) / 100.0, 2),
-        "home_boost": round(clamp_val(st.session_state.get("st_home"), 0.80, 1.50, 1.15), 2),
-        "draw_sens": round(clamp_val(st.session_state.get("st_draw"), 0.70, 1.35, 1.00), 2),
-        "decay": round(clamp_val(st.session_state.get("st_dec"), 0.85, 1.00, 0.94), 2),
-        "min_prob": round(clamp_val(st.session_state.get("st_minp"), 45.0, 65.0, 50.0), 1),
-    }
 
     act = render_active_step_box(step, is_running, fr)
     lig_test, is_sa = act["lig_test"], act["is_sample_a"]
