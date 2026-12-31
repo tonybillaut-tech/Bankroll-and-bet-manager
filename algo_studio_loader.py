@@ -2,13 +2,15 @@ import json, os
 from pathlib import Path
 import pandas as pd
 import streamlit as st
-from db_io import HTTP_SESS, SUPABASE_ID, SUPABASE_URL, sb_headers
+from db_io import HTTP_SESS, SUPABASE_URL, sb_headers
+
+_SB_TABLE = "smartstake_users"
 
 @st.cache_data(ttl=60, show_spinner=False)
 def _fetch_sb_cache_index() -> tuple[list[tuple[str, str, str]], str]:
     out = []
     try:
-        url = f"{SUPABASE_URL}/rest/v1/{SUPABASE_ID}?user_id=like._cache_*&select=user_id,v4_meta"
+        url = f"{SUPABASE_URL}/rest/v1/{_SB_TABLE}?user_id=like._cache_*&select=user_id,v4_meta"
         r = HTTP_SESS.get(url, headers=sb_headers(), timeout=8)
         if r.status_code != 200:
             return [], f"SB HTTP {r.status_code}"
@@ -51,7 +53,7 @@ def list_local_datasets() -> tuple[list[tuple[str, str]], str]:
 def load_dataset_df(path: str) -> pd.DataFrame:
     if path.startswith("sb:"):
         uid = path[3:]
-        url = f"{SUPABASE_URL}/rest/v1/{SUPABASE_ID}?user_id=eq.{uid}&select=v4_meta"
+        url = f"{SUPABASE_URL}/rest/v1/{_SB_TABLE}?user_id=eq.{uid}&select=v4_meta"
         r = HTTP_SESS.get(url, headers=sb_headers(), timeout=8)
         if r.status_code == 200 and r.json():
             meta = (r.json()[0] or {}).get("v4_meta") or {}
