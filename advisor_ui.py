@@ -45,10 +45,22 @@ def _ask_gemini_advisor(question: str, context_txt: str, fr: bool) -> str:
             continue
     return "⚠️ Le conseiller est temporairement indisponible. Réessaie dans quelques secondes."
 
+def _submit_advisor_text():
+    q = str(st.session_state.get("_adv_input_txt") or "").strip()
+    if q:
+        st.session_state["_adv_pending_q"] = q
+        st.session_state["_adv_input_txt"] = ""
+
 def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool):
     if not isinstance(ud, dict):
         return
-    lbl_exp = "🤖 Conseiller IA SmartStake • Aide & Audit en direct" if fr else "🤖 SmartStake AI Advisor • Live Audit & Help"
+
+    st.markdown(
+        "<style>[data-testid='InputInstructions']{display:none!important;}</style>",
+        unsafe_allow_html=True,
+    )
+
+    lbl_exp = "🤖 Conseiller IA SmartStake • Aide & Audit" if fr else "🤖 SmartStake AI Advisor • Live Audit"
     with st.expander(lbl_exp, expanded=False):
         c1, c2, c3 = st.columns(3)
         q_panier = "Audite mon panier actuel : les paris sont-ils rentables (Edge ≥ 5%) et cohérents avec ma bankroll ?"
@@ -56,22 +68,26 @@ def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool
         q_capital = "Quelle mise maximale me conseilles-tu pour mon prochain pari selon mon capital actuel et mon risque ?"
 
         clicked_q = ""
-        if c1.button("🔍 Auditer Panier" if fr else "🔍 Audit Slip", key="adv_btn_panier", use_container_width=True):
+        if c1.button("🔍 Panier" if fr else "🔍 Slip", key="adv_btn_panier", use_container_width=True):
             clicked_q = q_panier
-        if c2.button("📊 Bilan Moteurs" if fr else "📊 Engines Audit", key="adv_btn_mot", use_container_width=True):
+        if c2.button("📊 Moteurs" if fr else "📊 Engines", key="adv_btn_mot", use_container_width=True):
             clicked_q = q_moteurs
-        if c3.button("🛡️ Gestion Mise" if fr else "🛡️ Stake Sizing", key="adv_btn_cap", use_container_width=True):
+        if c3.button("🛡️ Mises" if fr else "🛡️ Stakes", key="adv_btn_cap", use_container_width=True):
             clicked_q = q_capital
 
-        with st.form("advisor_chat_form", clear_on_submit=True):
-            user_q = st.text_input(
-                "Pose ta question" if fr else "Ask your question",
-                placeholder="Ex: Dois-je valider ce pari sur Betclic ?" if fr else "Ex: Should I place this bet?",
-                label_visibility="collapsed",
-            )
-            sub_q = st.form_submit_button("💬 Demander au Conseiller" if fr else "💬 Ask Advisor", use_container_width=True)
+        st.text_input(
+            "Question" if fr else "Question",
+            key="_adv_input_txt",
+            placeholder="Pose ta question ici..." if fr else "Ask your question here...",
+            label_visibility="collapsed",
+            on_change=_submit_advisor_text,
+        )
+        sub_q = st.button("💬 Demander au Conseiller" if fr else "💬 Ask Advisor", key="adv_btn_send", type="primary", use_container_width=True)
+        if sub_q:
+            _submit_advisor_text()
 
-        final_q = clicked_q or (user_q.strip() if sub_q and user_q.strip() else "")
+        pending_q = st.session_state.pop("_adv_pending_q", "")
+        final_q = clicked_q or pending_q
         if final_q:
             with st.spinner("🧠 Analyse de tes données..." if fr else "🧠 Analyzing your data..."):
                 ctx_txt = build_advisor_context(ud, cap_actuel, active_tab, fr)
@@ -82,3 +98,4 @@ def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool
         if st.session_state.get("_advisor_last_a"):
             st.caption(f"**Q :** {st.session_state.get('_advisor_last_q', '')}")
             st.info(st.session_state["_advisor_last_a"])
+
