@@ -58,7 +58,9 @@ def render_panier_card(idx_b: int, pb: dict, paris: list, db: dict, uid: str, u:
     is_h, has_val = ("Humain" in mot_raw), (has_pick and ms_b > 0.0)
     mot_disp = "👤 Humain" if (fr and is_h) else ("👤 Manual" if is_h else mot_raw)
     skey = re.sub(r"\W+", "_", f"{m_b}_{pr_b or 'open'}_{ko_b}_{idx_b}")
-    t_line = f"🕒 **{'Coup d\'envoi' if fr else 'Kickoff'} :** `{ko_b}`" if ko_b else (f"📅 **{'Ajouté le' if fr else 'Added on'} :** `{dt_b}`" if dt_b else "")
+    ko_lbl = "Coup d'envoi" if fr else "Kickoff"
+    dt_lbl = "Ajouté le" if fr else "Added on"
+    t_line = f"🕒 **{ko_lbl} :** `{ko_b}`" if ko_b else (f"📅 **{dt_lbl} :** `{dt_b}`" if dt_b else "")
     selected_for_combo = None
 
     with st.container(border=True):
