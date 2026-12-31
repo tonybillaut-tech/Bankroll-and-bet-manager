@@ -2,9 +2,39 @@ from datetime import datetime, timedelta
 from database import load_db, HTTP_SESS, SUPABASE_URL, _sb_headers
 from notifier import send_alert
 from onglets.panier.calculs import now_paris
-from stats_charts import is_panier as _is_panier, source_kind as _source_kind, get_clv as _get_clv
 
 _SB_WEEKLY_UID = "_telegram_weekly_reports"
+
+
+def _is_panier(p) -> bool:
+    return isinstance(p, dict) and any(k in str(p.get("Statut", "")) for k in ("🛒", "Panier"))
+
+
+def _source_kind(p: dict) -> str:
+    srcs = p.get("Sources")
+    if isinstance(srcs, list) and srcs:
+        norm = {str(s).strip().lower() for s in srcs if str(s).strip()}
+        if norm == {"humain"}:
+            return "humain"
+        if norm == {"ia"}:
+            return "ia"
+        return "mix"
+    m = str(p.get("Moteur") or p.get("Algo") or "")
+    if "Mix" in m:
+        return "mix"
+    if ("Humain" in m) or ("Manuel" in m):
+        return "humain"
+    return "ia"
+
+
+def _get_clv(p: dict):
+    val = p.get("clv_percent")
+    if val is None or val == "":
+        return None
+    try:
+        return float(val)
+    except (ValueError, TypeError):
+        return None
 
 
 def _parse_bet_date(p: dict) -> datetime | None:
@@ -133,7 +163,7 @@ def run_weekly_telegram_report(days: int = 7, force: bool = False) -> tuple[bool
         roi = (d["B"] / d["M"]) * 100.0 if d["M"] > 0 else 0.0
         wr = (d["G"] / d["P"]) * 100.0 if d["P"] > 0 else 0.0
         clv_m = (sum(d["CLV"]) / len(d["CLV"])) if d["CLV"] else None
-        ranked.append((roi, d["B"], d["P"], wr, clv_m, mot))
+        ranked.append((roi, d["B"], d["P"], wr, clv_m, len(d["CLV"]), mot))
     ranked.sort(key=lambda x: (x[0], x[1]), reverse=True)
 
     tot_n = tot_g + tot_p
@@ -148,25 +178,24 @@ def run_weekly_telegram_report(days: int = 7, force: bool = False) -> tuple[bool
         "🧠 Classement Moteurs IA :",
     ]
 
-    for idx, (roi, prof, n_b, wr, clv_m, mot) in enumerate(ranked):
+    for idx, (roi, prof, n_b, wr, clv_m, n_clv, mot) in enumerate(ranked):
         ico = medals[idx] if idx < 3 else "•"
         clv_tag = f" • CLV {clv_m:+.1f}%" if clv_m is not None else ""
         lines.append(f"{ico} {mot} : {roi:+.1f}% ROI ({prof:+.2f} € | {n_b}p • {wr:.0f}%{clv_tag})")
 
-    # Verdict intelligent croisant ROI + CLV
-    best_roi, best_prof, best_n, _, _, best_mot = ranked[0]
+    best_roi, best_prof, best_n, _, _, _, best_mot = ranked[0]
     if best_roi > 0:
         lines.append(f"\n🏆 Leader : {best_mot} ({best_roi:+.1f}% ROI)")
 
-    worst_roi, worst_prof, worst_n, _, worst_clv, worst_mot = ranked[-1]
-    if len(ranked) > 1 and worst_n >= 5 and worst_roi <= -10.0:
-        if worst_clv is not None and worst_clv > 0:
+    worst_roi, worst_prof, worst_n, _, worst_clv, worst_n_clv, worst_mot = ranked[-1]
+    if len(ranked) > 1 and worst_n >= 15 and worst_roi <= -8.0:
+        if worst_clv is not None and worst_clv > -1.0:
             lines.append(
-                f"🛡️ Surveillance {worst_mot} : ROI {worst_roi:+.1f}% mais CLV positif ({worst_clv:+.1f}%) → Variance probable, maintenir."
+                f"🛡️ Variance sur {worst_mot} : ROI {worst_roi:+.1f}% mais CLV {worst_clv:+.1f}% > -1% → Maintien."
             )
-        else:
+        elif worst_clv is not None and worst_n_clv >= 15 and worst_clv <= -1.0:
             lines.append(
-                f"⚠️ Alerte {worst_mot} : ROI {worst_roi:+.1f}% ({worst_prof:+.2f} € sur {worst_n}p) → Réentraînement conseillé dans le Labo IA."
+                f"🚨 Règle Unique {worst_mot} : ROI {worst_roi:+.1f}% & CLV {worst_clv:+.1f}% ({worst_n_clv}p) → Recalibrage auto activé cette nuit."
             )
 
     title = f"📊 SMARTSTAKE • RAPPORT HEBDO IA ({week_key})"
