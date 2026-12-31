@@ -84,9 +84,9 @@ def _count_team_appearances(df: pd.DataFrame, team_name: str) -> int:
 
 
 def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = "") -> tuple[pd.DataFrame, str]:
-    # 0. Lecture instantanée du cache persistant frais (< 12h)
+    # 0. Lecture instantanée du cache persistant frais (< 12h) uniquement s'il est assez riche (>= 20 matchs)
     cached_df, cached_lbl = load_cached_df(home_team, away_team, league_hint, max_age_hours=12.0)
-    if not cached_df.empty:
+    if not cached_df.empty and len(cached_df) >= 20:
         return cached_df, cached_lbl
 
     candidates = []
@@ -111,7 +111,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
                     diags.append(f"{src_tag}: {lg_lbl}")
                 continue
 
-            # Unification des variantes de noms (ex: "Cardiff Met" -> "Cardiff Met University") AVANT l'audit
+            # Unification des variantes de noms AVANT l'audit
             unified_df = unify_team_aliases(clean_df, home_team, away_team)
             if isinstance(unified_df, pd.DataFrame) and not unified_df.empty:
                 clean_df = _clean_match_df(unified_df)
@@ -129,7 +129,8 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
                 dated_dfs.append((src_tag, lg_lbl, clean_df))
 
             if rep["valid"]:
-                if src_tag in ("Fédération", "FotMob Global", "OpenFootball/SDB", "Sites Clubs") and rep["score"] >= 85 and len(clean_df) >= 15:
+                # Sortie anticipée uniquement si la source contient déjà un vrai historique (>= 40 matchs)
+                if src_tag in ("Fédération", "FotMob Global", "OpenFootball/SDB", "Sites Clubs") and rep["score"] >= 85 and len(clean_df) >= 40:
                     best_lbl = f"{lg_lbl} ({rep['summary']})"
                     save_cached_df(clean_df, home_team, away_team, league_hint, best_lbl)
                     return clean_df, best_lbl
@@ -139,7 +140,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
             diags.append(f"{src_tag}: err ({e})")
 
     # Si une seule équipe a été trouvée dans les flux partiels, lancer une enquête dédiée sur l'équipe manquante
-    if dated_dfs and not candidates:
+    if dated_dfs and (not candidates or max(c[2] for c in candidates) < 20):
         pool_partial = _clean_match_df(pd.concat([d[2] for d in dated_dfs], ignore_index=True))
         n_h = _count_team_appearances(pool_partial, home_team)
         n_a = _count_team_appearances(pool_partial, away_team)
@@ -156,6 +157,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
                 except Exception:
                     continue
 
+    # Fusion multi-sources pour enrichir le volume de matchs exploitables dans le Labo IA
     if len(dated_dfs) >= 2:
         merged_raw = pd.concat([d[2] for d in dated_dfs], ignore_index=True)
         merged_unified = unify_team_aliases(merged_raw, home_team, away_team)
@@ -167,7 +169,9 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
             merged_df.attrs["quality_summary"] = rep_m["summary"]
             merged_df.attrs["source"] = f"{lbl_m} • {rep_m['summary']}"
             merged_df.attrs["last_date"] = str(merged_df["Date"].iloc[-1])
-            candidates.append((_SOURCE_PRIORITY["Fusion Datée"], rep_m["score"], len(merged_df), merged_df, f"{lbl_m} ({rep_m['summary']})"))
+            max_single = max((c[2] for c in candidates), default=0)
+            prio_m = 5 if len(merged_df) > max_single else _SOURCE_PRIORITY["Fusion Datée"]
+            candidates.append((prio_m, rep_m["score"], len(merged_df), merged_df, f"{lbl_m} ({rep_m['summary']})"))
 
     if candidates:
         candidates.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
@@ -175,7 +179,7 @@ def build_multi_source_csv(home_team: str, away_team: str, league_hint: str = ""
         save_cached_df(best_df, home_team, away_team, league_hint, best_lbl)
         return best_df, best_lbl
 
-    # 4. Filet de sécurité : si toutes les sources externes échouent, sert le cache de secours (< 7 jours)
+    # Filet de sécurité : si toutes les sources externes échouent, sert le cache de secours (< 7 jours)
     stale_df, stale_lbl = load_cached_df(home_team, away_team, league_hint, max_age_hours=168.0)
     if not stale_df.empty:
         _notify_throttled(
