@@ -3,16 +3,16 @@ import hashlib, json
 from pathlib import Path
 import pandas as pd
 import streamlit as st
-from db_io import HTTP_SESS, SUPABASE_ID, SUPABASE_URL, sb_headers
+from db_io import HTTP_SESS, SUPABASE_URL, sb_headers
+from federation_parse import norm_txt
 
 _CACHE_DIR = Path(".cache_matches")
 _SB_PREFIX = "_cache_"
+_SB_TABLE = "smartstake_users"
 
 def _make_cache_key(home_team: str, away_team: str, league_hint: str = "") -> str:
     pair = "|".join(sorted([norm_txt(home_team), norm_txt(away_team)]))
     return hashlib.sha1(f"{pair}::{norm_txt(league_hint)}".encode("utf-8")).hexdigest()[:16]
-
-from federation_parse import norm_txt
 
 def _payload_to_df(payload: dict, max_age_hours: float) -> tuple[pd.DataFrame, str]:
     saved_at = datetime.fromisoformat(str(payload.get("saved_at") or ""))
@@ -65,13 +65,13 @@ def save_cached_df(df: pd.DataFrame, home_team: str, away_team: str, league_hint
             "v4_meta": payload,
         }
         r = HTTP_SESS.post(
-            f"{SUPABASE_URL}/rest/v1/{SUPABASE_ID}?on_conflict=user_id",
+            f"{SUPABASE_URL}/rest/v1/{_SB_TABLE}?on_conflict=user_id",
             headers=sb_headers(),
             json=body,
             timeout=10,
         )
         ok = r.status_code in (200, 201, 204)
-        st.session_state["_last_cache_sb_status"] = "OK" if ok else f"HTTP {r.status_code}: {r.text[:120]}"
+        st.session_state["_last_cache_sb_status"] = "OK" if ok else f"HTTP {r.status_code}"
         return ok
     except Exception as e:
         st.session_state["_last_cache_sb_status"] = str(e)
@@ -88,7 +88,7 @@ def load_cached_df(home_team: str, away_team: str, league_hint: str = "", max_ag
         except Exception:
             pass
     try:
-        url = f"{SUPABASE_URL}/rest/v1/{SUPABASE_ID}?user_id=eq.{_SB_PREFIX}{key}&select=v4_meta"
+        url = f"{SUPABASE_URL}/rest/v1/{_SB_TABLE}?user_id=eq.{_SB_PREFIX}{key}&select=v4_meta"
         r = HTTP_SESS.get(url, headers=sb_headers(), timeout=6)
         if r.status_code == 200 and r.json():
             payload = (r.json()[0] or {}).get("v4_meta")
