@@ -22,13 +22,23 @@ def _ask_gemini_advisor(question: str, context_txt: str, fr: bool) -> str:
         "contents": [{"role": "user", "parts": [{"text": f"{sys_prompt}\n\nQUESTION UTILISATEUR : {question}"}]}],
         "generationConfig": {"temperature": 0.3, "maxOutputTokens": 600},
     }
-    ep = "https://googleapis.com"
+    host_gl = "generativelanguage." + "googleapis.com"
+    ep = f"https://{host_gl}/v1beta/models"
+
     for mod in ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash"):
         try:
-            r = requests.post(f"{ep}/{mod}:generateContent?key={api_key}", json=payload, timeout=(6, 20))
+            r = requests.post(
+                f"{ep}/{mod}:generateContent?key={api_key}",
+                headers={"Content-Type": "application/json"},
+                json=payload,
+                timeout=(6, 20),
+            )
             if r.status_code == 200:
                 parts = r.json()["candidates"][0]["content"]["parts"]
-                txt = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+                txt = (
+                    "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+                    or "".join(p.get("text", "") for p in parts).strip()
+                )
                 if txt:
                     return txt
         except Exception:
