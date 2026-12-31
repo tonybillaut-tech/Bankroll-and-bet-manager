@@ -13,19 +13,21 @@ SKIP_BATCH = {
 
 def _get_submods() -> tuple:
     fn_files = fn_eng = fn_dry = fn_api = fn_qual = None
+    imp_errs = []
     for _, mn, _ in pkgutil.iter_modules(["."]):
         if mn in SKIP_BATCH or not (mn.startswith("check_") or mn.startswith("auto_check")):
             continue
         try:
             mod = importlib.import_module(mn)
+            importlib.reload(mod)
             if not fn_files and hasattr(mod, "check_files_and_modules"): fn_files = getattr(mod, "check_files_and_modules")
             if not fn_eng and hasattr(mod, "check_engines_and_sim"): fn_eng = getattr(mod, "check_engines_and_sim")
             if not fn_dry and hasattr(mod, "run_all_tabs_dryrun"): fn_dry = getattr(mod, "run_all_tabs_dryrun")
             if not fn_api and hasattr(mod, "check_api_keys"): fn_api = getattr(mod, "check_api_keys")
             if not fn_qual and hasattr(mod, "check_dataset_quality_benchmark"): fn_qual = getattr(mod, "check_dataset_quality_benchmark")
-        except Exception:
-            continue
-    return fn_files, fn_eng, fn_dry, fn_api, fn_qual
+        except Exception as e:
+            imp_errs.append(f"{mn}: {e}")
+    return fn_files, fn_eng, fn_dry, fn_api, fn_qual, imp_errs
 
 def render_autocheck_panel(user: str):
     fr = get_lang() == "fr"
@@ -41,9 +43,9 @@ def render_autocheck_panel(user: str):
 
     qual_rows = []
     with st.spinner("Diagnostic en cours..." if fr else "Running diagnostics..."):
-        fn_files, fn_eng, fn_dry, fn_api, fn_qual = _get_submods()
+        fn_files, fn_eng, fn_dry, fn_api, fn_qual, imp_errs = _get_submods()
         db = load_db() or {}
-        checks = []
+        checks = [(f"⚠️ Import {err.split(':')[0]}", False, err) for err in imp_errs]
         for label_err, runner in (
             ("Clés API", lambda: [fn_api(fr)] if fn_api else []),
             ("Fichiers & Modules", lambda: fn_files(fr) if fn_files else []),
