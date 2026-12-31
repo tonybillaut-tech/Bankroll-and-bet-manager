@@ -3,6 +3,7 @@ from forward_tracker import render_forward_scoreboard
 from moteur import CHAMPIONNATS
 from stats_charts import is_panier as _is_panier, source_kind as _source_kind, get_clv as _get_clv, render_bankroll_chart, render_duel_10
 from stats_contrarian import is_contrarian, render_contrarian_section
+from stats_motors_dash import filter_paris_period, render_motors_dashboard
 from stats_tables import TABLE_CSS, render_stats_table
 
 _CODE_TO_LIGUE = {str(next(iter(v))): str(k) for k, v in CHAMPIONNATS.items() if v}
@@ -15,8 +16,9 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
     c_title.markdown(f"### {title}")
     opt_roi, opt_clv = ("📊 Rendement" if fr else "📊 ROI"), ("📈 Clôture" if fr else "📈 CLV")
     use_clv = (c_switch.radio("Indicateur" if fr else "Metric", [opt_roi, opt_clv], horizontal=True, label_visibility="collapsed", key=f"switch_{key_prefix}") == opt_clv)
+    plist = filter_paris_period(plist, fr, key=f"period_{key_prefix}")
     if not plist:
-        st.caption("Aucun pari enregistré." if fr else "No bets recorded."); return
+        st.caption("Aucun pari enregistré sur cette période." if fr else "No bets recorded for this period."); return
 
     gagnes = perdus = remb = encours = 0
     mise_tot = profit_net = best_g = 0.0
@@ -57,6 +59,9 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
     clv_moy = (sum(clv_all) / len(clv_all)) if clv_all else None
     clv_beat = (sum(1 for x in clv_all if x > 0) / len(clv_all) * 100.0) if clv_all else 0.0
 
+    if show_motors:
+        render_motors_dashboard(plist, par_moteur, fr)
+
     r1, r2 = st.columns(2)
     r1.metric("🎯 Réussite" if fr else "🎯 Win Rate", f"{wr:.1f}%", f"{gagnes}{'G' if fr else 'W'}/{perdus}{'P' if fr else 'L'} ({remb})")
     r2.metric("📈 Écart clôture moy." if fr else "📈 Avg CLV", f"{clv_moy:+.2f}%" if clv_moy is not None else "—", f"{len(clv_all)} {'mesurés' if fr else 'tracked'} ({clv_beat:.0f}% > 0)" if clv_all else ("En attente de clôture" if fr else "Pending closing")) if use_clv else r2.metric("📊 Rendement" if fr else "📊 ROI", f"{roi:+.1f}%", f"{profit_net:+.2f} €")
@@ -65,10 +70,9 @@ def _render_block(title: str, plist: list, cap_dep: float, show_motors: bool, fr
     r4.metric("🔥 Série / DD max" if fr else "🔥 Streak / Max DD", f"{serie_max} / -{max_dd_pct:.1f}%", f"{encours} {'en cours' if fr else 'pending'}")
 
     if len(courbe) > 1: render_bankroll_chart(courbe, cap_dep, fr)
-
-    render_stats_table(par_ligue, "Ligue" if fr else "League", use_clv, is_motor=False, fr=fr)
     if show_motors:
         render_stats_table(par_moteur, "Moteur" if fr else "Engine", use_clv, is_motor=True, fr=fr)
+    render_stats_table(par_ligue, "Ligue" if fr else "League", use_clv, is_motor=False, fr=fr)
 
 def render_stats_perso(paris: list, cap_dep: float, fr: bool):
     st.markdown(TABLE_CSS, unsafe_allow_html=True)
