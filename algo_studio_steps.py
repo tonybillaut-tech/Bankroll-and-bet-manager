@@ -24,10 +24,7 @@ def _get_b_options_and_excl(eval_rnd: str, eval_bk: str, eval_csv: str, opt_benc
     if em != eval_bk:
         opts.append(opt_bk)
     opts += [k for k in CHAMPIONNATS.keys() if k not in used_ligs] + [opt_csv]
-    excl_csv = None
-    if em == eval_csv:
-        up_a = st.session_state.get("st_sample_a_csv_up")
-        excl_csv = up_a.name if up_a is not None else st.session_state.get("st_sample_a_csv_bot_sel")
+    excl_csv = (st.session_state.get("st_sample_a_csv_path") or st.session_state.get("st_sample_a_csv_name")) if em == eval_csv else None
     return opts, excl_csv
 
 def render_active_step_box(step: int, is_running: bool, fr: bool) -> dict:
