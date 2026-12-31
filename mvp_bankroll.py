@@ -7,6 +7,7 @@ if st.query_params.get("bg_poll") == "1":
     st.markdown(f'<div id="ss-bg-json">{json.dumps(get_studio_job_snapshot())}</div>', unsafe_allow_html=True)
     st.stop()
 
+from advisor_ui import render_advisor_banner
 from database import load_db, save_db
 from i18n import get_lang, render_lang_selector, t
 from moteur import get_cap
@@ -150,6 +151,7 @@ if is_android and st.query_params.get("gp_tier") in ("pro", "oracle"):
 
 cap, is_pro = get_cap(ud), bool(ud.get("is_pro", False))
 render_user_bar(user, ud, cap, is_pro, lang)
+render_advisor_banner(ud, cap, labels[ci], lang == "fr")
 
 for rs in range(0, len(labels), 3):
     cols = st.columns(3)
@@ -191,3 +193,4 @@ if str(user).lower() == "frexitony":
 
 sync_url_params()
 render_footer()
+
