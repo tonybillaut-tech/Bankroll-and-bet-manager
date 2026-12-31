@@ -1,4 +1,5 @@
 import time
+from auto_retrain_guard import detect_engines_to_retrain
 from auto_train_league import MIN_NEW_MATCHES, get_unseen_split, process_league
 from auto_train_report import KEYS_10, LABELS_10, build_report_and_logs
 from cloud_io import LIGUES, fetch_data, push_sb
@@ -12,12 +13,14 @@ from nightly_ab_sampler import (
 )
 from notifier import notify_nightly_report
 
+
 def _push_live_migrant(pool: list, item, max_size: int, validator) -> list:
     if not validator(item):
         return pool
     if item in pool:
         return [item] + [x for x in pool if x != item]
     return ([item] + pool)[:max_size]
+
 
 def main():
     t0, db = time.time(), load_db()
@@ -62,6 +65,10 @@ def main():
         else []
     )
 
+    engines_to_retrain = detect_engines_to_retrain(db, db["_v4_meta"], notify=True)
+    if engines_to_retrain:
+        print(f"🚨 Règle Unique → Recalibrage forcé : {', '.join(sorted(engines_to_retrain))}", flush=True)
+
     # 1. Tirage nocturne aléatoire A (5 étalons) & B (entraînement mélangé)
     sample_a_codes, sample_b_codes, nightly_seed = pick_nightly_ab_samples(
         list(LIGUES.keys()), db["_v4_meta"].get("_last_sample_a", []), n_sample=5
@@ -96,7 +103,13 @@ def main():
 
             cur_ref_ds = {k: v for k, v in ref_datasets.items() if k != fd}
             cur_ref_dfs = {k: v for k, v in ref_dfs.items() if k != fd}
-            is_locked = not is_sample_a and old.get("trained") and old.get("genesis_genes") and n_new < MIN_NEW_MATCHES
+            is_locked = (
+                not is_sample_a
+                and not engines_to_retrain
+                and old.get("trained")
+                and old.get("genesis_genes")
+                and n_new < MIN_NEW_MATCHES
+            )
 
             if is_locked:
                 ligues_skipped += 1
@@ -200,6 +213,7 @@ def main():
     push_sb(db["_v4_meta"])
     notify_nightly_report(dur_min, ligues_ok, records, top_txt, clv_line=clv_line)
     print(f"🏁 Terminé en {dur_min} min | {records} records | 🛡️ {v9_blocked} V9 bloqués\n{rapport}", flush=True)
+
 
 if __name__ == "__main__":
     main()
