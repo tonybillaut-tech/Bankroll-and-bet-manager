@@ -77,8 +77,9 @@ def load_dataset_df(path: str) -> pd.DataFrame:
         return pd.DataFrame(json.loads(Path(path).read_text(encoding="utf-8")).get("records") or [])
     return pd.read_csv(path, sep=None, engine="python")
 
-def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "st_custom_csv") -> bool:
-    local_ds, sb_err = list_local_datasets()
+def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "st_custom_csv", exclude_item: str = None) -> bool:
+    raw_ds, sb_err = list_local_datasets()
+    local_ds = [(l, p) for l, p in raw_ds if not exclude_item or (p != exclude_item and l.split(" ", 1)[-1] != exclude_item)]
     if not disabled:
         c_lbl, c_ref = st.columns([4, 1], vertical_alignment="center")
         last_w = st.session_state.get("_last_cache_sb_status", "")
@@ -106,6 +107,9 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
 
     up = st.file_uploader("Ou importer un fichier (.csv)" if fr else "Or upload a file (.csv)", type=["csv"], key=f"{prefix}_up", disabled=disabled)
     if up is not None:
+        if exclude_item and up.name == exclude_item:
+            st.warning("⚠️ Ce fichier est déjà utilisé en Échantillon A." if fr else "⚠️ File already used in Sample A.")
+            return False
         try:
             df_c = pd.read_csv(up, sep=None, engine="python")
             st.session_state[f"{prefix}_df"], st.session_state[f"{prefix}_name"] = df_c, up.name
