@@ -1,3 +1,4 @@
+from datetime import datetime
 import json, os
 from pathlib import Path
 import pandas as pd
@@ -5,6 +6,13 @@ import streamlit as st
 from db_io import HTTP_SESS, SUPABASE_URL, sb_headers
 
 _SB_TABLE = "smartstake_users"
+
+def _fmt_ts(iso_or_epoch) -> str:
+    try:
+        dt = datetime.fromtimestamp(float(iso_or_epoch)) if isinstance(iso_or_epoch, (int, float)) else datetime.fromisoformat(str(iso_or_epoch))
+        return dt.strftime("%d/%m %H:%M")
+    except Exception:
+        return ""
 
 @st.cache_data(ttl=60, show_spinner=False)
 def _fetch_sb_cache_index() -> tuple[list[tuple[str, str, str]], str]:
@@ -17,7 +25,9 @@ def _fetch_sb_cache_index() -> tuple[list[tuple[str, str, str]], str]:
         for row in r.json() or []:
             meta = row.get("v4_meta") if isinstance(row, dict) else None
             if isinstance(meta, dict) and len(meta.get("records") or []) >= 6:
-                lbl = f"☁️ {meta.get('label', row.get('user_id'))} ({len(meta['records'])}m)"
+                ts_s = _fmt_ts(meta.get("saved_at"))
+                tag_ts = f" • {ts_s}" if ts_s else ""
+                lbl = f"☁️ {meta.get('label', row.get('user_id'))} ({len(meta['records'])}m{tag_ts})"
                 out.append((lbl, f"sb:{row['user_id']}", str(meta.get("saved_at") or "")))
     except Exception as e:
         return [], str(e)
@@ -34,7 +44,9 @@ def list_local_datasets() -> tuple[list[tuple[str, str]], str]:
                 if len(recs) >= 6:
                     raw_l = str(p.get("label") or fp.stem)
                     seen_lbl.add(raw_l)
-                    found.append((f"🗄️ {raw_l} ({len(recs)}m)", str(fp)))
+                    ts_s = _fmt_ts(p.get("saved_at") or fp.stat().st_mtime)
+                    tag_ts = f" • {ts_s}" if ts_s else ""
+                    found.append((f"🗄️ {raw_l} ({len(recs)}m{tag_ts})", str(fp)))
             except Exception:
                 pass
     sb_items, sb_err = _fetch_sb_cache_index()
@@ -67,7 +79,9 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
     local_ds, sb_err = list_local_datasets()
     if not disabled:
         c_lbl, c_ref = st.columns([4, 1], vertical_alignment="center")
-        c_lbl.caption(f"📚 **{len(local_ds)}** fichier(s) détecté(s)" + (f" • ⚠️ {sb_err}" if sb_err else ""))
+        last_w = st.session_state.get("_last_cache_sb_status", "")
+        w_info = f" • Sync: {last_w}" if last_w and last_w != "OK" else ""
+        c_lbl.caption(f"📚 **{len(local_ds)}** fichier(s)" + (f" • ⚠️ {sb_err}" if sb_err else w_info))
         if c_ref.button("🔄", key=f"{prefix}_refresh", help="Actualiser la liste", use_container_width=True):
             _fetch_sb_cache_index.clear()
             st.rerun()
