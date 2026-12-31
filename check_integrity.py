@@ -9,6 +9,9 @@ def check_files_and_modules(fr: bool) -> list:
         ("ana_draft.py", ("def save_ana_draft", "def restore_ana_draft_if_needed", "def clear_ana_draft")),
         ("ana_ui.py", ("def inject_analyse_css", "def format_match_summary", "def render_match_banner")),
         ("onglets/analyse.py", ("render_ana_step1_match(", "render_ana_step2_odds(", "render_ana_step3_verdict(", "render_ocr_box(")),
+        ("algo_studio_loader.py", ("def list_local_datasets", "def load_dataset_df", "def render_csv_and_bot_loader")),
+        ("algo_studio_steps.py", ("def pick_no_kb", "def render_active_step_box", "st_sample_a_csv")),
+        ("algo_studio_bg.py", ("def launch_studio_job", "def finalize_studio_job_if_done", "st_eval_is_csv_a")),
         ("bt_tournoi.py", ("def render_tournoi", "render_tr_step1_models(", "render_tr_step3_results(")),
         ("bt_tournoi_wizard.py", ("def render_tr_step1_models", "def render_tr_step2_arena", "def render_tr_step3_results")),
         ("moteur_fetch.py", ("def fetch_csv_tier", "def fetch_fd_live", "def attach_csv_odds")),
@@ -53,6 +56,7 @@ def check_files_and_modules(fr: bool) -> list:
     core_mods = (
         "hof_view", "stats_perso", "stats_contrarian", "stats_tables",
         "onglets.panier.calculs", "onglets.panier.composants", "onglets.panier.combo",
+        "algo_studio_loader", "algo_studio_steps", "algo_studio_bg",
         "ana_bet_io", "ana_blocks", "ana_view", "ana_refine", "ana_wizard", "ana_draft", "ana_ui",
         "bt_tournoi", "bt_tournoi_wizard", "moteur_fetch",
         "club_site_bot", "federation_bot", "federation_parse",
