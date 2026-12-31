@@ -1,6 +1,9 @@
 from datetime import datetime, timedelta
-import pandas as pd
+import html
 import streamlit as st
+
+_PALETTE = ("#10b981", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#f97316", "#84cc16")
+
 
 def filter_paris_period(plist: list, fr: bool, key: str = "stats_period") -> list:
     if not plist:
@@ -21,6 +24,62 @@ def filter_paris_period(plist: list, fr: bool, key: str = "stats_period") -> lis
         cutoff = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
         return [p for p in plist if str(p.get("Date") or p.get("Kickoff") or "9999")[:10] >= cutoff]
     return plist
+
+
+def _render_motors_svg_chart(rows: list[dict], motors: list[str], fr: bool):
+    w, h, pad_l, pad_r, pad_y = 600, 175, 42, 14, 18
+    all_vals = [float(r[m]) for r in rows for m in motors] + [0.0]
+    vmin, vmax = min(all_vals), max(all_vals)
+    span = (vmax - vmin) or 1.0
+    n = max(1, len(rows) - 1)
+
+    def _xy(i: int, v: float) -> tuple[float, float]:
+        x = pad_l + (i / n) * (w - pad_l - pad_r)
+        y = h - pad_y - ((v - vmin) / span) * (h - 2 * pad_y)
+        return round(x, 1), round(y, 1)
+
+    _, y_zero = _xy(0, 0.0)
+    _, y_max = _xy(0, vmax)
+    _, y_min = _xy(0, vmin)
+
+    polylines, legend_items = [], []
+    for idx, mot in enumerate(motors):
+        col = _PALETTE[idx % len(_PALETTE)]
+        pts = [_xy(i, float(r[mot])) for i, r in enumerate(rows)]
+        poly_str = " ".join(f"{x},{y}" for x, y in pts)
+        last_val = float(rows[-1][mot])
+        polylines.append(
+            f'<polyline points="{poly_str}" fill="none" stroke="{col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+            f'<circle cx="{pts[-1][0]}" cy="{pts[-1][1]}" r="3.5" fill="{col}"/>'
+        )
+        safe_m = html.escape(str(mot))
+        val_col = "#10b981" if last_val > 0 else ("#ef4444" if last_val < 0 else "#94a3b8")
+        legend_items.append(
+            f'<span style="display:inline-flex;align-items:center;gap:5px;background:rgba(30,41,59,0.85);padding:3px 8px;border-radius:6px;font-size:11px;line-height:1.3;color:#e2e8f0;">'
+            f'<span style="width:8px;height:8px;border-radius:50%;background:{col};flex-shrink:0;"></span>'
+            f'<span>{safe_m}</span>'
+            f'<b style="color:{val_col};">{last_val:+.2f}€</b>'
+            f'</span>'
+        )
+
+    title = "📈 Évolution du Profit Net (€) par Moteur IA" if fr else "📈 Net Profit (€) Curve by AI Engine"
+    svg_html = f"""
+    <div style="display:block;width:100%;box-sizing:border-box;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.18);border-radius:10px;padding:10px 10px 10px 10px;margin:8px 0 18px 0;clear:both;">
+      <div style="font-size:12px;font-weight:600;color:#cbd5e1;margin-bottom:6px;">{title}</div>
+      <svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;max-height:165px;display:block;overflow:hidden;">
+        <line x1="{pad_l}" y1="{y_zero}" x2="{w - pad_r}" y2="{y_zero}" stroke="rgba(148,163,184,0.55)" stroke-width="1.2" stroke-dasharray="4,4"/>
+        <text x="2" y="{y_max + 4}" fill="#64748b" font-size="10" font-family="sans-serif">{vmax:+.1f}€</text>
+        <text x="2" y="{y_zero + 3}" fill="#94a3b8" font-size="10" font-family="sans-serif">0€</text>
+        <text x="2" y="{y_min + 2}" fill="#64748b" font-size="10" font-family="sans-serif">{vmin:+.1f}€</text>
+        {''.join(polylines)}
+      </svg>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+        {''.join(legend_items)}
+      </div>
+    </div>
+    """
+    st.markdown(svg_html, unsafe_allow_html=True)
+
 
 def render_motors_dashboard(plist: list, par_moteur: dict, fr: bool):
     settled = []
@@ -51,7 +110,6 @@ def render_motors_dashboard(plist: list, par_moteur: dict, fr: bool):
                 f"🏆 **Top Engine: {best_mot}** → ROI **{best_roi:+.1f}%** (`{best_prof:+.2f} €` over {best_n} bets • {best_wr:.0f}% win rate)"
             )
 
-        # Règle Unique harmonisée : >= 15 paris avec CLV mesuré, ROI <= -8.0% ET CLV moyen <= -1.0%
         if len(ranked) > 1 and worst_n >= 15 and worst_roi <= -8.0:
             w_clvs = (par_moteur.get(worst_mot, {}).get("CLV") or [])[-25:]
             n_clv = len(w_clvs)
@@ -89,5 +147,5 @@ def render_motors_dashboard(plist: list, par_moteur: dict, fr: bool):
             if mot in cum:
                 cum[mot] = round(cum[mot] + (mise * (cote - 1.0) if ("✅" in st_p or "Gagné" in st_p) else -mise), 2)
                 rows.append(dict(cum))
-        st.caption("📈 **Évolution du Profit Net (€) par Moteur IA**" if fr else "📈 **Net Profit (€) Curve by AI Engine**")
-        st.line_chart(pd.DataFrame(rows), height=210, use_container_width=True)
+        _render_motors_svg_chart(rows, motors, fr)
+
