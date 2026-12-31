@@ -2,6 +2,7 @@ import streamlit as st
 from database import load_db, save_db
 from bk_view import render_bk_table
 from i18n import get_lang
+from moteur import get_cap
 
 def _get_uid(db):
     if isinstance(db, dict):
@@ -85,6 +86,7 @@ def render_bankroll(user_data, db, capital_actuel):
     u_fresh = fresh_db.get(uid, user_data) if (uid and isinstance(fresh_db.get(uid), dict)) else (user_data if isinstance(user_data, dict) else {})
     cap_depart = float(u_fresh.get("capital_depart") or 20.0)
     paris = u_fresh.get("paris") if isinstance(u_fresh.get("paris"), list) else []
+    cap_live = get_cap(u_fresh) if isinstance(u_fresh, dict) else float(capital_actuel)
 
     gains_potentiels = mises_en_cours = 0.0
     for p in paris:
@@ -96,18 +98,18 @@ def render_bankroll(user_data, db, capital_actuel):
 
     st.metric(
         "💰 Montant du Capital" if fr else "💰 Current Bankroll",
-        f"{capital_actuel:.2f} €",
-        delta=f"{round(capital_actuel - cap_depart, 2):+.2f} € {'vs départ' if fr else 'vs start'} ({cap_depart:.2f} €)",
+        f"{cap_live:.2f} €",
+        delta=f"{round(cap_live - cap_depart, 2):+.2f} € {'vs départ' if fr else 'vs start'} ({cap_depart:.2f} €)",
     )
     c1, c2 = st.columns(2)
     c1.metric(
         "📈 Si gain(s)" if fr else "📈 If won",
-        f"{round(capital_actuel + gains_potentiels, 2):.2f} €",
+        f"{round(cap_live + gains_potentiels, 2):.2f} €",
         delta=f"+{gains_potentiels:.2f} €" if mises_en_cours > 0 else ("Aucun pari en cours" if fr else "No pending bets"),
     )
     c2.metric(
         "📉 Si perte(s)" if fr else "📉 If lost",
-        f"{round(capital_actuel, 2):.2f} €",
+        f"{round(cap_live, 2):.2f} €",
         delta=f"-{mises_en_cours:.2f} € {'engagés' if fr else 'at risk'}" if mises_en_cours > 0 else ("0.00 € en jeu" if fr else "0.00 € at risk"),
         delta_color="inverse" if mises_en_cours > 0 else "off",
     )
@@ -149,26 +151,35 @@ def render_bankroll(user_data, db, capital_actuel):
             st.rerun()
 
     with st.expander("⚙️ Modifier le Capital ou le Risque précis" if fr else "⚙️ Edit Bankroll or Exact Risk", expanded=False):
-        nouveau_solde = st.number_input("Nouveau solde du Capital (€)" if fr else "New Bankroll balance (€)", 0.50, 100000.0, round(float(capital_actuel), 2), step=0.01, key="in_bk_act")
+        nouveau_depart = st.number_input("Capital de départ (€)" if fr else "Starting Bankroll (€)", 0.50, 100000.0, round(float(cap_depart), 2), step=0.01, key="in_bk_dep")
+        nouveau_solde = st.number_input("Solde actuel du Capital (€)" if fr else "Current Bankroll balance (€)", 0.50, 100000.0, round(float(cap_live), 2), step=0.01, key="in_bk_act")
         r_custom = st.number_input("Risque max personnalisé (%)" if fr else "Custom max risk (%)", 1.0, 10.0, round(float(r_cur), 1), step=0.5, key="in_bk_rsk")
         if st.button("💾 Enregistrer ces paramètres" if fr else "💾 Save settings", type="primary", use_container_width=True, key="btn_save_bk_params"):
             if not uid:
                 st.error("⚠️ Utilisateur non identifié : impossible de sauvegarder." if fr else "⚠️ User not identified: cannot save.")
             else:
+                dep_val = round(float(nouveau_depart), 2)
                 solde_val = round(float(nouveau_solde), 2)
-                new_cap_dep = max(0.0, round(cap_depart + (solde_val - float(capital_actuel)), 2))
+                net_paris = round(cap_live - cap_depart, 2)
+                if abs(dep_val - round(cap_depart, 2)) >= 0.01:
+                    new_cap_dep = dep_val
+                    final_solde = round(max(0.0, dep_val + net_paris), 2)
+                else:
+                    new_cap_dep = max(0.0, round(solde_val - net_paris, 2))
+                    final_solde = solde_val
                 u_fresh["capital_depart"] = new_cap_dep
-                u_fresh["capital"] = solde_val
-                u_fresh["bankroll"] = solde_val
+                u_fresh["capital"] = final_solde
+                u_fresh["bankroll"] = final_solde
                 u_fresh["risque_max"] = float(r_custom)
                 st.session_state["risque_max"] = float(r_custom)
+                st.session_state.pop("in_bk_dep", None)
                 st.session_state.pop("in_bk_act", None)
                 fresh_db[uid] = u_fresh
                 save_db(fresh_db)
                 st.session_state["flash_msg"] = (
-                    f"💾 Paramètres enregistrés ({solde_val:.2f} € • Risque {float(r_custom):.1f} %)"
+                    f"💾 Paramètres enregistrés (Départ {new_cap_dep:.2f} € • Actuel {final_solde:.2f} € • Risque {float(r_custom):.1f} %)"
                     if fr else
-                    f"💾 Settings saved ({solde_val:.2f} € • Risk {float(r_custom):.1f}%)"
+                    f"💾 Settings saved (Start {new_cap_dep:.2f} € • Current {final_solde:.2f} € • Risk {float(r_custom):.1f}%)"
                 )
                 st.rerun()
 
@@ -190,4 +201,3 @@ def selftest(db: dict, user: str, fr: bool):
     new_dep = max(0.0, round(cap_dep - 0.01, 2))
     ok = bool(uid) and (new_dep >= 0.0) and (1.0 <= r_cur <= 10.0)
     return ("💰 SelfTest Capital" if fr else "💰 Bankroll SelfTest", ok, f"UID: {uid or 'KO'} • Risque {r_cur:.1f}% OK")
-                
