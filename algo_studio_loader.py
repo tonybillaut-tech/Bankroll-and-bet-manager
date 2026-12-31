@@ -6,6 +6,7 @@ import streamlit as st
 from db_io import HTTP_SESS, SUPABASE_URL, sb_headers
 
 _SB_TABLE = "smartstake_users"
+_MIN_RECORDS = 20
 
 def _fmt_ts(iso_or_epoch) -> str:
     try:
@@ -24,7 +25,7 @@ def _fetch_sb_cache_index() -> tuple[list[tuple[str, str, str]], str]:
             return [], f"SB HTTP {r.status_code}"
         for row in r.json() or []:
             meta = row.get("v4_meta") if isinstance(row, dict) else None
-            if isinstance(meta, dict) and len(meta.get("records") or []) >= 6:
+            if isinstance(meta, dict) and len(meta.get("records") or []) >= _MIN_RECORDS:
                 ts_s = _fmt_ts(meta.get("saved_at"))
                 tag_ts = f" • {ts_s}" if ts_s else ""
                 lbl = f"☁️ {meta.get('label', row.get('user_id'))} ({len(meta['records'])}m{tag_ts})"
@@ -41,7 +42,7 @@ def list_local_datasets() -> tuple[list[tuple[str, str]], str]:
             try:
                 p = json.loads(fp.read_text(encoding="utf-8"))
                 recs = p.get("records") or []
-                if len(recs) >= 6:
+                if len(recs) >= _MIN_RECORDS:
                     raw_l = str(p.get("label") or fp.stem)
                     seen_lbl.add(raw_l)
                     ts_s = _fmt_ts(p.get("saved_at") or fp.stat().st_mtime)
@@ -59,6 +60,13 @@ def list_local_datasets() -> tuple[list[tuple[str, str]], str]:
             for fn in os.listdir(d):
                 full = os.path.join(d, fn)
                 if fn.lower().endswith(".csv") and os.path.isfile(full) and os.path.getsize(full) > 20:
+                    try:
+                        with open(full, "r", encoding="utf-8", errors="ignore") as f_chk:
+                            n_lines = sum(1 for _ in f_chk) - 1
+                        if n_lines < _MIN_RECORDS:
+                            continue
+                    except Exception:
+                        pass
                     found.append((f"📄 {fn if d == '.' else d + '/' + fn}", full))
     return found, sb_err
 
@@ -84,7 +92,7 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
         c_lbl, c_ref = st.columns([4, 1], vertical_alignment="center")
         last_w = st.session_state.get("_last_cache_sb_status", "")
         w_info = f" • Sync: {last_w}" if last_w and last_w != "OK" else ""
-        c_lbl.caption(f"📚 **{len(local_ds)}** fichier(s)" + (f" • ⚠️ {sb_err}" if sb_err else w_info))
+        c_lbl.caption(f"📚 **{len(local_ds)}** fichier(s) valides (≥{_MIN_RECORDS}m)" + (f" • ⚠️ {sb_err}" if sb_err else w_info))
         if c_ref.button("🔄", key=f"{prefix}_refresh", help="Actualiser la liste", use_container_width=True):
             _fetch_sb_cache_index.clear()
             st.rerun()
@@ -112,6 +120,9 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
             return False
         try:
             df_c = pd.read_csv(up, sep=None, engine="python")
+            if len(df_c) < _MIN_RECORDS:
+                st.warning(f"⚠️ Fichier trop court ({len(df_c)} matchs, minimum {_MIN_RECORDS} requis)." if fr else f"⚠️ File too short ({len(df_c)} matches, minimum {_MIN_RECORDS} required).")
+                return False
             st.session_state[f"{prefix}_df"], st.session_state[f"{prefix}_name"] = df_c, up.name
             st.session_state.pop(f"{prefix}_path", None)
             st.session_state.pop(f"{prefix}_loaded", None)
@@ -120,7 +131,10 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
             st.error(f"Erreur CSV : {e}"); return False
 
     cur_df, cur_nm = st.session_state.get(f"{prefix}_df"), st.session_state.get(f"{prefix}_name", "")
-    if isinstance(cur_df, pd.DataFrame) and not cur_df.empty:
+    if isinstance(cur_df, pd.DataFrame) and len(cur_df) >= _MIN_RECORDS:
         st.caption(f"✅ **{cur_nm}** sélectionné ({len(cur_df)} matchs)")
         return True
+    elif isinstance(cur_df, pd.DataFrame) and not cur_df.empty:
+        st.session_state.pop(f"{prefix}_df", None)
+        st.session_state.pop(f"{prefix}_name", None)
     return False
