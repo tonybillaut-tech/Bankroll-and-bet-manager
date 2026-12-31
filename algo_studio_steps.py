@@ -1,7 +1,25 @@
+import os
 import pandas as pd
 import streamlit as st
 from moteur import CHAMPIONNATS
 from sportsdb_bot import auto_fetch_sportsdb_df
+
+def _list_local_csvs() -> list[tuple[str, str]]:
+    found = []
+    for folder in (".", "data", "csv", "exports", "output", "cache"):
+        if not os.path.isdir(folder):
+            continue
+        try:
+            for fn in os.listdir(folder):
+                if fn.lower().endswith(".csv"):
+                    full = os.path.join(folder, fn)
+                    if os.path.isfile(full) and os.path.getsize(full) > 20:
+                        lbl = fn if folder == "." else f"{folder}/{fn}"
+                        found.append((lbl, full, os.path.getmtime(full)))
+        except Exception:
+            pass
+    found.sort(key=lambda x: x[2], reverse=True)
+    return [(lbl, path) for lbl, path, _ in found]
 
 def pick_no_kb(titre: str, opts: list, key: str, disabled: bool = False) -> str:
     if key not in st.session_state or st.session_state[key] not in opts:
@@ -19,11 +37,28 @@ def pick_no_kb(titre: str, opts: list, key: str, disabled: bool = False) -> str:
     return st.session_state[key]
 
 def _render_csv_and_bot_loader(disabled: bool, fr: bool, prefix: str = "st_custom_csv") -> bool:
+    local_csvs = _list_local_csvs()
+    if local_csvs and not disabled:
+        none_lbl = "— Aucun CSV serveur sélectionné —" if fr else "— No server CSV selected —"
+        opts_map = {lbl: path for lbl, path in local_csvs}
+        sel_lbl = pick_no_kb("🗂️ CSV générés sur le serveur" if fr else "🗂️ Server generated CSVs", [none_lbl] + list(opts_map.keys()), f"{prefix}_srv_sel", disabled=disabled)
+        if sel_lbl != none_lbl and st.session_state.get(f"{prefix}_loaded_srv") != sel_lbl:
+            try:
+                df_srv = pd.read_csv(opts_map[sel_lbl], sep=None, engine="python")
+                if not df_srv.empty:
+                    st.session_state[f"{prefix}_df"] = df_srv
+                    st.session_state[f"{prefix}_name"] = os.path.basename(opts_map[sel_lbl])
+                    st.session_state[f"{prefix}_loaded_srv"] = sel_lbl
+                    st.rerun()
+            except Exception as e:
+                st.error(f"Erreur lecture CSV serveur : {e}")
+
     up_csv = st.file_uploader("Importer un historique (.csv)" if fr else "Upload history (.csv)", type=["csv"], key=f"{prefix}_uploader", disabled=disabled)
     if up_csv is not None:
         try:
             df_csv = pd.read_csv(up_csv, sep=None, engine="python")
             st.session_state[f"{prefix}_df"], st.session_state[f"{prefix}_name"] = df_csv, up_csv.name
+            st.session_state.pop(f"{prefix}_loaded_srv", None)
             return len(df_csv) > 0
         except Exception as e:
             st.error(f"Erreur CSV : {e}"); return False
@@ -37,6 +72,7 @@ def _render_csv_and_bot_loader(disabled: bool, fr: bool, prefix: str = "st_custo
                 df_bot, lg_bot = auto_fetch_sportsdb_df(t1, t2)
                 if not df_bot.empty:
                     st.session_state[f"{prefix}_df"], st.session_state[f"{prefix}_name"] = df_bot, f"Bot_{lg_bot}.csv"
+                    st.session_state.pop(f"{prefix}_loaded_srv", None)
                     st.rerun()
                 st.warning("Aucun historique trouvé." if fr else "No match history found.")
 
