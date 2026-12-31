@@ -3,28 +3,59 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 from csv_builder_bot import build_multi_source_csv
+from db_io import HTTP_SESS, SUPABASE_ID, SUPABASE_URL, sb_headers
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _fetch_sb_cache_index() -> list[tuple[str, str, str]]:
+    out = []
+    try:
+        url = f"{SUPABASE_URL}/rest/v1/{SUPABASE_ID}?user_id=like._cache_*&select=user_id,v4_meta"
+        r = HTTP_SESS.get(url, headers=sb_headers(), timeout=8)
+        if r.status_code == 200:
+            for row in r.json() or []:
+                meta = row.get("v4_meta") if isinstance(row, dict) else None
+                if isinstance(meta, dict) and len(meta.get("records") or []) >= 6:
+                    lbl = f"☁️ {meta.get('label', row.get('user_id'))} ({len(meta['records'])}m)"
+                    out.append((lbl, f"sb:{row['user_id']}", str(meta.get("saved_at") or "")))
+    except Exception:
+        pass
+    out.sort(key=lambda x: x[2], reverse=True)
+    return [(l, p) for l, p, _ in out]
 
 def list_local_datasets() -> list[tuple[str, str]]:
-    found = []
+    found, seen_lbl = [], set()
     if Path(".cache_matches").is_dir():
-        for fp in Path(".cache_matches").glob("*.json"):
+        for fp in sorted(Path(".cache_matches").glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
             try:
                 p = json.loads(fp.read_text(encoding="utf-8"))
                 recs = p.get("records") or []
                 if len(recs) >= 6:
-                    found.append((f"🗄️ {p.get('label', fp.stem)} ({len(recs)}m)", str(fp), fp.stat().st_mtime))
+                    raw_l = str(p.get("label") or fp.stem)
+                    seen_lbl.add(raw_l)
+                    found.append((f"🗄️ {raw_l} ({len(recs)}m)", str(fp)))
             except Exception:
                 pass
+    for lbl, sb_ref in _fetch_sb_cache_index():
+        raw_l = lbl.split(" ", 1)[-1].rsplit(" (", 1)[0]
+        if raw_l not in seen_lbl:
+            found.append((lbl, sb_ref))
     for d in (".", "data", "csv", "exports", "cache"):
         if os.path.isdir(d):
             for fn in os.listdir(d):
                 full = os.path.join(d, fn)
                 if fn.lower().endswith(".csv") and os.path.isfile(full) and os.path.getsize(full) > 20:
-                    found.append((f"📄 {fn if d == '.' else d + '/' + fn}", full, os.path.getmtime(full)))
-    found.sort(key=lambda x: x[2], reverse=True)
-    return [(l, p) for l, p, _ in found]
+                    found.append((f"📄 {fn if d == '.' else d + '/' + fn}", full))
+    return found
 
 def load_dataset_df(path: str) -> pd.DataFrame:
+    if path.startswith("sb:"):
+        uid = path[3:]
+        url = f"{SUPABASE_URL}/rest/v1/{SUPABASE_ID}?user_id=eq.{uid}&select=v4_meta"
+        r = HTTP_SESS.get(url, headers=sb_headers(), timeout=8)
+        if r.status_code == 200 and r.json():
+            meta = (r.json()[0] or {}).get("v4_meta") or {}
+            return pd.DataFrame(meta.get("records") or [])
+        return pd.DataFrame()
     if path.lower().endswith(".json"):
         return pd.DataFrame(json.loads(Path(path).read_text(encoding="utf-8")).get("records") or [])
     return pd.read_csv(path, sep=None, engine="python")
@@ -34,7 +65,7 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
     if local_ds and not disabled:
         none_lbl = "— Aucun historique serveur —" if fr else "— No server dataset —"
         omap = dict(local_ds)
-        sel = pick_fn("🗂️ Historiques serveur" if fr else "🗂️ Server datasets", [none_lbl] + list(omap), f"{prefix}_srv", disabled=disabled)
+        sel = pick_fn("🗂️ Historiques serveur / Cloud" if fr else "🗂️ Server / Cloud datasets", [none_lbl] + list(omap), f"{prefix}_srv", disabled=disabled)
         if sel != none_lbl and st.session_state.get(f"{prefix}_loaded") != sel:
             try:
                 df_s = load_dataset_df(omap[sel])
@@ -65,6 +96,7 @@ def render_csv_and_bot_loader(disabled: bool, fr: bool, pick_fn, prefix: str = "
                 if not df_b.empty:
                     st.session_state[f"{prefix}_df"], st.session_state[f"{prefix}_name"] = df_b, f"Bot_{lg_b}.csv"
                     st.session_state.pop(f"{prefix}_loaded", None)
+                    _fetch_sb_cache_index.clear()
                     st.rerun()
                 st.warning(f"Aucun historique trouvé ({lg_b})." if fr else f"No history found ({lg_b}).")
 
