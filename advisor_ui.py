@@ -1,24 +1,60 @@
+import html
 import re
 import requests
 import streamlit as st
 from advisor_context import build_advisor_context
 
 
-def _sanitize_advisor_md(text: str) -> str:
-    """Empêche Streamlit d'interpréter les symboles $ comme du LaTeX et nettoie le texte."""
+def _render_advisor_html_box(text: str) -> str:
+    """Convertit le texte du conseiller en HTML propre sans aucun parseur KaTeX/LaTeX."""
     if not text:
         return ""
-    # Échappe tout symbole dollar pour bloquer le rendu KaTeX/LaTeX de Streamlit
-    cleaned = text.replace("\\$", "$").replace("$", "\\$")
-    # Normalise les espaces multiples sans casser les retours à la ligne Markdown
-    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-    return cleaned.strip()
+    # 1. Échappement HTML strict (neutralise tout script ou balise accidentelle)
+    safe = html.escape(text.strip())
+    # 2. Restaure le gras Markdown (**texte**) en <strong>
+    safe = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
+    # 3. Formate les puces (* ou -) en liste HTML lisible
+    lines = safe.splitlines()
+    out_lines = []
+    in_list = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith(("* ", "- ", "• ")):
+            if not in_list:
+                out_lines.append("<ul style='margin: 0.4rem 0 0.6rem 1.1rem; padding: 0;'>")
+                in_list = True
+            item = stripped[2:].strip()
+            out_lines.append(f"<li style='margin-bottom: 0.35rem;'>{item}</li>")
+        else:
+            if in_list:
+                out_lines.append("</ul>")
+                in_list = False
+            if stripped:
+                out_lines.append(f"<p style='margin: 0.35rem 0;'>{stripped}</p>")
+    if in_list:
+        out_lines.append("</ul>")
+
+    body_html = "".join(out_lines)
+    return (
+        "<div style='"
+        "background-color: rgba(28, 131, 225, 0.12); "
+        "border: 1px solid rgba(28, 131, 225, 0.28); "
+        "border-radius: 0.5rem; "
+        "padding: 0.9rem 1rem; "
+        "margin-bottom: 2.2rem; "
+        "color: inherit; "
+        "font-size: 0.94rem; "
+        "line-height: 1.5; "
+        "overflow-wrap: break-word; "
+        "word-break: break-word;"
+        f"'>{body_html}</div>"
+    )
 
 
 def _ask_gemini_advisor(question: str, context_txt: str, fr: bool) -> str:
     api_key = str(st.secrets.get("GEMINI_API_KEY", "")).strip().strip('"').strip("'")
     if not api_key:
-        return "⚠️ Clé `GEMINI_API_KEY` manquante dans Streamlit Secrets."
+        return "⚠️ Clé GEMINI_API_KEY manquante dans Streamlit Secrets."
 
     sys_prompt = (
         "Tu es le Conseiller Quantitatif officiel de l'application SmartStake. "
@@ -26,8 +62,8 @@ def _ask_gemini_advisor(question: str, context_txt: str, fr: bool) -> str:
         "gestion stricte de bankroll (1% à 3% par pari), exigence d'un Edge positif (≥ +5%), "
         "priorité au CLV (Closing Line Value) plutôt qu'aux résultats court terme, "
         "et application de la Règle Unique (recalibrer un moteur uniquement si ≥ 15 paris avec CLV, ROI ≤ -8% ET CLV ≤ -1%). "
-        "RÈGLE DE FORMATAGE STRICTE : N'utilise JAMAIS le symbole dollar ($) ni aucune balise LaTeX. "
-        "Exprime tous les montants uniquement avec le symbole € ou EUR (ex: 0.09 € à 0.27 €). "
+        "RÈGLE DE FORMATAGE STRICTE : N'utilise JAMAIS de notation mathématique LaTeX, ni $, ni ^, ni accolades {}. "
+        "Écris uniquement en texte naturel simple (ex: 0.09 € à 0.27 €, ROI -54%). "
         "Sois direct, bienveillant, chiffré et concis (maximum 150 mots, listes à puces courtes, phrases complètes). "
         f"Réponds en {'français' if fr else 'anglais'}.\n\n"
         f"DONNÉES TEMPS RÉEL DE L'UTILISATEUR :\n{context_txt}"
@@ -55,7 +91,7 @@ def _ask_gemini_advisor(question: str, context_txt: str, fr: bool) -> str:
                     or "".join(p.get("text", "") for p in parts).strip()
                 )
                 if txt:
-                    return _sanitize_advisor_md(txt)
+                    return txt
         except Exception:
             continue
     return "⚠️ Le conseiller est temporairement indisponible. Réessaie dans quelques secondes."
@@ -73,16 +109,7 @@ def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool
         return
 
     st.markdown(
-        """
-        <style>
-        [data-testid='InputInstructions'] { display: none !important; }
-        [data-testid='stExpander'] [data-testid='stAlert'] {
-            overflow-wrap: break-word !important;
-            word-break: break-word !important;
-            margin-bottom: 2.2rem !important;
-        }
-        </style>
-        """,
+        "<style>[data-testid='InputInstructions'] { display: none !important; }</style>",
         unsafe_allow_html=True,
     )
 
@@ -128,4 +155,4 @@ def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool
 
         if st.session_state.get("_advisor_last_a"):
             st.caption(f"**Q :** {st.session_state.get('_advisor_last_q', '')}")
-            st.info(_sanitize_advisor_md(st.session_state["_advisor_last_a"]))
+            st.markdown(_render_advisor_html_box(st.session_state["_advisor_last_a"]), unsafe_allow_html=True)
