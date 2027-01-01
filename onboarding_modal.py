@@ -55,13 +55,29 @@ def render_onboarding_modal(
         st.progress(step / 3, text=f"Étape {step}/3" if fr else f"Step {step}/3")
 
         if step == 1:
-            badge = "🤖 Android (Google Play)" if is_android else ("🌐 Web" if fr else "🌐 Web")
+            badge = "🤖 Android (Google Play)" if is_android else "🌐 Web"
             st.subheader(f"Salut {username} 👋" if fr else f"Hey {username} 👋")
             st.caption(f"Plateforme : **{badge}**" if fr else f"Platform: **{badge}**")
-            st.markdown("SmartStake repère les cotes **EV+** en comparant les bookmakers à **Pinnacle**." if fr else "SmartStake spots **EV+** odds by comparing bookmakers against **Pinnacle**.")
-            st.info("Outil statistique d'aide à la décision : ne mise jamais plus que ce que tu es prêt à perdre." if fr else "Statistical decision-support tool: never stake more than you can afford to lose.")
-            if telegram_channel_url:
-                st.markdown(f"📲 [Rejoindre le canal Telegram]({telegram_channel_url})" if fr else f"📲 [Join Telegram Channel]({telegram_channel_url})")
+
+            with st.expander("🧪 Devenir Testeur Officiel (Google Play)", expanded=True):
+                if fr:
+                    st.markdown(
+                        "1. **Groupe Google :** Rejoins le groupe des testeurs avec l'adresse **Gmail de ton Play Store**.\n"
+                        "2. **Opt-in Play Store :** Clique sur le lien d'invitation officiel puis sur *« Devenir testeur »* et installe l'app.\n"
+                        "3. **Règle des 14 jours :** Garde l'app installée **14 jours consécutifs** et ouvre-la régulièrement.\n"
+                        "4. **Accès VIP offert :** Va dans l'onglet **👑 VIP** et active ton code testeur (ex: `SMARTSTAKE2026`)."
+                    )
+                else:
+                    st.markdown(
+                        "1. **Google Group:** Join the testers group using your **Play Store Gmail** address.\n"
+                        "2. **Play Store Opt-in:** Open the official invite link, tap *\"Become a tester\"*, and install the app.\n"
+                        "3. **14-Day Rule:** Keep the app installed for **14 consecutive days** and open it regularly.\n"
+                        "4. **Free VIP Access:** Open the **👑 VIP** tab and redeem your tester code (e.g. `SMARTSTAKE2026`)."
+                    )
+                if telegram_channel_url:
+                    st.markdown(f"📲 [Rejoindre le canal Telegram Testeurs]({telegram_channel_url})" if fr else f"📲 [Join Testers Telegram Channel]({telegram_channel_url})")
+
+            st.caption("Outil statistique d'aide à la décision : ne mise jamais plus que ce que tu es prêt à perdre." if fr else "Statistical decision-support tool: never stake more than you can afford to lose.")
             c1, c2 = st.columns(2)
             if c1.button("Passer" if fr else "Skip", use_container_width=True):
                 _finish(username, save_user_callback)
