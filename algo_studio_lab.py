@@ -24,10 +24,12 @@ def _compromise_score(res: dict, min_bets: int = 5) -> float:
     wr = float(res.get("wr", 0.0))
     gain = float(res.get("gain", 0.0))
     max_dd = max(0.0, float(res.get("max_dd", 0.0)))
-    return roi * 1.15 + (wr - 50.0) * 0.45 + gain * 0.25 + min(12.0, paris * 0.35) - max_dd * 0.30
+    rob = float(res.get("robust_score", roi))
+    return (0.65 * roi + 0.35 * rob) * 1.10 + (wr - 50.0) * 0.40 + gain * 0.20 + min(12.0, paris * 0.35) - max_dd * 0.30
 
 def _build_candidates(cur: dict, rng, n_iter: int) -> list:
-    cands = [dict(cur)] + [{**cur, "formula": f} for f in _FORMULAS]
+    base_cur = {"min_edge": 3.5, **cur}
+    cands = [dict(base_cur)] + [{**base_cur, "formula": f} for f in _FORMULAS]
     for _ in range(max(20, int(n_iter))):
         cands.append({
             "formula": str(rng.choice(_FORMULAS)),
@@ -37,6 +39,7 @@ def _build_candidates(cur: dict, rng, n_iter: int) -> list:
             "draw_sens": round(float(rng.uniform(0.75, 1.30)), 2),
             "decay": round(float(rng.uniform(0.86, 1.00)), 2),
             "min_prob": round(float(rng.choice(np.arange(46.0, 58.0, 1.0))), 1),
+            "min_edge": round(float(rng.choice(np.arange(2.0, 7.5, 0.5))), 1),
         })
     return _dedup_genes(cands)
 
@@ -44,6 +47,7 @@ def _build_refined(scored: list, rng, existing: set) -> list:
     refined = []
     for top_idx in range(min(3, len(scored))):
         base_top = scored[top_idx][1]
+        cur_edge = float(base_top.get("min_edge", 3.5))
         for _ in range(5):
             cand = {
                 "formula": base_top["formula"] if rng.random() > 0.25 else str(rng.choice(_FORMULAS)),
@@ -53,6 +57,7 @@ def _build_refined(scored: list, rng, existing: set) -> list:
                 "draw_sens": round(float(np.clip(base_top["draw_sens"] + rng.normal(0.0, 0.06), 0.70, 1.35)), 2),
                 "decay": round(float(np.clip(base_top["decay"] + rng.normal(0.0, 0.02), 0.85, 1.00)), 2),
                 "min_prob": round(float(np.clip(base_top["min_prob"] + rng.choice([-2.0, -1.0, 0.0, 1.0, 2.0]), 45.0, 58.0)), 1),
+                "min_edge": round(float(np.clip(cur_edge + rng.choice([-1.0, -0.5, 0.0, 0.5, 1.0]), 2.0, 7.5)), 1),
             }
             k = _gene_key(cand)
             if k not in existing:
@@ -140,10 +145,12 @@ def optimize_on_benchmark_leagues(dfs_map: dict, base_genes: dict, n_iter: int =
         mean_sc = float(np.mean(sc_list))
         std_sc = float(np.std(sc_list)) if len(sc_list) > 1 else 0.0
         robust_sc = mean_sc - 0.35 * std_sc
+        roi_agg = round((tot_gain / tot_m) * 100.0, 1) if tot_m > 0 else 0.0
         agg = {
             "paris": tot_p,
             "wr": round((tot_g / max(1, tot_p)) * 100.0, 1) if tot_p > 0 else 0.0,
-            "roi": round((tot_gain / tot_m) * 100.0, 1) if tot_m > 0 else 0.0,
+            "roi": roi_agg,
+            "roi_oos": roi_agg if use_oos else None,
             "gain": round(tot_gain, 2),
         }
         return robust_sc, agg
