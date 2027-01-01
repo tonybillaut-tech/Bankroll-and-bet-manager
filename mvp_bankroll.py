@@ -42,7 +42,7 @@ def _persist_browser_auth(u: str, tok: str):
     )
 
 lang = get_lang()
-is_android = st.query_params.get("platform", "") == "android"
+is_android = (st.query_params.get("platform", "") == "android") or (str(st.query_params.get("android", "")) == "1")
 st_tab = st.query_params.get("tab", "")
 
 NAV_MAP = {
@@ -137,11 +137,16 @@ restore_user_workspace(user)
 
 ud = db.get(user, {"capital_depart": 20.0, "paris": [], "is_pro": False, "essai": 0})
 
+if user and user in db and is_android and not ud.get("is_android"):
+    ud["is_android"] = True
+    db[user] = ud
+    save_db({user: ud})
+
 if is_android and st.query_params.get("gp_tier") in ("pro", "oracle"):
     gp_t = st.query_params.pop("gp_tier")
-    ud.update(is_pro=True, vip_tier=gp_t, is_oracle=(gp_t == "oracle"))
+    ud.update(is_pro=True, vip_tier=gp_t, is_oracle=(gp_t == "oracle"), is_android=True)
     db[user] = ud
-    save_db(db)
+    save_db({user: ud})
     st.session_state["active_tab"] = t("nav_vip")
     st.session_state["flash_msg"] = (
         f"✅ Abonnement **VIP {gp_t.upper()}** activé via Google Play !"
