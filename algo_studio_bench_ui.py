@@ -33,6 +33,7 @@ def _my_lab_row(fr: bool) -> dict | None:
         "paris": int(cu.get("paris", 0)),
         "wr": float(cu.get("wr", 0.0)),
         "roi": float(cu.get("roi", 0.0)),
+        "roi_oos": cu.get("roi_oos"),
         "gain": float(cu.get("gain", 0.0)),
     }
 
@@ -92,10 +93,10 @@ def render_engine_bench(db: dict, fr: bool, expanded: bool = False):
                     "Paris" if fr else "Bets": r["paris"],
                     "%": f"{r.get('wr', 0.0):.0f}%",
                     "ROI": f"{r['roi']:+.1f}%",
+                    "OOS": f"{float(r['roi_oos']):+.1f}%" if r.get("roi_oos") is not None else "—",
                     "Gain": f"{r['gain']:+.2f}€",
                 }
-                for r in sorted(all_rows, key=lambda x: (x["roi"], x["note_20"]), reverse=True)
+                for r in sorted(all_rows, key=lambda x: (x["note_20"], x["roi"]), reverse=True)
             ])
             html_tbl = df_b.to_html(index=False, border=0)
             st.markdown(f"{_BENCH_TBL_CSS}<div class='ss-bench-wrap'>{html_tbl}</div>", unsafe_allow_html=True)
-
