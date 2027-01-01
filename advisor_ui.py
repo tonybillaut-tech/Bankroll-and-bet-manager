@@ -156,14 +156,13 @@ def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool
             label_visibility="collapsed",
             on_change=_submit_advisor_text,
         )
-        sub_q = st.button(
+        st.button(
             "💬 Demander au Conseiller" if fr else "💬 Ask Advisor",
             key="adv_btn_send",
             type="primary",
             use_container_width=True,
+            on_click=_submit_advisor_text,
         )
-        if sub_q:
-            _submit_advisor_text()
 
         pending_q = st.session_state.pop("_adv_pending_q", "")
         final_q = clicked_q or pending_q
