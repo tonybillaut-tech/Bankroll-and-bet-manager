@@ -51,7 +51,7 @@ def render_onboarding_modal(
 
     group_url = str(st.secrets.get("GOOGLE_GROUP_URL", "")).strip()
     play_url = str(st.secrets.get("PLAY_STORE_TEST_URL", "")).strip()
-    tg_url = str(telegram_channel_url or st.secrets.get("TELEGRAM_CHANNEL_URL", "")).strip()
+    wa_url = str(st.secrets.get("WHATSAPP_GROUP_URL", "")).strip()
 
     @st.dialog("🚀 Bienvenue sur SmartStake" if fr else "🚀 Welcome to SmartStake", width="large")
     def _dialog() -> None:
@@ -82,8 +82,8 @@ def render_onboarding_modal(
                     st.link_button("1️⃣ Rejoindre le Groupe Google" if fr else "1️⃣ Join Google Group", group_url, use_container_width=True)
                 if play_url:
                     st.link_button("2️⃣ Devenir Testeur (Google Play)" if fr else "2️⃣ Become a Tester (Google Play)", play_url, type="primary", use_container_width=True)
-                if tg_url:
-                    st.link_button("📲 Canal Telegram Testeurs" if fr else "📲 Testers Telegram Channel", tg_url, use_container_width=True)
+                if wa_url:
+                    st.link_button("💬 Groupe WhatsApp Testeurs" if fr else "💬 Testers WhatsApp Group", wa_url, use_container_width=True)
 
             st.caption("Outil statistique d'aide à la décision : ne mise jamais plus que ce que tu es prêt à perdre." if fr else "Statistical decision-support tool: never stake more than you can afford to lose.")
             c1, c2 = st.columns(2)
@@ -125,3 +125,4 @@ def render_onboarding_modal(
                 _finish(username, save_user_callback, new_cap)
 
     _dialog()
+
