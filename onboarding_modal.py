@@ -1,186 +1,103 @@
-from __future__ import annotations
-
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 import streamlit as st
 
 ONBOARDING_VERSION = "v1_steam_sizing"
 
-
 def should_show_onboarding(user_data: dict[str, Any], force: bool = False) -> bool:
-    """
-    Détermine si la modale d'accueil doit être affichée pour l'utilisateur courant.
-    Ignore les clés système préfixées par '_'.
-    """
+    if not isinstance(user_data, dict):
+        return False
     if force or st.session_state.get("_force_onboarding", False):
         return True
-
     if st.session_state.get("_onboarding_dismissed_session", False):
         return False
-
-    completed_version = user_data.get("onboarding_version")
-    return completed_version != ONBOARDING_VERSION
-
+    return user_data.get("onboarding_version") != ONBOARDING_VERSION
 
 def reset_onboarding_state() -> None:
-    """Réinitialise l'état local (utile depuis vip_admin.py ou onglets/vip.py)."""
     st.session_state["_onboarding_step"] = 1
     st.session_state["_onboarding_dismissed_session"] = False
     st.session_state["_force_onboarding"] = True
 
+def _finish(username: str, save_cb: Callable[[str, dict[str, Any]], None], cap: Optional[float] = None) -> None:
+    payload: dict[str, Any] = {
+        "onboarding_version": ONBOARDING_VERSION,
+        "onboarding_completed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if cap is not None:
+        payload["capital_depart"] = float(cap)
+    save_cb(username, payload)
+    st.session_state["_onboarding_dismissed_session"] = True
+    st.session_state["_force_onboarding"] = False
+    st.session_state.pop("_onboarding_step", None)
+    st.rerun()
 
 def render_onboarding_modal(
     username: str,
     user_data: dict[str, Any],
     save_user_callback: Callable[[str, dict[str, Any]], None],
+    lang: str = "fr",
     telegram_channel_url: Optional[str] = None,
 ) -> None:
-    """
-    Affiche la modale d'accueil en 3 étapes lors du premier login.
-    - save_user_callback(username, updated_fields) doit persister le dictionnaire dans Supabase.
-    """
-    if username.startswith("_"):
+    if not username or str(username).startswith("_") or not should_show_onboarding(user_data):
         return
 
-    if not should_show_onboarding(user_data):
-        return
-
-    if "_onboarding_step" not in st.session_state:
-        st.session_state["_onboarding_step"] = 1
-
+    fr = (lang == "fr")
+    st.session_state.setdefault("_onboarding_step", 1)
     is_android = bool(user_data.get("is_android", False))
-    current_bankroll = float(user_data.get("bankroll", 1000.0) or 1000.0)
+    try:
+        cur_cap = min(max(float(user_data.get("capital_depart") or 20.0), 5.0), 50000.0)
+    except (TypeError, ValueError):
+        cur_cap = 20.0
 
-    @st.dialog("🚀 Bienvenue sur SmartStake", width="large")
+    @st.dialog("🚀 Bienvenue sur SmartStake" if fr else "🚀 Welcome to SmartStake", width="large")
     def _dialog() -> None:
         step = st.session_state.get("_onboarding_step", 1)
+        st.progress(step / 3, text=f"Étape {step}/3" if fr else f"Step {step}/3")
 
-        # Barre de progression visuelle
-        st.progress(step / 3, text=f"Étape {step} sur 3")
-
-        # ------------------------------------------------------------------
-        # ÉTAPE 1 : IDENTITÉ, STATUT APP & TELEGRAM
-        # ------------------------------------------------------------------
         if step == 1:
-            st.subheader(f"Salut {username} 👋")
-            app_badge = "🤖 Android (Google Play)" if is_android else "🌐 Version Web"
-            st.caption(f"Environnement détecté : **{app_badge}**")
-
-            st.markdown(
-                """
-                SmartStake t'aide à identifier les opportunités à valeur positive (EV+) 
-                en comparant les cotes des bookmakers au marché de référence **Pinnacle**.
-                """
-            )
-
-            st.info(
-                "**Rappel important :** SmartStake est un outil d'aide à la décision statistique. "
-                "Ne mise jamais plus que ce que tu es prêt à perdre."
-            )
-
+            badge = "🤖 Android (Google Play)" if is_android else ("🌐 Web" if fr else "🌐 Web")
+            st.subheader(f"Salut {username} 👋" if fr else f"Hey {username} 👋")
+            st.caption(f"Plateforme : **{badge}**" if fr else f"Platform: **{badge}**")
+            st.markdown("SmartStake repère les cotes **EV+** en comparant les bookmakers à **Pinnacle**." if fr else "SmartStake spots **EV+** odds by comparing bookmakers against **Pinnacle**.")
+            st.info("Outil statistique d'aide à la décision : ne mise jamais plus que ce que tu es prêt à perdre." if fr else "Statistical decision-support tool: never stake more than you can afford to lose.")
             if telegram_channel_url:
-                st.markdown(
-                    f"📲 **Alertes en temps réel :** Rejoins le [canal Telegram SmartStake]({telegram_channel_url}) "
-                    "pour recevoir les signaux dès leur détection."
-                )
+                st.markdown(f"📲 [Rejoindre le canal Telegram]({telegram_channel_url})" if fr else f"📲 [Join Telegram Channel]({telegram_channel_url})")
+            c1, c2 = st.columns(2)
+            if c1.button("Passer" if fr else "Skip", use_container_width=True):
+                _finish(username, save_user_callback)
+            if c2.button("Suivant →" if fr else "Next →", type="primary", use_container_width=True):
+                st.session_state["_onboarding_step"] = 2
+                st.rerun()
 
-            col_skip, col_next = st.columns([1, 1])
-            with col_skip:
-                if st.button("Passer le guide", use_container_width=True):
-                    _complete_onboarding(
-                        username=username,
-                        save_user_callback=save_user_callback,
-                        bankroll=None,
-                    )
-            with col_next:
-                if st.button("Suivant →", type="primary", use_container_width=True):
-                    st.session_state["_onboarding_step"] = 2
-                    st.rerun()
-
-        # ------------------------------------------------------------------
-        # ÉTAPE 2 : LECTURE DES SIGNAUX (⚡ STEAM & PINFAIR)
-        # ------------------------------------------------------------------
         elif step == 2:
-            st.subheader("📊 Lire les signaux du Panier")
-
+            st.subheader("📊 Signaux Panier & Capital" if fr else "📊 Bet Slip & Bankroll Signals")
             st.markdown(
-                """
-                Chaque carte du **Panier** et chaque branche de **Combiné** affiche deux repères clés :
-
-                * **PinFair (Cote juste sans marge) :** La vraie probabilité estimée par Pinnacle, nettoyée de la marge du bookmaker. Si la cote proposée est supérieure au *PinFair*, tu as un **edge**.
-                * **Badge `⚡ STEAM -X.X%` :** Indique une chute brutale de cote sur le marché sharp (argent intelligent). C'est un signal fort de validation.
-                * **CLV Pin (Onglet Capital) :** Mesure si tu as pris une meilleure cote que la cote de clôture Pinnacle.
-                """
+                "• **PinFair** : cote juste Pinnacle sans marge (cote book > PinFair = **edge**).\n"
+                "• **⚡ STEAM -X.X%** : chute brutale de cote sharp (argent intelligent).\n"
+                "• **CLV Pin** : mesure ton avantage face à la cote de clôture Pinnacle."
+                if fr else
+                "• **PinFair**: Pinnacle no-vig fair odds (book odds > PinFair = **edge**).\n"
+                "• **⚡ STEAM -X.X%**: sharp market odds drop driven by smart money.\n"
+                "• **CLV Pin**: tracks your edge against Pinnacle's closing line."
             )
+            c1, c2 = st.columns(2)
+            if c1.button("← Retour" if fr else "← Back", use_container_width=True):
+                st.session_state["_onboarding_step"] = 1
+                st.rerun()
+            if c2.button("Suivant →" if fr else "Next →", type="primary", use_container_width=True):
+                st.session_state["_onboarding_step"] = 3
+                st.rerun()
 
-            col_prev, col_next = st.columns([1, 1])
-            with col_prev:
-                if st.button("← Précédent", use_container_width=True):
-                    st.session_state["_onboarding_step"] = 1
-                    st.rerun()
-            with col_next:
-                if st.button("Suivant →", type="primary", use_container_width=True):
-                    st.session_state["_onboarding_step"] = 3
-                    st.rerun()
-
-        # ------------------------------------------------------------------
-        # ÉTAPE 3 : SIZING UNIFIÉ & BANKROLL INITIALE
-        # ------------------------------------------------------------------
         elif step == 3:
-            st.subheader("🛡️ Gestion de Capital & Sizing")
-
-            st.markdown(
-                """
-                Toutes les mises sont calculées automatiquement selon un **objectif de gain net constant (+5 % du capital)** :
-                """
-            )
+            st.subheader("🛡️ Sizing & Capital" if fr else "🛡️ Sizing & Bankroll")
             st.latex(r"\text{Mise} = \frac{\text{Capital} / 20}{C_{\text{book}} - 1}")
-            st.caption(
-                "Ce calcul évite la surexposition sur les petits favoris et protège ton capital "
-                "(avec réduction automatique de -50 % si le bouclier anti-série noire s'active)."
-            )
-
-            new_bankroll = st.number_input(
-                "Confirme ton capital de départ (€) :",
-                min_value=10.0,
-                max_value=1_000_000.0,
-                value=current_bankroll,
-                step=50.0,
-                help="Ce montant sert de base au calcul automatique des mises dans le Panier.",
-            )
-
-            col_prev, col_finish = st.columns([1, 1])
-            with col_prev:
-                if st.button("← Précédent", use_container_width=True):
-                    st.session_state["_onboarding_step"] = 2
-                    st.rerun()
-            with col_finish:
-                if st.button("Terminer et démarrer 🚀", type="primary", use_container_width=True):
-                    _complete_onboarding(
-                        username=username,
-                        save_user_callback=save_user_callback,
-                        bankroll=float(new_bankroll),
-                    )
+            st.caption("Objectif de gain net constant (+5 % du capital), réduit de -50 % si le bouclier anti-série noire s'active." if fr else "Constant +5% net profit target, reduced by -50% when the losing-streak shield triggers.")
+            new_cap = st.number_input("Capital de départ (€)" if fr else "Starting Bankroll (€)", 5.0, 50000.0, cur_cap, step=5.0)
+            c1, c2 = st.columns(2)
+            if c1.button("← Retour" if fr else "← Back", use_container_width=True):
+                st.session_state["_onboarding_step"] = 2
+                st.rerun()
+            if c2.button("Démarrer 🚀" if fr else "Start 🚀", type="primary", use_container_width=True):
+                _finish(username, save_user_callback, new_cap)
 
     _dialog()
-
-
-def _complete_onboarding(
-    username: str,
-    save_user_callback: Callable[[str, dict[str, Any]], None],
-    bankroll: Optional[float] = None,
-) -> None:
-    """Enregistre la validation en base et ferme proprement la modale."""
-    payload: dict[str, Any] = {
-        "onboarding_version": ONBOARDING_VERSION,
-        "onboarding_completed_at": datetime.now(timezone.utc).isoformat(),
-    }
-    if bankroll is not None:
-        payload["bankroll"] = bankroll
-
-    save_user_callback(username, payload)
-
-    st.session_state["_onboarding_dismissed_session"] = True
-    st.session_state["_force_onboarding"] = False
-    st.session_state.pop("_onboarding_step", None)
-    st.rerun()
