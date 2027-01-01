@@ -15,14 +15,12 @@ def _calc_manual_rec(cap: float, cote_m: float, u: dict, fr: bool, pr_m: float =
 
     c_th = 100.0 / float(pr_m)
     edge = ((float(cote_m) / c_th) - 1.0) * 100.0
-    rec, mkt_ratio, eff = calc_weighted_kelly(cap, r_pct, dd_m, pr_m, c_th, cote_m, edge, False)
+    rec, _, _ = calc_weighted_kelly(cap, r_pct, dd_m, pr_m, c_th, cote_m, edge, False)
     dd_txt = " • 🛡️ -50%" if dd_m < 1.0 else ""
-    al_txt = f" • Align. {mkt_ratio*100:.0f}%" if mkt_ratio < 0.995 else ""
     if rec <= 0.0:
-        tag = f"🟡 **Mise conseillée : 0.00 €** (avantage **{edge:+.1f}%**{dd_txt}) — toute mise passe en **Hors cadre**" if fr else f"🟡 **Weighted Kelly: €0.00** (edge **{edge:+.1f}%**{dd_txt}) — any stake is tagged **Out-of-framework**"
+        tag = f"🟡 **Mise conseillée : 0.00 €** (avantage **{edge:+.1f}%**{dd_txt}) — toute mise passe en **Hors cadre**" if fr else f"🟡 **Suggested stake: €0.00** (edge **{edge:+.1f}%**{dd_txt}) — any stake is tagged **Out-of-framework**"
     else:
-        half_txt = (" • ½ mise" if fr else " • ½ Kelly") if eff < 1.0 else ""
-        tag = f"💡 **Mise conseillée ({r_pct:.1f}%{dd_txt}{al_txt}{half_txt}) : {rec:.2f} €**" if fr else f"💡 **Weighted Kelly ({r_pct:.1f}%{dd_txt}{al_txt}{half_txt}): €{rec:.2f}**"
+        tag = f"💡 **Mise conseillée (obj. +5%{dd_txt}) : {rec:.2f} €**" if fr else f"💡 **Suggested stake (target +5%{dd_txt}): €{rec:.2f}**"
     return rec, edge, tag
 
 def _on_manual_choice_change(ch_key: str, sk_key: str, opts: dict, max_cap: float, u: dict, fr: bool):
