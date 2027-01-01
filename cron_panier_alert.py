@@ -3,10 +3,8 @@ from onglets.panier.calculs import eval_panier_item, is_kickoff_expired, now_par
 from onglets.panier_actions import is_p
 from telegram_alerter import send_panier_top_telegram
 
-
 def _alert_signature(item: dict) -> str:
-    return f"{item.get('match', '')}|{item.get('prono', '')}|{float(item.get('cote', 0.0)):.2f}"
-
+    return f"{item.get('match', '')}|{item.get('prono', '')}|{round(float(item.get('edge', 0.0)) // 3)}"
 
 def run_auto_panier_alerts(min_edge: float = 5.0) -> tuple[bool, str]:
     db = load_db()
@@ -30,18 +28,17 @@ def run_auto_panier_alerts(min_edge: float = 5.0) -> tuple[bool, str]:
                 pending_refs.append((p, sig))
 
     if not scored:
-        return True, "Aucune nouvelle opportunité à notifier"
+        return True, "Déjà notifié"
 
     scored.sort(key=lambda x: (x["score"], x["ev"], x["proba"]), reverse=True)
     ok, msg = send_panier_top_telegram(scored, fr=True, force=False, min_edge=min_edge)
 
-    if ok and "envoy" in str(msg).lower():
+    if ok and msg == "OK":
         for p, sig in pending_refs:
             p["tg_alert_sig"] = sig
         save_db(db)
 
     return ok, msg
-
 
 if __name__ == "__main__":
     ok, res = run_auto_panier_alerts(min_edge=5.0)
