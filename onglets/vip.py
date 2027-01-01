@@ -9,7 +9,7 @@ ADMIN_UID = "FrexiTony"
 
 def _get_uid(db):
     if isinstance(db, dict):
-        vu = {k.lower().strip(): k for k in db if k != "_v4_meta"}
+        vu = {k.lower().strip(): k for k in db if not str(k).startswith("_")}
         for v in [st.session_state.get(k) for k in ("user_id", "user", "username", "pseudo", "login", "current_user")] + list(st.session_state.values()):
             if isinstance(v, str):
                 s = v.strip().lower()
@@ -26,7 +26,11 @@ def render_vip(*args):
     u = db.get(uid, {}) if (uid and isinstance(db, dict)) else {}
     tier, used, limit, rem = get_daily_quota_status(u)
     is_pro = (tier != "Gratuit")
-    is_android = (str(st.query_params.get("android", "")) == "1")
+    is_android = (
+        (st.query_params.get("platform", "") == "android")
+        or (str(st.query_params.get("android", "")) == "1")
+        or bool(u.get("is_android"))
+    )
 
     st.subheader("👑 Offres & Quotas Quotidiens SmartStake" if fr else "👑 SmartStake Plans & Daily Quotas")
     q_txt = ("Illimité" if limit >= 999999 else f"{rem}/{limit} restantes aujourd'hui") if fr else ("Unlimited" if limit >= 999999 else f"{rem}/{limit} left today")
