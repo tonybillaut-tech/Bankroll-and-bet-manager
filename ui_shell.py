@@ -4,6 +4,7 @@ from database import hash_pin, save_db
 from quotas import get_daily_quota_status
 from i18n import t
 from ui_legal import apply_theme, render_footer
+from onboarding_modal import render_onboarding_modal
 
 _VALID_USER_RE = re.compile(r"^[a-zA-Z0-9_-]{3,24}$")
 
@@ -64,8 +65,39 @@ def render_auth(db: dict, lang: str) -> str:
                     st.rerun()
         render_footer()
         st.stop()
-    st.session_state["user_id"] = st.session_state["user"]
-    return st.session_state["user"]
+
+    curr_u = st.session_state["user"]
+    st.session_state["user_id"] = curr_u
+
+    if isinstance(db, dict) and curr_u in db and isinstance(db[curr_u], dict):
+        is_android_qp = (
+            (st.query_params.get("platform", "") == "android")
+            or (str(st.query_params.get("android", "")) == "1")
+        )
+        if is_android_qp and not db[curr_u].get("is_android"):
+            db[curr_u]["is_android"] = True
+            save_db({curr_u: db[curr_u]})
+
+        def _save_onboarding_fields(target_u: str, fields: dict):
+            u_rec = dict(db.get(target_u) or {"capital_depart": 20.0, "paris": []})
+            u_rec.update(fields)
+            db[target_u] = u_rec
+            save_db({target_u: u_rec})
+            try:
+                st.cache_data.clear()
+            except Exception:
+                pass
+
+        tg_url = st.secrets.get("TELEGRAM_CHANNEL_URL", None)
+        render_onboarding_modal(
+            username=curr_u,
+            user_data=db[curr_u],
+            save_user_callback=_save_onboarding_fields,
+            lang=lang,
+            telegram_channel_url=tg_url,
+        )
+
+    return curr_u
 
 def render_user_bar(user: str, ud: dict, cap: float, is_pro: bool, lang: str):
     tier, _, limit, rem = get_daily_quota_status(ud)
@@ -83,4 +115,3 @@ def render_user_bar(user: str, ud: dict, cap: float, is_pro: bool, lang: str):
         for qp in ("u", "t", "tab"):
             st.query_params.pop(qp, None)
         st.rerun()
-
