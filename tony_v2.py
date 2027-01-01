@@ -38,10 +38,8 @@ def calc_tony_v2(df: pd.DataFrame, eq1: str, eq2: str, c1: float = 2.25, cn: flo
         odd_f = float(odd or 0.0)
         if odd_f <= 1.01 or (prob * 100.0) < PROB_MIN_PCT:
             return 0.0, 0.0
-        ct = 1.0 / max(0.01, prob)
-        mkt_ratio = ct / odd_f
-        obj = (float(capital) / 20.0) * (odd_f / 2.0)
-        mise = min(float(capital), (obj / (odd_f - 1.0)) * mkt_ratio)
+        obj = float(capital) / 20.0
+        mise = min(float(capital), obj / (odd_f - 1.0))
         return round(obj, 2), round(mise, 2)
 
     obj1, m1 = _stake(p1, c1)
@@ -54,4 +52,3 @@ def calc_tony_v2(df: pd.DataFrame, eq1: str, eq2: str, c1: float = 2.25, cn: flo
         "obj_1": obj1, "mise_1": m1, "obj_n": objn, "mise_n": mn, "obj_2": obj2, "mise_2": m2,
         "detail": det,
     }
-    
