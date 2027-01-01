@@ -4,6 +4,7 @@ from quotas import get_daily_quota_status, sync_tier_in_essai
 from i18n import get_lang
 from vip_pitch import render_value_proposition as _show_value_proposition
 from vip_admin import render_vip_admin as _show_vip_admin
+from onboarding_modal import reset_onboarding_state
 
 ADMIN_UID = "FrexiTony"
 
@@ -35,6 +36,10 @@ def render_vip(*args):
     st.subheader("👑 Offres & Quotas Quotidiens SmartStake" if fr else "👑 SmartStake Plans & Daily Quotas")
     q_txt = ("Illimité" if limit >= 999999 else f"{rem}/{limit} restantes aujourd'hui") if fr else ("Unlimited" if limit >= 999999 else f"{rem}/{limit} left today")
     st.info(f"📊 **Ton offre actuelle : {tier}** • Analyses : **{q_txt}**" if fr else f"📊 **Your current plan: {tier}** • Analyses: **{q_txt}**")
+
+    if st.button("📖 Revoir le guide d'accueil SmartStake" if fr else "📖 Replay SmartStake Welcome Guide", use_container_width=True, key="btn_replay_onboarding"):
+        reset_onboarding_state()
+        st.rerun()
 
     _show_value_proposition(fr)
 
