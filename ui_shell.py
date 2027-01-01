@@ -1,9 +1,11 @@
-import hashlib, hmac
+import hashlib, hmac, re
 import streamlit as st
 from database import hash_pin, save_db
 from quotas import get_daily_quota_status
 from i18n import t
 from ui_legal import apply_theme, render_footer
+
+_VALID_USER_RE = re.compile(r"^[a-zA-Z0-9_-]{3,24}$")
 
 def make_token(u: str, ph: str) -> str:
     sec = st.secrets.get("SUPABASE_KEY", "smartstake_secret_2026").encode("utf-8")
@@ -17,7 +19,7 @@ def _find_user(db: dict, username: str):
     if not isinstance(db, dict) or not username:
         return None
     target = username.lower()
-    return next((k for k in db if k != "_v4_meta" and k.lower() == target), None)
+    return next((k for k in db if not str(k).startswith("_") and str(k).lower() == target), None)
 
 def render_auth(db: dict, lang: str) -> str:
     fr = (lang == "fr")
@@ -43,12 +45,16 @@ def render_auth(db: dict, lang: str) -> str:
                 else:
                     st.error("Identifiant ou PIN incorrect." if fr else "Invalid username or PIN.")
         with t2:
-            nu = st.text_input("Identifiant" if fr else "Username", key="reg_u").strip()
+            nu = st.text_input("Identifiant (3-24 car., sans espaces)" if fr else "Username (3-24 chars, no spaces)", key="reg_u").strip()
             np_i = st.text_input("Code PIN (4-8 car.)" if fr else "PIN Code (4-8 chars)", type="password", key="reg_p").strip()
             cd = st.number_input("Capital (€)" if fr else "Starting Bankroll (€)", 5.0, 50000.0, 20.0, step=5.0)
             if st.button("Créer mon compte" if fr else "Create Account", type="primary", use_container_width=True):
-                if len(nu) < 3 or nu == "_v4_meta" or _find_user(db, nu) or len(np_i) < 4:
-                    st.warning("Vérifie l'identifiant (≥3 car.) et le PIN (≥4 car.)." if fr else "Check username (≥3 chars) and PIN (≥4 chars).")
+                if not _VALID_USER_RE.match(nu):
+                    st.warning("Identifiant invalide : utilise 3 à 24 caractères (lettres, chiffres, - ou _, sans espaces)." if fr else "Invalid username: use 3–24 characters (letters, digits, - or _, no spaces).")
+                elif _find_user(db, nu):
+                    st.warning("Cet identifiant est déjà pris." if fr else "This username is already taken.")
+                elif len(np_i) < 4:
+                    st.warning("Le code PIN doit contenir au moins 4 caractères." if fr else "PIN code must be at least 4 characters.")
                 else:
                     ph = hash_pin(np_i)
                     db[nu] = {"capital_depart": float(cd), "paris": [], "is_pro": False, "essai": 0, "pin_hash": ph}
@@ -77,5 +83,4 @@ def render_user_bar(user: str, ud: dict, cap: float, is_pro: bool, lang: str):
         for qp in ("u", "t", "tab"):
             st.query_params.pop(qp, None)
         st.rerun()
-
 
