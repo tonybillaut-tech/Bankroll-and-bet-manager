@@ -4,6 +4,7 @@ from database import save_db
 from onglets.panier.calculs import now_paris
 from sizing import calc_weighted_kelly, check_signal_rules
 
+
 def apply_panier_pick(pb: dict, choice_idx: int, cap: float, r_cur: float, dd_m: float):
     pts = re.sub(r"\s*\([^)]*\)\s*$", "", str(pb.get("Match") or "")).strip().split(" vs ", 1)
     eq1, eq2 = (pts[0] if pts else "Dom."), (pts[1] if len(pts) > 1 else "Ext.")
@@ -20,11 +21,13 @@ def apply_panier_pick(pb: dict, choice_idx: int, cap: float, r_cur: float, dd_m:
     else:
         pb.update({"Edge": 0.0, "Mise (€)": 0.0})
 
+
 def _match_key(pb: dict) -> str:
     if (mid := str(pb.get("MatchId") or "").strip()):
         return mid
     m = re.sub(r"\s*\([^)]*\)\s*$", "", str(pb.get("Match") or "")).strip().lower()
     return f"{m}|{str(pb.get('Kickoff') or '').strip()}"
+
 
 def _valid_proba(pb: dict):
     try:
@@ -32,6 +35,7 @@ def _valid_proba(pb: dict):
         return pr if 0.0 < pr < 100.0 else None
     except (TypeError, ValueError):
         return None
+
 
 def _calc_combo_kelly(sel_cb: list, c_tot: float, cap: float, r_cur: float, dd_m: float):
     if cap <= 0 or c_tot <= 1.01:
@@ -47,6 +51,7 @@ def _calc_combo_kelly(sel_cb: list, c_tot: float, cap: float, r_cur: float, dd_m
         return 0.0, round(edge, 1), round(min(1.0, c_th / max(1.01, c_tot)) * 100.0, 0)
     mise, mkt_ratio, _ = calc_weighted_kelly(cap, r_cur, dd_m, p_prod * 100.0, c_th, c_tot, edge, False)
     return min(float(cap), mise), round(edge, 1), round(mkt_ratio * 100.0, 0)
+
 
 def render_combo_section(sel_cb: list, paris: list, db: dict, uid: str, u: dict, cap: float, r_cur: float, dd_m: float, fr: bool):
     st.divider()
@@ -71,20 +76,52 @@ def render_combo_section(sel_cb: list, paris: list, db: dict, uid: str, u: dict,
         if m_cb <= 0.0:
             st.button("🛑 Mise nulle (0.00 €)" if fr else "🛑 Zero stake (0.00 €)", key="pn_cb_blk", disabled=True, use_container_width=True)
         elif st.button(f"📥 {'Valider' if fr else 'Place'} ({m_cb:.2f} € → {round(m_cb * c_tot, 2):.2f} €)", key="pn_cb_go", type="primary", use_container_width=True):
-            legs = [{"Match": pb.get("Match", ""), "Pronostic": pb.get("Pronostic", ""), "Code": str(pb.get("Code") or "").strip(), "Moteur": str(pb.get("Moteur") or "").strip(), "Proba": _valid_proba(pb), "Cote": c_cur} for _, pb, c_cur, _ in sel_cb]
+            legs = []
+            for _, pb, c_cur, _ in sel_cb:
+                leg = {
+                    "Match": pb.get("Match", ""),
+                    "Pronostic": pb.get("Pronostic", ""),
+                    "Code": str(pb.get("Code") or "").strip(),
+                    "Moteur": str(pb.get("Moteur") or "").strip(),
+                    "Proba": _valid_proba(pb),
+                    "Cote": c_cur,
+                }
+                for pin_k in ("pinnacle_fair_odd", "pinnacle_init_odd", "pinnacle_clv_percent", "steam_move_alert", "steam_move_pct"):
+                    if pb.get(pin_k) is not None:
+                        leg[pin_k] = pb.get(pin_k)
+                legs.append(leg)
+
             codes = sorted({leg["Code"] for leg in legs if leg["Code"]})
             sources = sorted({"humain" if "Humain" in leg["Moteur"] else "ia" for leg in legs})
             mot = "👤 Humain" if sources == ["humain"] else ("🎫 Combiné" if sources == ["ia"] else "🎫 Mix IA+Humain")
-            paris.append({
+
+            combo_bet = {
                 "Date": now_paris().strftime("%d/%m/%Y %H:%M"),
                 "Kickoff": min((str(pb.get("Kickoff") or "").strip() for _, pb, _, _ in sel_cb if str(pb.get("Kickoff") or "").strip()), default=""),
-                "Code": "+".join(codes) if codes else "COMBO", "Moteur": mot,
+                "Code": "+".join(codes) if codes else "COMBO",
+                "Moteur": mot,
                 "Match": " + ".join(leg["Match"] for leg in legs),
                 "Pronostic": " | ".join(f"{leg['Pronostic']} @{leg['Cote']:.2f}" for leg in legs),
-                "Cote": round(c_tot, 2), "Cote_init": round(c_calc, 2),
+                "Cote": round(c_tot, 2),
+                "Cote_init": round(c_calc, 2),
                 "Proba": round(math.prod((leg["Proba"] or 50.0) / 100.0 for leg in legs) * 100.0, 1),
-                "Mise (€)": round(float(m_cb), 2), "Statut": "⏳ En cours", "Legs": legs,
-            })
+                "Mise (€)": round(float(m_cb), 2),
+                "Statut": "⏳ En cours",
+                "Legs": legs,
+            }
+
+            pin_fairs = [float(leg.get("pinnacle_fair_odd") or 0.0) for leg in legs]
+            if pin_fairs and all(pf > 1.0 for pf in pin_fairs):
+                cb_pin_fair = round(math.prod(pin_fairs), 2)
+                combo_bet["pinnacle_fair_odd"] = cb_pin_fair
+                combo_bet["pinnacle_clv_percent"] = round(((c_tot / cb_pin_fair) - 1.0) * 100.0, 2)
+
+            steam_legs = [abs(float(leg.get("steam_move_pct") or 0.0)) for leg in legs if leg.get("steam_move_alert")]
+            if steam_legs:
+                combo_bet["steam_move_alert"] = True
+                combo_bet["steam_move_pct"] = round(max(steam_legs), 1)
+
+            paris.append(combo_bet)
             for idx_b, _, _, _ in sorted(sel_cb, key=lambda x: x[0], reverse=True):
                 if 0 <= idx_b < len(paris):
                     paris.pop(idx_b)
