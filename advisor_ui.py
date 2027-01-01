@@ -7,17 +7,26 @@ from advisor_context import build_advisor_context
 
 
 def _blur_mobile_keyboard():
-    """Force la fermeture du clavier virtuel sur mobile après soumission."""
+    """Force la fermeture durable du clavier virtuel Android/iOS après un rerun Streamlit."""
     components.html(
         """
         <script>
-        try {
+        (function() {
             const pDoc = window.parent.document;
-            if (pDoc.activeElement) {
-                pDoc.activeElement.blur();
+            function forceClose() {
+                if (pDoc.activeElement && typeof pDoc.activeElement.blur === 'function') {
+                    pDoc.activeElement.blur();
+                }
+                pDoc.querySelectorAll('input[type="text"], textarea').forEach(el => {
+                    el.setAttribute('readonly', 'readonly');
+                    el.blur();
+                    setTimeout(() => el.removeAttribute('readonly'), 700);
+                });
             }
-            pDoc.querySelectorAll('input, textarea').forEach(el => el.blur());
-        } catch (e) {}
+            forceClose();
+            setTimeout(forceClose, 120);
+            setTimeout(forceClose, 350);
+        })();
         </script>
         """,
         height=0,
@@ -85,6 +94,7 @@ def _ask_gemini_advisor(question: str, context_txt: str, fr: bool) -> str:
         "et application de la Règle Unique (recalibrer un moteur uniquement si ≥ 15 paris avec CLV, ROI ≤ -8% ET CLV ≤ -1%). "
         "RÈGLE DE FORMATAGE STRICTE : N'utilise JAMAIS de notation mathématique LaTeX, ni $, ni ^, ni accolades {}. "
         "Écris uniquement en texte naturel simple (ex: 0.09 € à 0.27 €, ROI -54%). "
+        "Mentionne explicitement les signaux Pinnacle (PinFair, CLV Pin) et les alertes Steam Move (⚡STEAM) lorsqu'ils sont présents. "
         "Sois direct, bienveillant, chiffré et concis (maximum 150 mots, listes à puces courtes, phrases complètes). "
         f"Réponds en {'français' if fr else 'anglais'}.\n\n"
         f"DONNÉES TEMPS RÉEL DE L'UTILISATEUR :\n{context_txt}"
@@ -167,13 +177,15 @@ def render_advisor_banner(ud: dict, cap_actuel: float, active_tab: str, fr: bool
         pending_q = st.session_state.pop("_adv_pending_q", "")
         final_q = clicked_q or pending_q
         if final_q:
-            _blur_mobile_keyboard()
             with st.spinner("🧠 Analyse de tes données..." if fr else "🧠 Analyzing your data..."):
                 ctx_txt = build_advisor_context(ud, cap_actuel, active_tab, fr)
                 ans = _ask_gemini_advisor(final_q, ctx_txt, fr)
                 st.session_state["_advisor_last_q"] = final_q
                 st.session_state["_advisor_last_a"] = ans
+                st.session_state["_adv_just_answered"] = True
 
         if st.session_state.get("_advisor_last_a"):
+            if st.session_state.pop("_adv_just_answered", False):
+                _blur_mobile_keyboard()
             st.caption(f"**Q :** {st.session_state.get('_advisor_last_q', '')}")
             st.markdown(_render_advisor_html_box(st.session_state["_advisor_last_a"]), unsafe_allow_html=True)
