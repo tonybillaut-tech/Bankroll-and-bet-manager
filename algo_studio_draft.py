@@ -45,7 +45,7 @@ def _ws_sync(ukey: str, draft_payload: dict | None = None, raise_on_err: bool = 
         return {}
     try:
         cur_db = load_db() or {}
-        real_u = next((k for k in cur_db if k != "_v4_meta" and str(k).lower() == clean_u.lower()), clean_u)
+        real_u = next((k for k in cur_db if not str(k).startswith("_") and str(k).lower() == clean_u.lower()), clean_u)
         udata = cur_db.get(real_u) if isinstance(cur_db.get(real_u), dict) else {}
         if draft_payload is None:
             d = udata.get("_studio_draft")
@@ -71,6 +71,9 @@ def save_studio_draft(db: dict, ukey: str, genes_cur: dict):
         "confirmed_name": st.session_state.get("_st_confirmed_name", ""),
         "wizard_step": int(st.session_state.get("st_wizard_step", 0)),
         "eval_mode": st.session_state.get("st_eval_mode", ""),
+        "eval_is_csv_a": bool(st.session_state.get("st_eval_is_csv_a")),
+        "sample_a_csv_path": st.session_state.get("st_sample_a_csv_path", ""),
+        "sample_a_csv_name": st.session_state.get("st_sample_a_csv_name", ""),
         "test_lig": st.session_state.get("st_test_lig", ""),
         "sample_a_keys": st.session_state.get("st_sample_a_keys") or [],
         "bk_baseline": st.session_state.get("st_bk_baseline"),
@@ -105,9 +108,16 @@ def restore_studio_draft_if_needed(u_data: dict, apply_genes_fn, ukey: str = "")
     if not isinstance(draft, dict) or not draft:
         return
     st.session_state["_st_saved_draft"] = draft
-    for k_s, k_d in (("st_algo_name", "algo_name"), ("_st_loaded_name", "loaded_name"), ("st_edit_sel", "edit_sel"), ("st_eval_mode", "eval_mode"), ("st_test_lig", "test_lig")):
+    for k_s, k_d in (
+        ("st_algo_name", "algo_name"), ("_st_loaded_name", "loaded_name"),
+        ("st_edit_sel", "edit_sel"), ("st_eval_mode", "eval_mode"),
+        ("st_test_lig", "test_lig"), ("st_sample_a_csv_path", "sample_a_csv_path"),
+        ("st_sample_a_csv_name", "sample_a_csv_name"),
+    ):
         if draft.get(k_d):
             st.session_state[k_s] = draft[k_d]
+    if "eval_is_csv_a" in draft:
+        st.session_state["st_eval_is_csv_a"] = bool(draft["eval_is_csv_a"])
     if draft.get("model_confirmed"):
         st.session_state["st_model_confirmed"] = True
         st.session_state["_st_confirmed_name"] = draft.get("confirmed_name") or draft.get("algo_name", "")
