@@ -1,4 +1,5 @@
 import pandas as pd
+from sizing import PROB_MIN_PCT
 
 def _count_vnd(sub: pd.DataFrame, team: str) -> tuple[int, int, int]:
     v, n, d = 0, 0, 0
@@ -27,7 +28,7 @@ def calc_tony_v1(df: pd.DataFrame, eq1: str, eq2: str, c1: float = 2.25, cn: flo
         return {
             "p1": 0.34, "pn": 0.33, "p2": 0.33,
             "ct1": 2.94, "ctn": 3.03, "ct2": 3.03,
-            "mise_1": 0.0, "mise_n": 0.0, "mise_2": 0.0,
+            "obj_1": 0.0, "mise_1": 0.0, "obj_n": 0.0, "mise_n": 0.0, "obj_2": 0.0, "mise_2": 0.0,
             "detail": {}
         }
 
@@ -62,7 +63,6 @@ def calc_tony_v1(df: pd.DataFrame, eq1: str, eq2: str, c1: float = 2.25, cn: flo
 
     tot3 = t3_v + t3_n + t3_d
     if tot3 == 0:
-        # Repli de sécurité en tout début de saison si moins de 7 matchs joués
         tot1 = max(1, t1_v + t1_n + t1_d)
         p1, pn, p2 = t1_v / tot1, t1_n / tot1, t1_d / tot1
     else:
@@ -74,16 +74,13 @@ def calc_tony_v1(df: pd.DataFrame, eq1: str, eq2: str, c1: float = 2.25, cn: flo
     ctn = round(1.0 / max(0.01, pn), 2)
     ct2 = round(1.0 / max(0.01, p2), 2)
 
-    # Gestion de mise exacte Tony (v1) : Objectif = (Capital / 20) * (Cote / 2), Mise = Objectif / (Cote - 1)
+    # Gestion de mise exacte : Objectif = Capital / 20, Mise = (Capital / 20) / (Cote - 1)
     def _stake(prob: float, odd: float) -> tuple[float, float]:
         odd_f = float(odd or 0.0)
-        if odd_f <= 1.01 or prob <= 0.0:
+        if odd_f <= 1.01 or (prob * 100.0) < PROB_MIN_PCT:
             return 0.0, 0.0
-        ct = 1.0 / prob
-        if odd_f <= ct:
-            return 0.0, 0.0
-        obj = (float(capital) / 20.0) * (odd_f / 2.0)
-        mise = obj / (odd_f - 1.0)
+        obj = float(capital) / 20.0
+        mise = min(float(capital), obj / (odd_f - 1.0))
         return round(obj, 2), round(mise, 2)
 
     obj1, m1 = _stake(p1, c1)
@@ -109,5 +106,4 @@ def calc_tony_v1(df: pd.DataFrame, eq1: str, eq2: str, c1: float = 2.25, cn: flo
             "total_2": (t2_v, t2_n, t2_d),
             "total_3": (t3_v, t3_n, t3_d),
         }
-      }
-  
+    }
