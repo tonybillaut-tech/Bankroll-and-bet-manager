@@ -1,7 +1,12 @@
+import hashlib
 import json
 import os
+import time
 import urllib.request
 from typing import Optional
+
+_RECENT_HC: dict[str, float] = {}
+_SB_HC_UID = "_telegram_hc_alerts"
 
 def _get_secret(key: str) -> str:
     val = os.environ.get(key, "").strip()
@@ -13,19 +18,61 @@ def _get_secret(key: str) -> str:
     except Exception:
         return ""
 
-def _post_json(url: str, payload: dict, timeout: float = 8.0) -> tuple[bool, str]:
+def _post_json(url: str, payload: dict, timeout: float = 8.0, extra_headers: Optional[dict] = None) -> tuple[bool, str]:
     try:
         data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=data,
-            headers={"Content-Type": "application/json", "User-Agent": "SmartStake-Bot/1.0"},
-            method="POST",
-        )
+        headers = {"Content-Type": "application/json", "User-Agent": "SmartStake-Bot/1.0"}
+        if extra_headers:
+            headers.update(extra_headers)
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return (200 <= resp.status < 300), f"HTTP {resp.status}"
     except Exception as e:
         return False, f"{type(e).__name__}: {e}"
+
+def _sb_hc_headers() -> Optional[dict]:
+    sb_key = _get_secret("SUPABASE_KEY")
+    if not sb_key:
+        return None
+    return {
+        "apikey": sb_key,
+        "Authorization": f"Bearer {sb_key}",
+        "Content-Type": "application/json",
+    }
+
+def _load_hc_cache() -> dict:
+    sb_url = _get_secret("SUPABASE_URL").rstrip("/")
+    hdrs = _sb_hc_headers()
+    if not sb_url or not hdrs:
+        return {}
+    try:
+        req = urllib.request.Request(
+            f"{sb_url}/rest/v1/smartstake_users?user_id=eq.{_SB_HC_UID}&select=v4_meta",
+            headers=hdrs,
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            if 200 <= resp.status < 300:
+                rows = json.loads(resp.read().decode("utf-8"))
+                if rows and isinstance(rows[0].get("v4_meta"), dict):
+                    return rows[0]["v4_meta"]
+    except Exception:
+        pass
+    return {}
+
+def _save_hc_cache(cache: dict):
+    sb_url = _get_secret("SUPABASE_URL").rstrip("/")
+    hdrs = _sb_hc_headers()
+    if not sb_url or not hdrs:
+        return
+    hdrs["Prefer"] = "resolution=merge-duplicates,return=minimal"
+    trimmed = dict(list(cache.items())[-150:])
+    _post_json(
+        f"{sb_url}/rest/v1/smartstake_users?on_conflict=user_id",
+        {"user_id": _SB_HC_UID, "v4_meta": trimmed},
+        timeout=5.0,
+        extra_headers=hdrs,
+    )
 
 def send_alert(text: str, title: Optional[str] = None) -> bool:
     if not text or not str(text).strip():
@@ -79,9 +126,29 @@ def notify_high_confidence_pick(
     edge_pct: float,
     moteur: str,
 ) -> bool:
+    m_clean = str(match).split(" (")[0].strip().lower()
+    raw_key = f"{m_clean}|{str(pronostic).strip().lower()}|{str(moteur).strip().lower()}"
+    sig = hashlib.sha1(raw_key.encode("utf-8")).hexdigest()[:14]
+
+    now_ts = time.time()
+    if (now_ts - _RECENT_HC.get(sig, 0.0)) < 300:
+        return True
+
+    cache = _load_hc_cache()
+    prev_cote = float(cache.get(sig, 0.0) or 0.0)
+    if prev_cote > 0.0 and float(cote) < (prev_cote + 0.10):
+        _RECENT_HC[sig] = now_ts
+        return True
+
     msg = (
         f"🏆 {ligue} — {match}\n"
         f"🎯 Issue : {pronostic} @ {cote:.2f} (Edge {edge_pct:+.1f}%)\n"
         f"🧠 Moteur : {moteur}"
     )
-    return send_alert(msg, title="🚨 Signal Haute Confiance SmartStake")
+    ok = send_alert(msg, title="🚨 Signal Haute Confiance SmartStake")
+    if ok:
+        _RECENT_HC[sig] = now_ts
+        cache[sig] = round(float(cote), 2)
+        _save_hc_cache(cache)
+    return ok
+
