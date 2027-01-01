@@ -18,19 +18,22 @@ def resolve_prefix_df(prefix: str):
 
 def prepare_studio_ctx(job_type: str, db: dict, u_data: dict, lig_test: str, algo_name: str, genes_cur: dict, fr: bool, use_sample_a: bool, ukey: str) -> dict:
     keys_a = list(st.session_state.get("st_sample_a_keys") or [])
-    is_csv_a = bool(st.session_state.get("st_eval_is_csv_a"))
+    em_str = str(st.session_state.get("st_eval_mode") or "")
+    is_csv_a = bool(st.session_state.get("st_eval_is_csv_a")) or ("CSV" in em_str) or bool(st.session_state.get("st_sample_a_csv_path"))
     preloaded_df, bench_dfs, bench_label, dfs_a, lbl_a = None, {}, lig_test, {}, ""
 
     if use_sample_a or job_type in ("sa_init", "sa_val"):
         if is_csv_a:
             df_a = normalize_custom_csv(resolve_prefix_df("st_sample_a_csv"))
-            nm_a = str(st.session_state.get("st_sample_a_csv_name") or "CSV_A").strip()
+            nm_a = str(st.session_state.get("st_sample_a_csv_name") or (keys_a[0] if keys_a else "CSV_A")).strip()
             if df_a is None or df_a.empty:
-                raise ValueError("Fichier CSV (A) introuvable : reviens à l'Étape 1." if fr else "CSV file (A) missing: go back to Step 1.")
+                raise ValueError("Fichier CSV (A) introuvable après redémarrage : recharge le fichier à l'Étape 1." if fr else "CSV file (A) missing after restart: reload the file at Step 1.")
             dfs_a, lbl_a, keys_a = {nm_a: df_a}, f"📄 {nm_a}", [nm_a]
+            st.session_state["st_eval_is_csv_a"] = True
             st.session_state["st_sample_a_keys"] = keys_a
         else:
-            dfs_a, lbl_a = load_benchmark_leagues(4, fixed_keys=keys_a or None)
+            valid_keys_a = [k for k in keys_a if k in CHAMPIONNATS]
+            dfs_a, lbl_a = load_benchmark_leagues(4, fixed_keys=valid_keys_a or None)
             if not dfs_a:
                 raise ValueError("Impossible de charger l'Échantillon A." if fr else "Could not load Sample A.")
             keys_a = list(dfs_a.keys())
