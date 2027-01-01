@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 from database import load_db, HTTP_SESS, SUPABASE_URL, _sb_headers
 from notifier import send_alert
 from onglets.panier.calculs import now_paris
+from stats_motors_filter import clean_motor_label
 
 _SB_WEEKLY_UID = "_telegram_weekly_reports"
 
@@ -27,8 +28,8 @@ def _source_kind(p: dict) -> str:
     return "ia"
 
 
-def _get_clv(p: dict):
-    val = p.get("clv_percent")
+def _get_float(p: dict, key: str):
+    val = p.get(key)
     if val is None or val == "":
         return None
     try:
@@ -102,17 +103,16 @@ def run_weekly_telegram_report(days: int = 7, force: bool = False) -> tuple[bool
 
     cutoff = now - timedelta(days=days)
     par_moteur: dict[str, dict] = {}
-    tot_g = tot_p = 0
+    tot_g = tot_p = steam_count = 0
     tot_mise = tot_prof = 0.0
     clv_global: list[float] = []
+    pin_clv_global: list[float] = []
 
     for uid, udata in db.items():
         if str(uid).startswith("_") or not isinstance(udata, dict):
             continue
         for p in (udata.get("paris") or []):
-            if not isinstance(p, dict) or _is_panier(p):
-                continue
-            if _source_kind(p) != "ia":
+            if not isinstance(p, dict) or _is_panier(p) or _source_kind(p) != "ia":
                 continue
 
             st_p = str(p.get("Statut", ""))
@@ -130,11 +130,10 @@ def run_weekly_telegram_report(days: int = 7, force: bool = False) -> tuple[bool
             if mise <= 0:
                 continue
 
-            mot = str(p.get("Moteur") or p.get("Algo") or "🤖 IA").strip()
-            if mot in ("—", "-", "None", "nan", ""):
-                mot = "🤖 IA"
+            raw_mot = str(p.get("Moteur") or p.get("Algo") or "IA").strip()
+            mot = clean_motor_label("IA" if raw_mot in ("—", "-", "None", "nan", "") else raw_mot)
 
-            d = par_moteur.setdefault(mot, {"P": 0, "G": 0, "B": 0.0, "M": 0.0, "CLV": []})
+            d = par_moteur.setdefault(mot, {"P": 0, "G": 0, "B": 0.0, "M": 0.0, "CLV": [], "PIN": []})
             d["P"] += 1
             d["M"] += mise
             tot_mise += mise
@@ -150,10 +149,18 @@ def run_weekly_telegram_report(days: int = 7, force: bool = False) -> tuple[bool
                 tot_p += 1
                 tot_prof -= mise
 
-            clv = _get_clv(p)
+            clv = _get_float(p, "clv_percent")
             if clv is not None:
                 d["CLV"].append(clv)
                 clv_global.append(clv)
+
+            pin_clv = _get_float(p, "pinnacle_clv_percent")
+            if pin_clv is not None:
+                d["PIN"].append(pin_clv)
+                pin_clv_global.append(pin_clv)
+
+            if p.get("steam_move_alert"):
+                steam_count += 1
 
     if not par_moteur:
         return True, f"Aucun pari IA réglé sur les {days} derniers jours"
@@ -163,13 +170,22 @@ def run_weekly_telegram_report(days: int = 7, force: bool = False) -> tuple[bool
         roi = (d["B"] / d["M"]) * 100.0 if d["M"] > 0 else 0.0
         wr = (d["G"] / d["P"]) * 100.0 if d["P"] > 0 else 0.0
         clv_m = (sum(d["CLV"]) / len(d["CLV"])) if d["CLV"] else None
-        ranked.append((roi, d["B"], d["P"], wr, clv_m, len(d["CLV"]), mot))
+        pin_m = (sum(d["PIN"]) / len(d["PIN"])) if d["PIN"] else None
+        ranked.append((roi, d["B"], d["P"], wr, clv_m, len(d["CLV"]), pin_m, mot))
     ranked.sort(key=lambda x: (x[0], x[1]), reverse=True)
 
     tot_n = tot_g + tot_p
     tot_roi = (tot_prof / tot_mise * 100.0) if tot_mise > 0 else 0.0
     tot_wr = (tot_g / tot_n * 100.0) if tot_n > 0 else 0.0
-    clv_str = f" • CLV moy. {sum(clv_global)/len(clv_global):+.2f}%" if clv_global else ""
+
+    clv_parts = []
+    if clv_global:
+        clv_parts.append(f"CLV {sum(clv_global)/len(clv_global):+.2f}%")
+    if pin_clv_global:
+        clv_parts.append(f"Pin {sum(pin_clv_global)/len(pin_clv_global):+.2f}%")
+    if steam_count > 0:
+        clv_parts.append(f"⚡{steam_count}")
+    clv_str = f" • {' | '.join(clv_parts)}" if clv_parts else ""
 
     medals = ("🥇", "🥈", "🥉")
     lines = [
@@ -178,24 +194,30 @@ def run_weekly_telegram_report(days: int = 7, force: bool = False) -> tuple[bool
         "🧠 Classement Moteurs IA :",
     ]
 
-    for idx, (roi, prof, n_b, wr, clv_m, n_clv, mot) in enumerate(ranked):
+    for idx, (roi, prof, n_b, wr, clv_m, n_clv, pin_m, mot) in enumerate(ranked):
         ico = medals[idx] if idx < 3 else "•"
-        clv_tag = f" • CLV {clv_m:+.1f}%" if clv_m is not None else ""
+        m_clv = []
+        if clv_m is not None:
+            m_clv.append(f"CLV {clv_m:+.1f}%")
+        if pin_m is not None:
+            m_clv.append(f"Pin {pin_m:+.1f}%")
+        clv_tag = f" • {' | '.join(m_clv)}" if m_clv else ""
         lines.append(f"{ico} {mot} : {roi:+.1f}% ROI ({prof:+.2f} € | {n_b}p • {wr:.0f}%{clv_tag})")
 
-    best_roi, best_prof, best_n, _, _, _, best_mot = ranked[0]
+    best_roi, _, _, _, _, _, _, best_mot = ranked[0]
     if best_roi > 0:
         lines.append(f"\n🏆 Leader : {best_mot} ({best_roi:+.1f}% ROI)")
 
-    worst_roi, worst_prof, worst_n, _, worst_clv, worst_n_clv, worst_mot = ranked[-1]
+    worst_roi, _, worst_n, _, worst_clv, worst_n_clv, worst_pin, worst_mot = ranked[-1]
     if len(ranked) > 1 and worst_n >= 15 and worst_roi <= -8.0:
+        pin_note = f" (Pin {worst_pin:+.1f}%)" if worst_pin is not None else ""
         if worst_clv is not None and worst_clv > -1.0:
             lines.append(
-                f"🛡️ Variance sur {worst_mot} : ROI {worst_roi:+.1f}% mais CLV {worst_clv:+.1f}% > -1% → Maintien."
+                f"🛡️ Variance sur {worst_mot} : ROI {worst_roi:+.1f}% mais CLV {worst_clv:+.1f}%{pin_note} > -1% → Maintien."
             )
         elif worst_clv is not None and worst_n_clv >= 15 and worst_clv <= -1.0:
             lines.append(
-                f"🚨 Règle Unique {worst_mot} : ROI {worst_roi:+.1f}% & CLV {worst_clv:+.1f}% ({worst_n_clv}p) → Recalibrage auto activé cette nuit."
+                f"🚨 Règle Unique {worst_mot} : ROI {worst_roi:+.1f}% & CLV {worst_clv:+.1f}%{pin_note} ({worst_n_clv}p) → Recalibrage auto activé cette nuit."
             )
 
     title = f"📊 SMARTSTAKE • RAPPORT HEBDO IA ({week_key})"
@@ -208,3 +230,4 @@ def run_weekly_telegram_report(days: int = 7, force: bool = False) -> tuple[bool
 if __name__ == "__main__":
     ok, msg = run_weekly_telegram_report(days=7, force=False)
     print(f"[SmartStake Weekly] ok={ok} | {msg}")
+
