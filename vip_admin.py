@@ -59,8 +59,10 @@ def render_vip_admin(db: dict, fr: bool):
             for k in users_list:
                 uk_data = db.get(k, {})
                 t_u, u_used, u_lim, _ = get_daily_quota_status(uk_data)
+                src_lbl = "🤖 Android (GP)" if uk_data.get("is_android") else "🌐 Web"
                 rows_u.append({
                     "Utilisateur": k,
+                    "App": src_lbl,
                     "Statut": "🌌 VIP Oracle+" if t_u == "Oracle+" else ("👑 VIP Pro" if t_u == "Pro" else "🆓 Gratuit"),
                     "Quota jour": f"{u_used}/∞" if u_lim >= 999999 else f"{u_used}/{u_lim}",
                     "Paris": len(uk_data.get("paris") or []),
@@ -71,11 +73,11 @@ def render_vip_admin(db: dict, fr: bool):
         if target_u:
             u_t = dict(db.get(target_u, {"capital_depart": 20.0, "paris": []}))
             t_cur, _, _, _ = get_daily_quota_status(u_t)
-            st.caption(f"Compte sélectionné : **`{target_u}`** • Statut actuel : **{t_cur}**")
+            src_cur = "🤖 Android (Google Play)" if u_t.get("is_android") else "🌐 Web"
+            st.caption(f"Compte : **`{target_u}`** • Origine : **{src_cur}** • Statut : **{t_cur}**")
             c1, c2, c3, c4 = st.columns(4)
             c1.button("👑 VIP Pro", key="adm_set_pro", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Pro"))
             c2.button("🌌 Oracle+", key="adm_set_ora", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Oracle+"))
             c3.button("🔓 Gratuit", key="adm_set_free", use_container_width=True, on_click=_admin_set_tier, args=(target_u, "Gratuit"))
             if target_u.lower() != "frexitony":
                 c4.button("🗑️ Suppr.", key="adm_del_usr", use_container_width=True, on_click=_admin_delete_user, args=(target_u,))
-
