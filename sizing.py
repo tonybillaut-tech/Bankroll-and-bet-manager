@@ -2,12 +2,12 @@
 # RÈGLES GLOBALES DE DISCIPLINE & SIZING
 # Appliquées à tous les modèles (V2 à V9 + Tony v1)
 # Règle unique : Probabilité > 50 %, quelle que soit la cote.
-# Garde-fou : Rapport cote juste / cote bookmaker (Kelly pondéré).
+# Sizing : Gain net cible constant (Capital / 20) / (Cote - 1).
 # ==========================================
 PROB_MIN_PCT = 50.01   # Issue strictement > 50 %
 COTE_MIN = 1.01        # Aucune restriction de cote minimale
 COTE_MAX = 50.0        # Aucune restriction de cote maximale
-EDGE_MIN_PCT = 0.0     # Garde-fou géré par le ratio cote juste / cote bookmaker
+EDGE_MIN_PCT = 0.0     # Edge positif requis (Cote > Cote juste)
 
 def check_signal_rules(prob_pct: float, c_th: float, c_re: float, edge_pct: float = None, is_c: bool = False) -> tuple[bool, str]:
     p = float(prob_pct)
@@ -31,6 +31,5 @@ def calc_weighted_kelly(cap, r_pct, dd_m, prob_pct, c_th, c_re, edge, is_c):
         return 0.0, mkt_ratio, eff
 
     base_mise = (float(cap) / 20.0) / (c_re_safe - 1.0)
-    mise = round(min(float(cap), base_mise * mkt_ratio * float(dd_m)), 2)
+    mise = round(min(float(cap), base_mise * float(dd_m)), 2)
     return mise, mkt_ratio, eff
-    
