@@ -8,6 +8,7 @@ from onglets.panier.combo import render_combo_section
 from onglets.panier.composants import render_panier_best, render_panier_card
 from onglets.panier_actions import clear_all_panier, dd_factor, get_uid, is_p
 
+
 def _save_paris(db: dict, uid: str, u: dict, paris: list):
     u["paris"] = paris
     st.session_state.pop("_tg_auto_checked", None)
@@ -15,9 +16,15 @@ def _save_paris(db: dict, uid: str, u: dict, paris: list):
         db[uid] = u
         save_db(db)
 
+
 def render_panier(*args):
     fr = get_lang() == "fr"
     st.subheader("🛒 Mon Panier & Créateur de Combinés" if fr else "🛒 My Bet Slip & Accumulator Builder")
+
+    if not st.session_state.get("_tg_auto_checked"):
+        st.session_state["_tg_auto_checked"] = True
+        run_auto_panier_alerts(min_edge=5.0)
+
     db = load_db()
     uid = get_uid(db)
     u = db.get(uid, {}) if (uid and isinstance(db, dict)) else {}
@@ -43,10 +50,6 @@ def render_panier(*args):
     c2.button("🧹 Vider" if fr else "🧹 Clear", key="pn_clear_all", on_click=clear_all_panier, args=(uid, fr), use_container_width=True)
     render_panier_best(items, fr)
 
-    if not st.session_state.get("_tg_auto_checked"):
-        st.session_state["_tg_auto_checked"] = True
-        run_auto_panier_alerts(min_edge=5.0)
-
     sel_cb = []
     for idx_b, pb in items:
         pick_cb = render_panier_card(idx_b, pb, paris, db, uid, u, cap, r_cur, dd_m, len(items), fr, _save_paris)
@@ -55,3 +58,4 @@ def render_panier(*args):
 
     if len(sel_cb) >= 2:
         render_combo_section(sel_cb, paris, db, uid, u, cap, r_cur, dd_m, fr)
+
