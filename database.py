@@ -41,7 +41,17 @@ def save_db(data):
             if len(data) > 2:
                 active_uid = str(st.session_state.get("user_id") or st.session_state.get("user") or "").strip().lower()
                 if active_uid and str(uid).lower() != active_uid: continue
-            body = {"user_id": str(uid), "capital_depart": float(udata.get("capital_depart") or 20.0), "paris": udata.get("paris") if isinstance(udata.get("paris"), list) else [], "is_pro": bool(udata.get("is_pro", False)), "essai": int(udata.get("essai") or 0), "pin_hash": str(udata.get("pin_hash") or "")}
+            body = {
+                "user_id": str(uid),
+                "capital_depart": float(udata.get("capital_depart") or 20.0),
+                "paris": udata.get("paris") if isinstance(udata.get("paris"), list) else [],
+                "is_pro": bool(udata.get("is_pro", False)),
+                "essai": int(udata.get("essai") or 0),
+                "pin_hash": str(udata.get("pin_hash") or ""),
+                "is_android": bool(udata.get("is_android", False)),
+                "onboarding_version": udata.get("onboarding_version") or None,
+                "onboarding_completed_at": udata.get("onboarding_completed_at") or None,
+            }
             ok, err = upsert_row(body)
             if not ok: ok_all = False; errors.append(f"{uid} -> {err}")
             has_ca = isinstance(udata.get("custom_algos"), dict)
