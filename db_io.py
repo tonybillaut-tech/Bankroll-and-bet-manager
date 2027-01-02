@@ -56,7 +56,16 @@ def fetch_db_cached() -> tuple[dict, str]:
                     db["_v4_meta"] = meta
                 else:
                     p_raw = row.get("paris")
-                    db[uid] = {"capital_depart": float(row.get("capital_depart") or 20.0), "paris": p_raw if isinstance(p_raw, list) else [], "is_pro": bool(row.get("is_pro", False)), "essai": int(row.get("essai") or 0), "pin_hash": str(row.get("pin_hash") or "")}
+                    db[uid] = {
+                        "capital_depart": float(row.get("capital_depart") or 20.0),
+                        "paris": p_raw if isinstance(p_raw, list) else [],
+                        "is_pro": bool(row.get("is_pro", False)),
+                        "essai": int(row.get("essai") or 0),
+                        "pin_hash": str(row.get("pin_hash") or ""),
+                        "is_android": bool(row.get("is_android", False)),
+                        "onboarding_version": row.get("onboarding_version"),
+                        "onboarding_completed_at": row.get("onboarding_completed_at"),
+                    }
             if isinstance(meta, dict):
                 for uid, uobj in db.items():
                     if uid != "_v4_meta" and isinstance(uobj, dict) and isinstance(meta.get(f"_custom_algos_{uid}"), dict):
